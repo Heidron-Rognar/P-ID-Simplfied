@@ -152,7 +152,7 @@ ok(dimensionDragHarness.dimensions[0].offsetY === 15 && dimensionDragHarness.dim
   'dragging a horizontal dimension repositions its line and records undo');
 var scaleWorkflow = Object.create(Editor.prototype);
 scaleWorkflow.elements = []; scaleWorkflow.connections = []; scaleWorkflow.texts = []; scaleWorkflow.dimensions = [];
-scaleWorkflow.scaleMmPerUnit = null; scaleWorkflow._dimensionUid = 1; scaleWorkflow._uid = 1; scaleWorkflow._connUid = 1; scaleWorkflow._textUid = 1;
+scaleWorkflow.scaleMmPerUnit = null; scaleWorkflow.sheetScale = 50; scaleWorkflow._dimensionUid = 1; scaleWorkflow._uid = 1; scaleWorkflow._connUid = 1; scaleWorkflow._textUid = 1;
 scaleWorkflow._undo = []; scaleWorkflow._redo = []; scaleWorkflow.snap = false; scaleWorkflow.gridSize = 10; scaleWorkflow.portEditMode = false;
 scaleWorkflow.render = function () {}; scaleWorkflow.onChange = function () {}; scaleWorkflow.onSelect = function () {}; scaleWorkflow.onStatus = function () {};
 scaleWorkflow.selectDimension = function (id) { this.selectedDimensionId = id; };
@@ -178,6 +178,7 @@ var valueLabelTarget = { getAttribute: function () { return autoScaleDimension.i
 scaleWorkflow._onDbl({ target: { closest: function (selector) { return selector === '[data-dim-value-id]' ? valueLabelTarget : null; } }, preventDefault: function () {} });
 ok(autoScaleDimension.valueMm === 3000 && autoScaleDimension.valueOverride === true && scaleWorkflow.scaleMmPerUnit === 50,
   'double-clicking a dimension value sets a local override without changing the global drawing scale');
+scaleWorkflow.sheetScale = 500;
 if (originalPrompt === undefined) delete globalThis.prompt; else globalThis.prompt = originalPrompt;
 var scaleDrawing = scaleWorkflow.toJSON();
 var scaleLoader = Object.create(Editor.prototype);
@@ -185,8 +186,14 @@ scaleLoader._uid = 1; scaleLoader._connUid = 1; scaleLoader._textUid = 1; scaleL
 scaleLoader.render = function () {}; scaleLoader.onChange = function () {}; scaleLoader.onSelect = function () {};
 scaleLoader._pushUndo = function () {}; scaleLoader.fit = function () {};
 scaleLoader.loadJSON(scaleDrawing);
-ok(scaleLoader.scaleMmPerUnit === 50 && scaleLoader.dimensions[1].valueOverride && scaleLoader._dimensionValueMm(scaleLoader.dimensions[1]) === 3000,
-  'global scale and manual dimension overrides persist in saved drawings');
+ok(scaleLoader.scaleMmPerUnit === 50 && scaleLoader.sheetScale === 500 && scaleLoader.dimensions[1].valueOverride && scaleLoader._dimensionValueMm(scaleLoader.dimensions[1]) === 3000,
+  'global measurement scale, view-scale preset, and manual dimension overrides persist in saved drawings');
+var viewScaleHarness = Object.create(Editor.prototype);
+viewScaleHarness.svg = { getBoundingClientRect: function () { return { left: 0, top: 0, width: 400, height: 300 }; } };
+viewScaleHarness.sheetScale = 50; viewScaleHarness.scaleMmPerUnit = 50; viewScaleHarness.view = { x: 0, y: 0, zoom: 1 };
+viewScaleHarness._pushUndo = function () {}; viewScaleHarness._applyView = function () {}; viewScaleHarness.onChange = function () {};
+ok(viewScaleHarness.setSheetScale(100) && viewScaleHarness.sheetScale === 100 && viewScaleHarness.view.zoom === 0.5 && viewScaleHarness.scaleMmPerUnit === 50,
+  'switching from 1:50 to 1:100 halves on-screen zoom without changing measurement scale');
 var pipeDimension = portEditor.addDimension(pipeAnchor, { x: pipeAnchor.x + 100, y: pipeAnchor.y, anchor: null }, 0, -30, 500, 'horizontal');
 var savedDrawing = JSON.parse(JSON.stringify(portEditor.toJSON()));
 ok(portEditor.updateConnection('conn-test', { angle: 0 }) && portEditor.connections[0].angle === 0,

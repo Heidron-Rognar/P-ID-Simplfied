@@ -95,6 +95,7 @@
     this.connections = [];
     this.texts = [];
     this.dimensions = [];
+    this.sheetScale = 50;
     this.scaleMmPerUnit = null;
     this.selectedDimensionId = null;
     this._dimensionUid = 1;
@@ -233,8 +234,17 @@
     }
     return id;
   };
+  Editor.prototype.setSheetScale = function (scale) {
+    scale = +scale;
+    if ([50, 100, 500, 1000].indexOf(scale) < 0 || scale === this.sheetScale) return false;
+    var oldScale = this.sheetScale || 50;
+    this._pushUndo();
+    this.sheetScale = scale;
+    this.setZoom(this.view.zoom * oldScale / scale);
+    return true;
+  };
   Editor.prototype.setZoom = function (z, cx, cy) {
-    z = Math.min(4, Math.max(0.2, z));
+    z = Math.min(20, Math.max(0.05, z));
     if (cx == null) { var r = this.svg.getBoundingClientRect(); cx = r.width / 2; cy = r.height / 2; }
     var w = this._toWorld({ clientX: cx + this.svg.getBoundingClientRect().left, clientY: cy + this.svg.getBoundingClientRect().top });
     this.view.x = cx - w.x * z; this.view.y = cy - w.y * z; this.view.zoom = z;
@@ -268,8 +278,9 @@
       }
     });
     var r = this.svg.getBoundingClientRect(), pad = 60;
-    var z = Math.min((r.width - pad * 2) / (maxX - minX || 1), (r.height - pad * 2) / (maxY - minY || 1), 2);
-    this.view.zoom = Math.max(0.2, z);
+    var scaleFactor = 50 / (this.sheetScale || 50);
+    var z = Math.min((r.width - pad * 2) / (maxX - minX || 1), (r.height - pad * 2) / (maxY - minY || 1), 2) * scaleFactor;
+    this.view.zoom = Math.min(20, Math.max(0.05, z));
     this.view.x = (r.width - (maxX - minX) * this.view.zoom) / 2 - minX * this.view.zoom;
     this.view.y = (r.height - (maxY - minY) * this.view.zoom) / 2 - minY * this.view.zoom;
     this._applyView(); this.onChange();
@@ -674,15 +685,19 @@
     this.render(); this.onSelect();
   };
   Editor.prototype.clearAll = function () {
+    var oldSheetScale = this.sheetScale || 50;
     this._pushUndo();
-    this.elements = []; this.connections = []; this.texts = []; this.dimensions = []; this.scaleMmPerUnit = null; this.clearSelection();
+    this.elements = []; this.connections = []; this.texts = []; this.dimensions = []; this.scaleMmPerUnit = null; this.sheetScale = 50;
+    if (oldSheetScale !== 50) this.setZoom(this.view.zoom * oldSheetScale / 50);
+    this.clearSelection();
     this.render(); this.onChange();
   };
 
   /* ---------- undo / redo ---------- */
   Editor.prototype._snapshot = function () {
     return JSON.stringify({ elements: this.elements, connections: this.connections, texts: this.texts, dimensions: this.dimensions || [],
-      scaleMmPerUnit: this.scaleMmPerUnit || null, uid: this._uid, connUid: this._connUid, textUid: this._textUid, dimensionUid: this._dimensionUid || 1 });
+      scaleMmPerUnit: this.scaleMmPerUnit || null, sheetScale: this.sheetScale || 50,
+      uid: this._uid, connUid: this._connUid, textUid: this._textUid, dimensionUid: this._dimensionUid || 1 });
   };
   Editor.prototype._pushUndo = function () {
     this._undo.push(this._snapshot());
@@ -690,11 +705,13 @@
     this._redo = [];
   };
   Editor.prototype._restore = function (json) {
-    var s = JSON.parse(json);
+    var s = JSON.parse(json), oldSheetScale = this.sheetScale || 50;
     this.elements = s.elements; this.connections = s.connections; this.texts = s.texts || []; this.dimensions = s.dimensions || [];
+    this.sheetScale = [50, 100, 500, 1000].indexOf(+s.sheetScale) >= 0 ? +s.sheetScale : 50;
     this.scaleMmPerUnit = Number.isFinite(+s.scaleMmPerUnit) && +s.scaleMmPerUnit > 0 ? +s.scaleMmPerUnit : null;
     this._uid = s.uid; this._connUid = s.connUid; this._textUid = s.textUid || 1; this._dimensionUid = s.dimensionUid || 1;
     this.selectedId = null; this.selectedIds = []; this.selectedConnId = null; this.selectedTextId = null; this.selectedTextIds = []; this.selectedPort = null; this.selectedDimensionId = null;
+    if (oldSheetScale !== this.sheetScale) this.setZoom(this.view.zoom * oldSheetScale / this.sheetScale);
     this.render(); this.onChange(); this.onSelect();
   };
   Editor.prototype.undo = function () {
@@ -711,10 +728,11 @@
   /* ---------- serialisation ---------- */
   Editor.prototype.toJSON = function () {
     return { app: 'P-ID-Simplfied', version: 1, elements: this.elements, connections: this.connections, texts: this.texts,
-      dimensions: this.dimensions || [], scaleMmPerUnit: this.scaleMmPerUnit || null };
+      dimensions: this.dimensions || [], scaleMmPerUnit: this.scaleMmPerUnit || null, sheetScale: this.sheetScale || 50 };
   };
   Editor.prototype.loadJSON = function (data) {
     this._pushUndo();
+    this.sheetScale = [50, 100, 500, 1000].indexOf(+data.sheetScale) >= 0 ? +data.sheetScale : 50;
     this.scaleMmPerUnit = Number.isFinite(+data.scaleMmPerUnit) && +data.scaleMmPerUnit > 0 ? +data.scaleMmPerUnit : null;
     this._dimensionUid = this._dimensionUid || 1;
     this.elements = (data.elements || []).map(function (e) {

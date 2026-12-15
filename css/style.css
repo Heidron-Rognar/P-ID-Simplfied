@@ -59,6 +59,8 @@ body {
 
 .view-opts { display: flex; gap: 12px; flex: 0 0 auto; }
 .view-opts label { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+.view-opts .scale-control { gap: 5px; white-space: nowrap; }
+.scale-control select { appearance: none; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: var(--ink); padding: 5px 7px; font-size: 12px; cursor: pointer; }
 .view-opts .arrow-size { gap: 5px; white-space: nowrap; }
 .view-opts input[type=range] { width: 66px; accent-color: var(--accent); margin: 0; }
 .view-opts output { min-width: 2ch; font-variant-numeric: tabular-nums; }
