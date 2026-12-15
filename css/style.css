@@ -167,6 +167,10 @@ body {
 .help li { font-size: 11.5px; color: var(--muted); line-height: 1.6; }
 .help strong { color: var(--ink); }
 
+@media print {
+  .pid-port, .pid-port-hit { display: none !important; }
+}
+
 @media (max-width: 980px) {
   .layout { grid-template-columns: 200px 1fr; }
   .inspector-panel { display: none; }

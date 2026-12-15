@@ -1096,8 +1096,9 @@
   Editor.prototype.exportSVG = function () {
     var clone = this.svg.cloneNode(true);
     clone.setAttribute('width', '1200'); clone.setAttribute('height', '800');
-    // white background already in viewport; strip editor-only temp layer
+    // Keep exports presentation-clean: omit temporary wires and editor-only port handles.
     var temp = clone.querySelector('#pid-temp'); if (temp) temp.remove();
+    clone.querySelectorAll('.pid-port, .pid-port-hit').forEach(function (port) { port.remove(); });
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
   };
 
