@@ -65,7 +65,7 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
 - **Editable pipe/arrow connections** — click and drag a route while holding the left mouse button to reposition its path without detaching endpoints; select it to set a name/tag, choose a 25°, 30°, 45°, 60°, 75°, or 90° route angle, reverse its arrowhead, or delete it. Floating endpoints remain draggable and connectable (`js/routing.js`, `js/editor.js`).
 - **Adjustable flow arrows** — toggle them on and use the toolbar size slider to make arrows smaller or larger.
 - **SVG canvas editor** with drag/drop, grid snap, pan/zoom, move, click‑click and drag
-  connections, text annotations, right-drag box selection, middle-button panning, rotate, duplicate, and 60‑level undo/redo (`js/editor.js`).
+  connections, text annotations, left/right-drag box selection, middle-button panning, rotate, duplicate, and 60‑level undo/redo (`js/editor.js`).
 - **System color coding** for equipment and connections (Process, Steam, Cooling water, Instrument air, Fuel gas, Electrical, Drain/Waste); set a system in the inspector and matching equipment/lines use its color. Connections inherit a shared system from their equipment endpoints unless explicitly assigned another system.
 - **UI shell** — palette with search + standard filter, toolbar, inspector, status bar, file
   I/O, PNG/SVG export (`index.html`, `css/style.css`, `js/app.js`).
@@ -78,7 +78,7 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
 - **Add:** drag a symbol from the left onto the sheet, or click it then click the sheet
   (Shift‑click to drop several). Press the toolbar **T** tool, then click the sheet to add editable text.
 - **Connect:** drag between blue ports, or click one port then another. Double-click a blue port, then click or drag on the sheet to place a floating pipe end; drag that end to a port to connect it. Click and drag a connection path to reposition its route.
-- **Move / pan / zoom:** drag a symbol or selected group; hold the middle mouse button and drag to pan; scroll to zoom. Right-drag on the sheet to box-select symbols and text.
+- **Move / pan / zoom:** drag a symbol or selected group; hold the middle mouse button and drag to pan; scroll to zoom. Drag on blank paper (or right-drag anywhere) to box-select symbols and text. Use the `○` view toggle to hide/show connector circles without disabling their connection hit areas.
 - **Edit:** select a symbol and set its Tag / Label / Rotation in the right‑hand inspector. Under **Connectors**, choose **Edit connectors** to drag a port, use **+ Add** then click the symbol to create one, or select a connector to change its coordinates/direction or delete it. Select a connection to set its tag/name, route angle, or arrow direction. Connector edits are saved per placed symbol; a connector used by a pipe cannot be deleted until that pipe is removed or reconnected.
 - **Keys:** `Del` delete · `R` rotate · `Ctrl+D` duplicate · `Ctrl+Z`/`Ctrl+Y` undo/redo ·
   `arrows` nudge (Shift = 1px) · `+`/`-` zoom · `Esc` cancel.

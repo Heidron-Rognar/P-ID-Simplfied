@@ -126,6 +126,7 @@
     e.target.value = '';
   });
   $('chk-snap').addEventListener('change', function (e) { editor.snap = e.target.checked; });
+  $('chk-ports').addEventListener('change', function (e) { editor.setPortMarkers(e.target.checked); });
   $('chk-grid').addEventListener('change', function (e) { editor.showGrid = e.target.checked; editor.render(); });
   $('chk-arrow').addEventListener('change', function (e) {
     editor.setFlowArrows(e.target.checked);

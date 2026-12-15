@@ -112,6 +112,20 @@ ok(savedDrawing.texts[0].text === 'Pump room' && savedDrawing.texts[0].fontSize 
   savedDrawing.elements[0].system === 'steam' && savedDrawing.connections[0].system === 'steam' &&
   savedDrawing.connections[0].label === 'Feed' && savedDrawing.connections[0].angle === 45 && savedDrawing.connections[0].reversed,
   'text, system colors, and editable connection settings persist in drawing JSON');
+var selectionHarness = Object.create(Editor.prototype);
+selectionHarness.elements = [{ uid: 'box-el', x: 20, y: 20, w: 40, h: 40 }];
+selectionHarness.texts = []; selectionHarness.tempG = { innerHTML: '' }; selectionHarness.render = function () {};
+selectionHarness._toWorld = function (e) { return { x: e.wx, y: e.wy }; };
+selectionHarness.selectMany = function (uids, textIds) { this.boxSelection = { uids: uids, textIds: textIds }; };
+selectionHarness.onStatus = function () {};
+selectionHarness._onDown({ button: 2, wx: 10, wy: 10, preventDefault: function () {} });
+selectionHarness._onUp({ wx: 70, wy: 70 });
+ok(selectionHarness.boxSelection && selectionHarness.boxSelection.uids[0] === 'box-el',
+  'right-drag marquee selects enclosed equipment');
+selectionHarness._onDown({ button: 0, wx: 10, wy: 10, clientX: 10, clientY: 10, shiftKey: false,
+  target: { closest: function () { return null; } } });
+ok(selectionHarness._drag && selectionHarness._drag.type === 'marquee', 'left-drag on blank paper also starts a selection box');
+
 var loader = Object.create(Editor.prototype);
 loader.elements = []; loader.connections = []; loader.texts = []; loader._uid = 1; loader._connUid = 1; loader._textUid = 1;
 loader.render = function () {}; loader.onChange = function () {}; loader.onSelect = function () {};

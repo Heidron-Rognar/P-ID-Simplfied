@@ -45,6 +45,7 @@
     this.gridSize = opts.gridSize || 10;
     this.snap = opts.snap !== false;
     this.showGrid = opts.showGrid !== false;
+    this.showPortMarkers = true;
     this.elements = [];
     this.connections = [];
     this.texts = [];
@@ -142,6 +143,10 @@
   };
   Editor.prototype.setFlowArrows = function (enabled) {
     this.flowArrows = !!enabled;
+    this.render();
+  };
+  Editor.prototype.setPortMarkers = function (enabled) {
+    this.showPortMarkers = !!enabled;
     this.render();
   };
   Editor.prototype.setFlowArrowSize = function (size) {
@@ -614,7 +619,7 @@
         c.setAttribute('fill', portSelected ? '#f59e0b' : (self._pendingPort && self._pendingPort.el === el.uid && self._pendingPort.port === port.id ? '#2563eb' : '#fff'));
         c.setAttribute('stroke', '#2563eb'); c.setAttribute('stroke-width', '2');
         c.setAttribute('pointer-events', 'none');
-        c.style.cursor = 'crosshair'; c.classList.add('pid-port');
+        c.style.cursor = 'crosshair'; c.style.display = self.showPortMarkers ? '' : 'none'; c.classList.add('pid-port');
         g.appendChild(c);
       });
       self.elsG.appendChild(g);
@@ -661,7 +666,7 @@
       e.preventDefault();
       var rightStart = this._toWorld(e);
       this.tempG.innerHTML = '';
-      this._drag = { type: 'marquee', start: rightStart, current: rightStart };
+      this._drag = { type: 'marquee', button: 2, start: rightStart, current: rightStart };
       return;
     }
     if (e.button !== 0) return;
@@ -793,8 +798,9 @@
         return;
       }
     }
-    // Plain left-click on the sheet clears selection; pan is reserved for middle mouse.
-    this.clearSelection();
+    // Left-drag on blank sheet box-selects; middle mouse is reserved for panning.
+    this._drag = { type: 'marquee', button: 0, start: w, current: w };
+    this.tempG.innerHTML = '';
   };
 
   Editor.prototype._onMove = function (e) {
@@ -962,6 +968,8 @@
         }).map(function (item) { return item.id; });
         this.selectMany(selectedUids, selectedTextIds);
         this.onStatus(selectedUids.length + selectedTextIds.length + ' object(s) selected.');
+      } else if (this._drag.button === 0) {
+        this.clearSelection();
       }
     } else if (this._drag.type === 'text-move') {
       if (this._drag.moved) {
