@@ -160,14 +160,14 @@
     if (editor.selectedConnId) {
       var selectedConn = editor.connections.filter(function (c) { return c.id === editor.selectedConnId; })[0];
       if (!selectedConn) { box.innerHTML = '<h3>Pipe Connection</h3><p class="hint">This connection is no longer available.</p>'; return; }
-      box.innerHTML = '<h3>Arrow Connection</h3><p class="hint">Click and hold the route to drag it. Its endpoints stay attached. Arrowheads are shown when Flow arrows is enabled.</p>' +
+      box.innerHTML = '<h3>Arrow Connection</h3><p class="hint">Drag a route segment to move it only up/down or left/right; bends stay orthogonal and endpoints stay attached. Arrowheads are shown when Flow arrows is enabled.</p>' +
         '<label>Name / tag <input id="insp-conn-label" value="' + escapeHtml(selectedConn.label || '') + '" placeholder="e.g. Feed water"></label>' +
         '<label>Arrow placement <select id="insp-conn-arrow">' +
           [['end', 'Arrow at end'], ['start', 'Arrow at start'], ['both', 'Arrows at both ends'], ['middle', 'Arrow in the middle'], ['none', 'No arrow']].map(function (option) {
             return '<option value="' + option[0] + '"' + ((selectedConn.arrowMode || 'end') === option[0] ? ' selected' : '') + '>' + option[1] + '</option>';
           }).join('') + '</select></label>' +
-        '<label>Route angle <select id="insp-conn-angle">' + [25, 30, 45, 60, 75, 90].map(function (angle) {
-          return '<option value="' + angle + '"' + ((selectedConn.angle || 90) === angle ? ' selected' : '') + '>' + angle + '°</option>';
+        '<label>Route angle <select id="insp-conn-angle">' + [[0, '0° · Horizontal'], [25, '25°'], [30, '30°'], [45, '45°'], [60, '60°'], [75, '75°'], [90, '90° · Vertical']].map(function (option) {
+          return '<option value="' + option[0] + '"' + ((selectedConn.angle == null ? 90 : selectedConn.angle) === option[0] ? ' selected' : '') + '>' + option[1] + '</option>';
         }).join('') + '</select></label>' +
         systemSelectMarkup('insp-conn-system', selectedConn.system, 'Auto / inherit') +
         '<label class="checkbox-label"><input id="insp-conn-reverse" type="checkbox"' + (selectedConn.reversed ? ' checked' : '') + '> Reverse arrow direction</label>' +

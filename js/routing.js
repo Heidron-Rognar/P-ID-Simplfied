@@ -73,7 +73,8 @@
     var sv = dirVec(startDir), ev = dirVec(endDir);
     var sStub = { x: start.x + sv.x * STUB, y: start.y + sv.y * STUB };
     var eStub = { x: end.x + ev.x * STUB, y: end.y + ev.y * STUB };
-    var theta = (Math.max(1, Math.min(90, +angle || 90))) * Math.PI / 180;
+    var degrees = Number.isFinite(+angle) ? Math.max(0, Math.min(90, +angle)) : 90;
+    var theta = degrees * Math.PI / 180;
     var vx = Math.cos(theta), vy = Math.sin(theta), nx = -vy, ny = vx;
     var qs = sStub.x * nx + sStub.y * ny, qe = eStub.x * nx + eStub.y * ny;
     var lane = (qs + qe) / 2 + (+offset || 0);
