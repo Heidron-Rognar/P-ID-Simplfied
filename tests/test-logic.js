@@ -87,10 +87,11 @@ portEditor.connections = [];
 ok(portEditor.removePort('test-el', customPort.id) && portEditor.portsFor(portEditor.elements[0]).length === sourcePortCount,
   'unused connector can be deleted');
 portEditor.connections = [{ id: 'conn-test', label: '', angle: 90, reversed: false }];
-ok(portEditor.updateConnection('conn-test', { label: 'Feed', angle: 45, reversed: true }) &&
-  portEditor.connections[0].label === 'Feed' && portEditor.connections[0].angle === 45 && portEditor.connections[0].reversed,
-  'connection name, route angle, and arrow reversal can be set');
+ok(portEditor.updateConnection('conn-test', { label: 'Feed', angle: 45, reversed: true, arrowMode: 'middle' }) &&
+  portEditor.connections[0].label === 'Feed' && portEditor.connections[0].angle === 45 && portEditor.connections[0].reversed && portEditor.connections[0].arrowMode === 'middle',
+  'connection name, route angle, arrow placement, and reversal can be set');
 ok(!portEditor.updateConnection('conn-test', { angle: 35 }), 'unsupported route angles are rejected');
+ok(!portEditor.updateConnection('conn-test', { arrowMode: 'random' }), 'unsupported arrow placement modes are rejected');
 portEditor.setElementsSystem(['test-el'], 'steam');
 portEditor.setConnectionSystem('conn-test', 'steam');
 ok(portEditor.elements[0].system === 'steam' && portEditor.connections[0].system === 'steam' && portEditor.systemColor('steam') === '#dc2626',
@@ -110,7 +111,7 @@ portEditor.updateText(newText.id, { text: 'Pump room', fontSize: 22, color: '#12
 var savedDrawing = JSON.parse(JSON.stringify(portEditor.toJSON()));
 ok(savedDrawing.texts[0].text === 'Pump room' && savedDrawing.texts[0].fontSize === 22 &&
   savedDrawing.elements[0].system === 'steam' && savedDrawing.connections[0].system === 'steam' &&
-  savedDrawing.connections[0].label === 'Feed' && savedDrawing.connections[0].angle === 45 && savedDrawing.connections[0].reversed,
+  savedDrawing.connections[0].label === 'Feed' && savedDrawing.connections[0].angle === 45 && savedDrawing.connections[0].reversed && savedDrawing.connections[0].arrowMode === 'middle',
   'text, system colors, and editable connection settings persist in drawing JSON');
 var selectionHarness = Object.create(Editor.prototype);
 selectionHarness.elements = [{ uid: 'box-el', x: 20, y: 20, w: 40, h: 40 }];
@@ -135,7 +136,7 @@ loader.render = function () {}; loader.onChange = function () {}; loader.onSelec
 loader._pushUndo = function () {}; loader.fit = function () {};
 loader.loadJSON(savedDrawing);
 ok(loader.texts[0].text === 'Pump room' && loader.elements[0].system === 'steam' &&
-  loader.connections[0].angle === 45 && loader.connections[0].reversed,
+  loader.connections[0].angle === 45 && loader.connections[0].reversed && loader.connections[0].arrowMode === 'middle',
   'saved annotations and system/connection options restore when opening a drawing');
 
 /* 3. sample loads and all ports resolve */

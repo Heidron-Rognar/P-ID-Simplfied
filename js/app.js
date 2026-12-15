@@ -177,6 +177,10 @@
       if (!selectedConn) { box.innerHTML = '<h3>Pipe Connection</h3><p class="hint">This connection is no longer available.</p>'; return; }
       box.innerHTML = '<h3>Arrow Connection</h3><p class="hint">Click and hold the route to drag it. Its endpoints stay attached. Arrowheads are shown when Flow arrows is enabled.</p>' +
         '<label>Name / tag <input id="insp-conn-label" value="' + escapeHtml(selectedConn.label || '') + '" placeholder="e.g. Feed water"></label>' +
+        '<label>Arrow placement <select id="insp-conn-arrow">' +
+          [['end', 'Arrow at end'], ['start', 'Arrow at start'], ['both', 'Arrows at both ends'], ['middle', 'Arrow in the middle'], ['none', 'No arrow']].map(function (option) {
+            return '<option value="' + option[0] + '"' + ((selectedConn.arrowMode || 'end') === option[0] ? ' selected' : '') + '>' + option[1] + '</option>';
+          }).join('') + '</select></label>' +
         '<label>Route angle <select id="insp-conn-angle">' + [25, 30, 45, 60, 75, 90].map(function (angle) {
           return '<option value="' + angle + '"' + ((selectedConn.angle || 90) === angle ? ' selected' : '') + '>' + angle + '°</option>';
         }).join('') + '</select></label>' +
@@ -185,6 +189,7 @@
         '<p class="hint">Reverse changes the marker direction when Flow arrows are on.</p>' +
         '<button id="insp-del-conn" class="danger">Delete connection</button>';
       $('insp-conn-label').addEventListener('change', function (e) { editor.updateConnection(selectedConn.id, { label: e.target.value.trim() }); });
+      $('insp-conn-arrow').addEventListener('change', function (e) { editor.updateConnection(selectedConn.id, { arrowMode: e.target.value }); });
       $('insp-conn-angle').addEventListener('change', function (e) { editor.updateConnection(selectedConn.id, { angle: +e.target.value }); });
       $('insp-conn-system').addEventListener('change', function (e) { editor.setConnectionSystem(selectedConn.id, e.target.value); });
       $('insp-conn-reverse').addEventListener('change', function (e) { editor.updateConnection(selectedConn.id, { reversed: e.target.checked }); });

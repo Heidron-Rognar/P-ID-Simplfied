@@ -373,9 +373,11 @@
     var angle = changes.angle == null ? null : +changes.angle;
     if (angle != null && [25, 30, 45, 60, 75, 90].indexOf(angle) < 0) return false;
     if (changes.system && !SYSTEM_MAP[changes.system]) return false;
+    if (changes.arrowMode != null && ['end', 'start', 'both', 'middle', 'none'].indexOf(changes.arrowMode) < 0) return false;
     this._pushUndo();
     if (changes.label != null) c.label = String(changes.label);
     if (changes.reversed != null) c.reversed = !!changes.reversed;
+    if (changes.arrowMode != null) c.arrowMode = changes.arrowMode;
     if (changes.system != null) c.system = changes.system || '';
     if (angle != null) {
       c.angle = angle;
@@ -500,6 +502,7 @@
       if ([25, 30, 45, 60, 75, 90].indexOf(+c.angle) >= 0) conn.angle = +c.angle;
       if (Number.isFinite(+c.routeOffset)) conn.routeOffset = +c.routeOffset;
       if (c.reversed) conn.reversed = true;
+      if (['end', 'start', 'both', 'middle', 'none'].indexOf(c.arrowMode) >= 0) conn.arrowMode = c.arrowMode;
       if (c.toEl == null && Number.isFinite(+c.endX) && Number.isFinite(+c.endY)) {
         conn.endX = +c.endX; conn.endY = +c.endY;
       }
@@ -540,12 +543,34 @@
       path.setAttribute('stroke', self.selectedConnId === c.id ? '#2563eb' : connColor);
       path.setAttribute('stroke-width', self.selectedConnId === c.id ? '3' : '2');
       path.setAttribute('data-conn', c.id);
-      if (self.flowArrows) {
-        var markerId = self._arrowMarker(connColor);
-        path.setAttribute(c.reversed ? 'marker-start' : 'marker-end', 'url(#' + markerId + ')');
+      var markerId = self.flowArrows ? self._arrowMarker(connColor) : null;
+      var arrowMode = c.arrowMode || 'end';
+      var atStart = arrowMode === 'start' || arrowMode === 'both';
+      var atEnd = arrowMode === 'end' || arrowMode === 'both';
+      if (c.reversed) { var swapArrow = atStart; atStart = atEnd; atEnd = swapArrow; }
+      if (self.flowArrows && markerId && arrowMode !== 'none' && arrowMode !== 'middle') {
+        if (atStart) path.setAttribute('marker-start', 'url(#' + markerId + ')');
+        if (atEnd) path.setAttribute('marker-end', 'url(#' + markerId + ')');
       }
       path.style.cursor = 'grab';
       self.connsG.appendChild(path);
+      if (self.flowArrows && markerId && arrowMode === 'middle' && pts.length > 1) {
+        var lengths = [], totalLength = 0;
+        for (var pi = 1; pi < pts.length; pi++) {
+          var segLength = Math.hypot(pts[pi].x - pts[pi - 1].x, pts[pi].y - pts[pi - 1].y);
+          lengths.push(segLength); totalLength += segLength;
+        }
+        var halfLength = totalLength / 2, segIndex = 0;
+        while (segIndex < lengths.length - 1 && halfLength > lengths[segIndex]) { halfLength -= lengths[segIndex]; segIndex++; }
+        var p0 = pts[segIndex], p1 = pts[segIndex + 1], seg = lengths[segIndex] || 1;
+        var ratio = halfLength / seg, mx = p0.x + (p1.x - p0.x) * ratio, my = p0.y + (p1.y - p0.y) * ratio;
+        var dx = (p1.x - p0.x) / seg, dy = (p1.y - p0.y) / seg;
+        var middleArrow = document.createElementNS(SVGNS, 'path');
+        middleArrow.setAttribute('d', c.reversed ? 'M' + (mx + dx * 8) + ' ' + (my + dy * 8) + ' L' + (mx - dx * 8) + ' ' + (my - dy * 8) : 'M' + (mx - dx * 8) + ' ' + (my - dy * 8) + ' L' + (mx + dx * 8) + ' ' + (my + dy * 8));
+        middleArrow.setAttribute('fill', 'none'); middleArrow.setAttribute('stroke', 'none');
+        middleArrow.setAttribute('marker-end', 'url(#' + markerId + ')'); middleArrow.setAttribute('pointer-events', 'none');
+        self.connsG.appendChild(middleArrow);
+      }
       // fat invisible hit-area
       var hit = document.createElementNS(SVGNS, 'path');
       hit.setAttribute('d', RT.pointsToPath(pts));
