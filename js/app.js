@@ -8,7 +8,7 @@
     onSelect: renderInspector,
     onStatus: setStatus
   });
-  var themeNames = ['cassette', 'cyberpunk', 'amber', 'green', 'retro'];
+  var themeNames = ['cassette', 'cyberpunk', 'amber', 'green', 'retro', 'vhs1986'];
   var storedTheme = null;
   try { storedTheme = localStorage.getItem('pid-theme'); } catch (ignore) { /* storage is optional */ }
   if (themeNames.indexOf(storedTheme) >= 0) editor.setTheme(storedTheme);

@@ -59,6 +59,14 @@ body[data-theme="retro"] {
   --system-instrument-air: #77746c; --system-fuel-gas: #c36c50; --system-electrical: #d1aa45; --system-drain: #687761;
   --font-ui: Arial, "Helvetica Neue", sans-serif; --font-display: Impact, "Arial Black", sans-serif; --font-diagram: Arial, sans-serif;
 }
+body[data-theme="vhs1986"] {
+  --bg: #18233c; --panel: #202d4a; --panel-2: #2a3857; --ink: #f1e5c7; --muted: #c0b89f; --line: #3d4b69;
+  --accent: #08bde1; --accent-weak: #174b79; --orange: #1768e8; --danger: #c84b45; --ok: #5b9b80;
+  --canvas-paper: #eee3c9; --canvas-grid: #e4d9c2; --canvas-grid-major: #cbbb9d; --diagram-ink: #172440;
+  --system-process: #1768e8; --system-steam: #08bde1; --system-cooling-water: #238ab7;
+  --system-instrument-air: #557ea5; --system-fuel-gas: #d66c45; --system-electrical: #1671e8; --system-drain: #6e8062;
+  --font-ui: "Arial Narrow", "Helvetica Neue", Arial, sans-serif; --font-display: Impact, "Arial Black", sans-serif; --font-diagram: "Arial Narrow", Arial, sans-serif;
+}
 
 * { box-sizing: border-box; }
 input[type="checkbox"], input[type="range"] { accent-color: var(--orange); }
