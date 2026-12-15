@@ -1,0 +1,451 @@
+/* P&ID Editor — SVG canvas with drag/drop, snap, pan/zoom, connections.
+ * State: elements[], connections[], selection, view {x,y,zoom}.
+ * Exposes window.PID_EDITOR with methods used by app.js (UI shell).
+ */
+(function (global) {
+  'use strict';
+
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  var SYM = global.PID_SYMBOLS, RT = global.PID_ROUTING;
+
+  function Editor(svgEl, opts) {
+    opts = opts || {};
+    this.svg = svgEl;
+    this.gridSize = opts.gridSize || 10;
+    this.snap = opts.snap !== false;
+    this.showGrid = opts.showGrid !== false;
+    this.elements = [];
+    this.connections = [];
+    this.selectedId = null;
+    this.selectedConnId = null;
+    this.view = { x: 40, y: 40, zoom: 1 };
+    this._uid = 1;
+    this._connUid = 1;
+    this._undo = [];
+    this._redo = [];
+    this._drag = null;        // {type:'move'|'pan'|'conn', ...}
+    this._pendingPort = null; // click-click connection mode
+    this._placement = null;   // symbolId awaiting click-to-place
+    this.onChange = opts.onChange || function () {};
+    this.onSelect = opts.onSelect || function () {};
+    this._build();
+    this.render();
+  }
+
+  /* ---------- DOM construction ---------- */
+  Editor.prototype._build = function () {
+    var svg = this.svg;
+    svg.setAttribute('xmlns', SVGNS);
+    svg.innerHTML =
+      '<defs>' +
+        '<pattern id="pid-grid" width="10" height="10" patternUnits="userSpaceOnUse">' +
+          '<path d="M10 0 H0 V10" fill="none" stroke="#d7dde6" stroke-width="0.5"/></pattern>' +
+        '<pattern id="pid-grid-major" width="50" height="50" patternUnits="userSpaceOnUse">' +
+          '<path d="M50 0 H0 V50" fill="none" stroke="#b9c3d4" stroke-width="0.7"/></pattern>' +
+        '<marker id="pid-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
+          '<path d="M0 0 L10 5 L0 10 z" fill="#111"/></marker>' +
+      '</defs>' +
+      '<g id="pid-viewport">' +
+        '<rect id="pid-bg" x="-4000" y="-4000" width="8000" height="8000" fill="#fff"/>' +
+        '<rect id="pid-gridrect" x="-4000" y="-4000" width="8000" height="8000" fill="url(#pid-grid)"/>' +
+        '<rect id="pid-gridmajor" x="-4000" y="-4000" width="8000" height="8000" fill="url(#pid-grid-major)"/>' +
+        '<g id="pid-conns"></g><g id="pid-els"></g><g id="pid-temp"></g>' +
+      '</g>';
+    this.viewport = svg.querySelector('#pid-viewport');
+    this.elsG = svg.querySelector('#pid-els');
+    this.connsG = svg.querySelector('#pid-conns');
+    this.tempG = svg.querySelector('#pid-temp');
+    this.gridRect = svg.querySelector('#pid-gridrect');
+    this.gridMajor = svg.querySelector('#pid-gridmajor');
+    this._bind();
+  };
+
+  Editor.prototype._bind = function () {
+    var self = this, svg = this.svg;
+    svg.addEventListener('pointerdown', function (e) { self._onDown(e); });
+    svg.addEventListener('pointermove', function (e) { self._onMove(e); });
+    window.addEventListener('pointerup', function (e) { self._onUp(e); });
+    svg.addEventListener('wheel', function (e) { self._onWheel(e); }, { passive: false });
+    svg.addEventListener('dblclick', function (e) { self._onDbl(e); });
+    svg.addEventListener('dragover', function (e) { e.preventDefault(); });
+    svg.addEventListener('drop', function (e) {
+      e.preventDefault();
+      var id = e.dataTransfer.getData('application/x-pid-symbol') || e.dataTransfer.getData('text/plain');
+      if (id && SYM.byId(id)) {
+        var w = self._toWorld(e);
+        self.addElement(id, w.x - SYM.byId(id).w / 2, w.y - SYM.byId(id).h / 2);
+      }
+    });
+  };
+
+  /* ---------- coordinate helpers ---------- */
+  Editor.prototype._toWorld = function (e) {
+    var r = this.svg.getBoundingClientRect();
+    return { x: (e.clientX - r.left - this.view.x) / this.view.zoom,
+             y: (e.clientY - r.top - this.view.y) / this.view.zoom };
+  };
+  Editor.prototype._snapPt = function (p) {
+    if (!this.snap) return p;
+    return { x: Math.round(p.x / this.gridSize) * this.gridSize,
+             y: Math.round(p.y / this.gridSize) * this.gridSize };
+  };
+  Editor.prototype._applyView = function () {
+    this.viewport.setAttribute('transform', 'translate(' + this.view.x + ' ' + this.view.y + ') scale(' + this.view.zoom + ')');
+    this.gridRect.style.display = this.showGrid ? '' : 'none';
+    this.gridMajor.style.display = this.showGrid ? '' : 'none';
+  };
+  Editor.prototype.setZoom = function (z, cx, cy) {
+    z = Math.min(4, Math.max(0.2, z));
+    if (cx == null) { var r = this.svg.getBoundingClientRect(); cx = r.width / 2; cy = r.height / 2; }
+    var w = this._toWorld({ clientX: cx + this.svg.getBoundingClientRect().left, clientY: cy + this.svg.getBoundingClientRect().top });
+    this.view.x = cx - w.x * z; this.view.y = cy - w.y * z; this.view.zoom = z;
+    this._applyView(); this.onChange();
+  };
+  Editor.prototype.zoomBy = function (f) { this.setZoom(this.view.zoom * f); };
+  Editor.prototype.fit = function () {
+    if (!this.elements.length) { this.view = { x: 40, y: 40, zoom: 1 }; this._applyView(); return; }
+    var minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+    this.elements.forEach(function (el) {
+      minX = Math.min(minX, el.x); minY = Math.min(minY, el.y);
+      maxX = Math.max(maxX, el.x + el.w); maxY = Math.max(maxY, el.y + el.h);
+    });
+    var r = this.svg.getBoundingClientRect(), pad = 60;
+    var z = Math.min((r.width - pad * 2) / (maxX - minX || 1), (r.height - pad * 2) / (maxY - minY || 1), 2);
+    this.view.zoom = Math.max(0.2, z);
+    this.view.x = (r.width - (maxX - minX) * this.view.zoom) / 2 - minX * this.view.zoom;
+    this.view.y = (r.height - (maxY - minY) * this.view.zoom) / 2 - minY * this.view.zoom;
+    this._applyView(); this.onChange();
+  };
+
+  /* ---------- model ---------- */
+  Editor.prototype.addElement = function (symbolId, x, y, extra) {
+    var sym = SYM.byId(symbolId); if (!sym) return null;
+    this._pushUndo();
+    var p = this._snapPt({ x: x, y: y });
+    var el = { uid: 'el' + (this._uid++), symbolId: symbolId, x: p.x, y: p.y,
+               rotation: 0, tag: '', label: sym.name, w: sym.w, h: sym.h };
+    if (extra) for (var k in extra) el[k] = extra[k];
+    this.elements.push(el);
+    this.select(el.uid);
+    this.render(); this.onChange();
+    return el;
+  };
+  Editor.prototype.getElement = function (uid) {
+    for (var i = 0; i < this.elements.length; i++) if (this.elements[i].uid === uid) return this.elements[i];
+    return null;
+  };
+  Editor.prototype.removeElement = function (uid) {
+    this._pushUndo();
+    this.elements = this.elements.filter(function (e) { return e.uid !== uid; });
+    this.connections = this.connections.filter(function (c) { return c.fromEl !== uid && c.toEl !== uid; });
+    if (this.selectedId === uid) this.selectedId = null;
+    this.render(); this.onChange(); this.onSelect();
+  };
+  Editor.prototype.removeConnection = function (cid) {
+    this._pushUndo();
+    this.connections = this.connections.filter(function (c) { return c.id !== cid; });
+    if (this.selectedConnId === cid) this.selectedConnId = null;
+    this.render(); this.onChange();
+  };
+  Editor.prototype.duplicate = function (uid) {
+    var el = this.getElement(uid); if (!el) return;
+    var copy = this.addElement(el.symbolId, el.x + 20, el.y + 20,
+      { rotation: el.rotation, tag: el.tag, label: el.label });
+    return copy;
+  };
+  Editor.prototype.rotateSelected = function () {
+    var el = this.getElement(this.selectedId); if (!el) return;
+    this._pushUndo();
+    el.rotation = ((el.rotation + 90) % 360);
+    this.render(); this.onChange();
+  };
+  Editor.prototype.addConnection = function (fromEl, fromPort, toEl, toPort) {
+    if (fromEl === toEl && fromPort === toPort) return;
+    this._pushUndo();
+    this.connections.push({ id: 'c' + (this._connUid++), fromEl: fromEl, fromPort: fromPort, toEl: toEl, toPort: toPort });
+    this.render(); this.onChange();
+  };
+  Editor.prototype.select = function (uid) {
+    this.selectedId = uid; this.selectedConnId = null;
+    this.render(); this.onSelect();
+  };
+  Editor.prototype.selectConn = function (cid) {
+    this.selectedConnId = cid; this.selectedId = null;
+    this.render(); this.onSelect();
+  };
+  Editor.prototype.clearSelection = function () {
+    this.selectedId = null; this.selectedConnId = null; this._pendingPort = null;
+    this.render(); this.onSelect();
+  };
+  Editor.prototype.clearAll = function () {
+    this._pushUndo();
+    this.elements = []; this.connections = []; this.clearSelection();
+    this.render(); this.onChange();
+  };
+
+  /* ---------- undo / redo ---------- */
+  Editor.prototype._snapshot = function () {
+    return JSON.stringify({ elements: this.elements, connections: this.connections, uid: this._uid, connUid: this._connUid });
+  };
+  Editor.prototype._pushUndo = function () {
+    this._undo.push(this._snapshot());
+    if (this._undo.length > 60) this._undo.shift();
+    this._redo = [];
+  };
+  Editor.prototype._restore = function (json) {
+    var s = JSON.parse(json);
+    this.elements = s.elements; this.connections = s.connections;
+    this._uid = s.uid; this._connUid = s.connUid;
+    this.selectedId = null; this.selectedConnId = null;
+    this.render(); this.onChange(); this.onSelect();
+  };
+  Editor.prototype.undo = function () {
+    if (!this._undo.length) return;
+    this._redo.push(this._snapshot());
+    this._restore(this._undo.pop());
+  };
+  Editor.prototype.redo = function () {
+    if (!this._redo.length) return;
+    this._undo.push(this._snapshot());
+    this._restore(this._redo.pop());
+  };
+
+  /* ---------- serialisation ---------- */
+  Editor.prototype.toJSON = function () {
+    return { app: 'P-ID-Simplfied', version: 1, elements: this.elements, connections: this.connections };
+  };
+  Editor.prototype.loadJSON = function (data) {
+    this._pushUndo();
+    this.elements = (data.elements || []).map(function (e) {
+      var sym = SYM.byId(e.symbolId);
+      return { uid: e.uid || ('el' + (this._uid++)), symbolId: e.symbolId, x: e.x, y: e.y,
+               rotation: e.rotation || 0, tag: e.tag || '', label: e.label || (sym ? sym.name : ''),
+               w: sym ? sym.w : (e.w || 80), h: sym ? sym.h : (e.h || 80) };
+    });
+    this.connections = (data.connections || []).map(function (c) {
+      return { id: c.id || ('c' + (this._connUid++)), fromEl: c.fromEl, fromPort: c.fromPort, toEl: c.toEl, toPort: c.toPort };
+    });
+    this._uid = Math.max(this._uid, this.elements.length + 1);
+    this.clearSelection(); this.fit();
+  };
+
+  /* ---------- rendering ---------- */
+  Editor.prototype.render = function () {
+    this._applyView();
+    var self = this;
+    // connections
+    this.connsG.innerHTML = '';
+    this.connections.forEach(function (c) {
+      var a = self.getElement(c.fromEl), b = self.getElement(c.toEl);
+      if (!a || !b) return;
+      var pa = SYM.byId(a.symbolId), pb = SYM.byId(b.symbolId);
+      var portA = pa.ports.filter(function (p) { return p.id === c.fromPort; })[0];
+      var portB = pb.ports.filter(function (p) { return p.id === c.toPort; })[0];
+      if (!portA || !portB) return;
+      var wa = RT.portWorld(a, portA), wb = RT.portWorld(b, portB);
+      var pts = RT.routePoints(wa, wb, wa.dir, wb.dir);
+      var path = document.createElementNS(SVGNS, 'path');
+      path.setAttribute('d', RT.pointsToPath(pts));
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', self.selectedConnId === c.id ? '#2563eb' : '#111');
+      path.setAttribute('stroke-width', self.selectedConnId === c.id ? '3' : '2');
+      path.setAttribute('data-conn', c.id);
+      path.style.cursor = 'pointer';
+      self.connsG.appendChild(path);
+      // fat invisible hit-area
+      var hit = document.createElementNS(SVGNS, 'path');
+      hit.setAttribute('d', RT.pointsToPath(pts));
+      hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', 'transparent'); hit.setAttribute('stroke-width', '12');
+      hit.setAttribute('data-conn', c.id); hit.style.cursor = 'pointer';
+      self.connsG.appendChild(hit);
+    });
+    // elements
+    this.elsG.innerHTML = '';
+    this.elements.forEach(function (el) {
+      var sym = SYM.byId(el.symbolId); if (!sym) return;
+      var g = document.createElementNS(SVGNS, 'g');
+      g.setAttribute('transform', 'translate(' + el.x + ' ' + el.y + ') rotate(' + (el.rotation || 0) + ' ' + (el.w / 2) + ' ' + (el.h / 2) + ')');
+      g.setAttribute('data-uid', el.uid);
+      g.style.cursor = 'move';
+      var inner = document.createElementNS(SVGNS, 'g');
+      inner.innerHTML = sym.svg;
+      g.appendChild(inner);
+      // selection box
+      if (self.selectedId === el.uid) {
+        var rect = document.createElementNS(SVGNS, 'rect');
+        rect.setAttribute('x', -4); rect.setAttribute('y', -4);
+        rect.setAttribute('width', el.w + 8); rect.setAttribute('height', el.h + 8);
+        rect.setAttribute('fill', 'none'); rect.setAttribute('stroke', '#2563eb');
+        rect.setAttribute('stroke-width', '1.5'); rect.setAttribute('stroke-dasharray', '5 3');
+        rect.setAttribute('pointer-events', 'none');
+        g.appendChild(rect);
+      }
+      // ports
+      sym.ports.forEach(function (port) {
+        var c = document.createElementNS(SVGNS, 'circle');
+        c.setAttribute('cx', port.x); c.setAttribute('cy', port.y); c.setAttribute('r', 5);
+        c.setAttribute('fill', self._pendingPort && self._pendingPort.el === el.uid && self._pendingPort.port === port.id ? '#2563eb' : '#fff');
+        c.setAttribute('stroke', '#2563eb'); c.setAttribute('stroke-width', '2');
+        c.setAttribute('data-port', port.id); c.setAttribute('data-uid', el.uid);
+        c.style.cursor = 'crosshair';
+        c.classList.add('pid-port');
+        g.appendChild(c);
+      });
+      self.elsG.appendChild(g);
+      // tag / label under symbol (not rotated with it for readability)
+      if (el.tag || el.label) {
+        var t = document.createElementNS(SVGNS, 'text');
+        t.setAttribute('x', el.x + el.w / 2); t.setAttribute('y', el.y + el.h + 16);
+        t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-size', '11');
+        t.setAttribute('font-family', 'sans-serif'); t.setAttribute('fill', '#111');
+        t.setAttribute('pointer-events', 'none');
+        t.textContent = (el.tag ? el.tag + '  ' : '') + (el.label || '');
+        self.elsG.appendChild(t);
+      }
+    });
+  };
+
+  /* ---------- pointer interaction ---------- */
+  Editor.prototype._onDown = function (e) {
+    if (e.button === 2) return;
+    var portEl = e.target.closest ? e.target.closest('[data-port]') : null;
+    var connEl = e.target.closest ? e.target.closest('[data-conn]') : null;
+    var elG = e.target.closest ? e.target.closest('[data-uid]') : null;
+    var w = this._toWorld(e);
+
+    // click-to-place mode
+    if (this._placement) {
+      var sym = SYM.byId(this._placement);
+      this.addElement(sym.id, w.x - sym.w / 2, w.y - sym.h / 2);
+      if (!e.shiftKey) this._placement = null;
+      return;
+    }
+    // port: start / complete a connection
+    if (portEl) {
+      var uid = portEl.getAttribute('data-uid'), pid = portEl.getAttribute('data-port');
+      if (this._pendingPort) {
+        if (this._pendingPort.el === uid && this._pendingPort.port === pid) { this._pendingPort = null; this.render(); return; }
+        this.addConnection(this._pendingPort.el, this._pendingPort.port, uid, pid);
+        this._pendingPort = null; this.render();
+        return;
+      }
+      this._pendingPort = { el: uid, port: pid };
+      this._drag = { type: 'conn', fromEl: uid, fromPort: pid, start: w };
+      this.render();
+      return;
+    }
+    if (connEl) { this.selectConn(connEl.getAttribute('data-conn')); return; }
+    if (elG) {
+      var el = this.getElement(elG.getAttribute('data-uid'));
+      if (el) {
+        this.select(el.uid);
+        this._drag = { type: 'move', uid: el.uid, start: w, origX: el.x, origY: el.y, moved: false };
+        return;
+      }
+    }
+    // background: pan (or clear selection on plain click)
+    this.clearSelection();
+    this._drag = { type: 'pan', startClient: { x: e.clientX, y: e.clientY }, viewX: this.view.x, viewY: this.view.y };
+  };
+
+  Editor.prototype._onMove = function (e) {
+    if (!this._drag) return;
+    var w = this._toWorld(e);
+    if (this._drag.type === 'move') {
+      var el = this.getElement(this._drag.uid); if (!el) return;
+      var dx = w.x - this._drag.start.x, dy = w.y - this._drag.start.y;
+      if (Math.abs(dx) + Math.abs(dy) > 1) this._drag.moved = true;
+      var p = this._snapPt({ x: this._drag.origX + dx, y: this._drag.origY + dy });
+      el.x = p.x; el.y = p.y;
+      this.render(); this.onChange();
+    } else if (this._drag.type === 'pan') {
+      this.view.x = this._drag.viewX + (e.clientX - this._drag.startClient.x);
+      this.view.y = this._drag.viewY + (e.clientY - this._drag.startClient.y);
+      this._applyView();
+    } else if (this._drag.type === 'conn') {
+      this._drawTempConn(w);
+    }
+  };
+
+  Editor.prototype._drawTempConn = function (w) {
+    var a = this.getElement(this._drag.fromEl); if (!a) return;
+    var sym = SYM.byId(a.symbolId);
+    var port = sym.ports.filter(function (p) { return p.id === this._drag.fromPort; })[0];
+    var wa = RT.portWorld(a, port);
+    // snap to a nearby free port for seamless connection
+    var near = this._nearestPort(w, 20);
+    var end = near ? near.pos : w;
+    var endDir = near ? near.dir : 'W';
+    var pts = RT.routePoints(wa, end, wa.dir, endDir);
+    this.tempG.innerHTML = '';
+    var path = document.createElementNS(SVGNS, 'path');
+    path.setAttribute('d', RT.pointsToPath(pts));
+    path.setAttribute('fill', 'none'); path.setAttribute('stroke', '#2563eb');
+    path.setAttribute('stroke-width', '2'); path.setAttribute('stroke-dasharray', '6 4');
+    this.tempG.appendChild(path);
+    if (near) {
+      var c = document.createElementNS(SVGNS, 'circle');
+      c.setAttribute('cx', near.pos.x); c.setAttribute('cy', near.pos.y); c.setAttribute('r', 8);
+      c.setAttribute('fill', 'none'); c.setAttribute('stroke', '#2563eb'); c.setAttribute('stroke-width', '2');
+      this.tempG.appendChild(c);
+    }
+  };
+
+  Editor.prototype._nearestPort = function (w, maxDist) {
+    var best = null, bestD = maxDist;
+    var self = this;
+    this.elements.forEach(function (el) {
+      var sym = SYM.byId(el.symbolId); if (!sym) return;
+      sym.ports.forEach(function (port) {
+        if (self._drag && el.uid === self._drag.fromEl && port.id === self._drag.fromPort) return;
+        var wp = RT.portWorld(el, port);
+        var d = Math.hypot(wp.x - w.x, wp.y - w.y);
+        if (d < bestD) { bestD = d; best = { el: el.uid, port: port.id, pos: { x: wp.x, y: wp.y }, dir: wp.dir }; }
+      });
+    });
+    return best;
+  };
+
+  Editor.prototype._onUp = function (e) {
+    if (!this._drag) return;
+    if (this._drag.type === 'conn') {
+      var w = this._toWorld(e);
+      var near = this._nearestPort(w, 20);
+      if (near) {
+        this.addConnection(this._drag.fromEl, this._drag.fromPort, near.el, near.port);
+        this._pendingPort = null;
+      }
+      // else: keep pendingPort so user can click the target port (click-click mode)
+      this.tempG.innerHTML = '';
+    } else if (this._drag.type === 'move' && this._drag.moved) {
+      this._pushUndo();
+    }
+    this._drag = null;
+    this.render();
+  };
+
+  Editor.prototype._onWheel = function (e) {
+    e.preventDefault();
+    var r = this.svg.getBoundingClientRect();
+    var cx = e.clientX - r.left, cy = e.clientY - r.top;
+    var factor = e.deltaY < 0 ? 1.1 : 0.9;
+    this.setZoom(this.view.zoom * factor, cx, cy);
+  };
+
+  Editor.prototype._onDbl = function (e) {
+    var elG = e.target.closest ? e.target.closest('[data-uid]') : null;
+    if (elG) this.select(elG.getAttribute('data-uid'));
+  };
+
+  /* ---------- export ---------- */
+  Editor.prototype.exportSVG = function () {
+    var clone = this.svg.cloneNode(true);
+    clone.setAttribute('width', '1200'); clone.setAttribute('height', '800');
+    // white background already in viewport; strip editor-only temp layer
+    var temp = clone.querySelector('#pid-temp'); if (temp) temp.remove();
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
+  };
+
+  global.PID_EDITOR = Editor;
+  if (typeof module !== 'undefined' && module.exports) module.exports = Editor;
+})(typeof window !== 'undefined' ? window : globalThis);

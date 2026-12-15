@@ -1,0 +1,233 @@
+{
+  "app": "P-ID-Simplfied",
+  "version": 1,
+  "elements": [
+    {
+      "uid": "el1",
+      "symbolId": "vertical-tank",
+      "x": 60,
+      "y": 140,
+      "rotation": 0,
+      "tag": "T-101",
+      "label": "Feed Tank"
+    },
+    {
+      "uid": "el2",
+      "symbolId": "wye-strainer",
+      "x": 180,
+      "y": 200,
+      "rotation": 0,
+      "tag": "Y-101",
+      "label": "Feed Strainer"
+    },
+    {
+      "uid": "el3",
+      "symbolId": "centrifugal-pump",
+      "x": 300,
+      "y": 200,
+      "rotation": 0,
+      "tag": "P-101",
+      "label": "Feed Pump"
+    },
+    {
+      "uid": "el4",
+      "symbolId": "motor",
+      "x": 320,
+      "y": 300,
+      "rotation": 0,
+      "tag": "M-101",
+      "label": "Motor"
+    },
+    {
+      "uid": "el5",
+      "symbolId": "control-valve",
+      "x": 500,
+      "y": 200,
+      "rotation": 0,
+      "tag": "FCV-101",
+      "label": "Flow Control"
+    },
+    {
+      "uid": "el6",
+      "symbolId": "heat-exchanger",
+      "x": 660,
+      "y": 210,
+      "rotation": 0,
+      "tag": "E-101",
+      "label": "Heater"
+    },
+    {
+      "uid": "el7",
+      "symbolId": "chiller",
+      "x": 660,
+      "y": 330,
+      "rotation": 0,
+      "tag": "U-101",
+      "label": "Chiller"
+    },
+    {
+      "uid": "el8",
+      "symbolId": "separator",
+      "x": 860,
+      "y": 140,
+      "rotation": 0,
+      "tag": "V-101",
+      "label": "Separator"
+    },
+    {
+      "uid": "el9",
+      "symbolId": "flow-meter",
+      "x": 420,
+      "y": 200,
+      "rotation": 0,
+      "tag": "FT-101",
+      "label": "Flow"
+    },
+    {
+      "uid": "el10",
+      "symbolId": "controller",
+      "x": 420,
+      "y": 80,
+      "rotation": 0,
+      "tag": "FIC-101",
+      "label": "Flow Controller"
+    },
+    {
+      "uid": "el11",
+      "symbolId": "level-transmitter",
+      "x": 60,
+      "y": 40,
+      "rotation": 0,
+      "tag": "LT-101",
+      "label": "Level"
+    },
+    {
+      "uid": "el12",
+      "symbolId": "controller",
+      "x": 200,
+      "y": 40,
+      "rotation": 0,
+      "tag": "LIC-101",
+      "label": "Level Controller"
+    },
+    {
+      "uid": "el13",
+      "symbolId": "relief-valve",
+      "x": 880,
+      "y": 320,
+      "rotation": 0,
+      "tag": "PSV-101",
+      "label": "Relief"
+    },
+    {
+      "uid": "el14",
+      "symbolId": "note",
+      "x": 620,
+      "y": 420,
+      "rotation": 0,
+      "tag": "",
+      "label": "NOTE: Design pressure 10 barg"
+    },
+    {
+      "uid": "el15",
+      "symbolId": "title-block",
+      "x": 60,
+      "y": 480,
+      "rotation": 0,
+      "tag": "",
+      "label": "P&ID-001  Feed & Separation"
+    }
+  ],
+  "connections": [
+    {
+      "fromEl": "el1",
+      "fromPort": "out",
+      "toEl": "el2",
+      "toPort": "in"
+    },
+    {
+      "fromEl": "el2",
+      "fromPort": "out",
+      "toEl": "el3",
+      "toPort": "suction"
+    },
+    {
+      "fromEl": "el3",
+      "fromPort": "discharge",
+      "toEl": "el9",
+      "toPort": "in"
+    },
+    {
+      "fromEl": "el9",
+      "fromPort": "out",
+      "toEl": "el5",
+      "toPort": "in"
+    },
+    {
+      "fromEl": "el5",
+      "fromPort": "out",
+      "toEl": "el6",
+      "toPort": "in"
+    },
+    {
+      "fromEl": "el6",
+      "fromPort": "out",
+      "toEl": "el8",
+      "toPort": "in"
+    },
+    {
+      "fromEl": "el8",
+      "fromPort": "liquid-out",
+      "toEl": "el13",
+      "toPort": "in"
+    },
+    {
+      "fromEl": "el9",
+      "fromPort": "signal",
+      "toEl": "el10",
+      "toPort": "in"
+    },
+    {
+      "fromEl": "el10",
+      "fromPort": "out",
+      "toEl": "el5",
+      "toPort": "signal"
+    },
+    {
+      "fromEl": "el1",
+      "fromPort": "top",
+      "toEl": "el11",
+      "toPort": "process"
+    },
+    {
+      "fromEl": "el11",
+      "fromPort": "signal",
+      "toEl": "el12",
+      "toPort": "in"
+    },
+    {
+      "fromEl": "el12",
+      "fromPort": "out",
+      "toEl": "el5",
+      "toPort": "signal"
+    },
+    {
+      "fromEl": "el4",
+      "fromPort": "shaft",
+      "toEl": "el3",
+      "toPort": "drain"
+    },
+    {
+      "fromEl": "el7",
+      "fromPort": "out",
+      "toEl": "el6",
+      "toPort": "utility-in"
+    },
+    {
+      "fromEl": "el6",
+      "fromPort": "utility-out",
+      "toEl": "el7",
+      "toPort": "in"
+    }
+  ]
+}
