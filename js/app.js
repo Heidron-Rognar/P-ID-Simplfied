@@ -216,7 +216,7 @@
       return;
     }
     if (!el) {
-      box.innerHTML = '<h3>Inspector</h3><p class="hint">Select a symbol or text to edit it. Right-drag to box-select; middle-drag to pan.</p>';
+      box.innerHTML = '<h3>Inspector</h3><p class="hint">Select a symbol or text to edit it. Left-drag blank paper or right-drag anywhere to box-select; middle-drag to pan.</p>';
       return;
     }
     var sym = SYM.byId(el.symbolId);
@@ -323,6 +323,6 @@
   });
 
   // Start with a clean sheet; the sample remains available from the toolbar.
-  setStatus('Blank sheet — add symbols or text. Right-drag to select; middle-drag to pan.');
+  setStatus('Blank sheet — add symbols or text. Left-drag blank paper to select; middle-drag to pan.');
   updateStatus();
 })();

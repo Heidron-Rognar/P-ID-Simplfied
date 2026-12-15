@@ -124,7 +124,10 @@ ok(selectionHarness.boxSelection && selectionHarness.boxSelection.uids[0] === 'b
   'right-drag marquee selects enclosed equipment');
 selectionHarness._onDown({ button: 0, wx: 10, wy: 10, clientX: 10, clientY: 10, shiftKey: false,
   target: { closest: function () { return null; } } });
-ok(selectionHarness._drag && selectionHarness._drag.type === 'marquee', 'left-drag on blank paper also starts a selection box');
+ok(selectionHarness._drag && selectionHarness._drag.type === 'marquee', 'left-drag on blank paper starts a selection box');
+selectionHarness._onUp({ wx: 70, wy: 70 });
+ok(selectionHarness.boxSelection && selectionHarness.boxSelection.uids[0] === 'box-el',
+  'left-drag selection box selects enclosed equipment');
 
 var loader = Object.create(Editor.prototype);
 loader.elements = []; loader.connections = []; loader.texts = []; loader._uid = 1; loader._connUid = 1; loader._textUid = 1;
