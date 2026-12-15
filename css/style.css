@@ -13,6 +13,7 @@
   --canvas-paper: #f7f3e7;
   --canvas-grid: #e3ddca;
   --canvas-grid-major: #c4baa1;
+  --diagram-ink: #38362f;
   --system-process: #d9951e;
   --system-steam: #df6c35;
   --system-cooling-water: #788c87;
@@ -29,7 +30,7 @@
 body[data-theme="cyberpunk"] {
   --bg: #222624; --panel: #303532; --panel-2: #3a403b; --ink: #eee5d3; --muted: #b8ad9b; --line: #596058;
   --accent: #b95b51; --accent-weak: #4b3532; --orange: #e8a04a; --danger: #cb5c4e; --ok: #81906b;
-  --canvas-paper: #ddd5c1; --canvas-grid: #cbc2ac; --canvas-grid-major: #aaa18d;
+  --canvas-paper: #e9e2d2; --canvas-grid: #e0d8c6; --canvas-grid-major: #d0c6b1; --diagram-ink: #34342f;
   --system-process: #c48145; --system-steam: #bc665c; --system-cooling-water: #668985;
   --system-instrument-air: #a38966; --system-fuel-gas: #d26c50; --system-electrical: #e5aa49; --system-drain: #78886a;
   --font-ui: "Courier New", monospace; --font-display: Impact, "Arial Black", sans-serif; --font-diagram: "Courier New", monospace;
@@ -37,7 +38,7 @@ body[data-theme="cyberpunk"] {
 body[data-theme="amber"] {
   --bg: #30271f; --panel: #3d3025; --panel-2: #4a392a; --ink: #f4e3c5; --muted: #c3ad8a; --line: #6b543c;
   --accent: #e8a455; --accent-weak: #5d452f; --orange: #d96d39; --danger: #c05a40; --ok: #8b9565;
-  --canvas-paper: #e7b46f; --canvas-grid: #d7a363; --canvas-grid-major: #a9794c;
+  --canvas-paper: #f1dfbb; --canvas-grid: #e9d9b7; --canvas-grid-major: #d4c097; --diagram-ink: #43372a;
   --system-process: #6a4930; --system-steam: #b95132; --system-cooling-water: #697a6a;
   --system-instrument-air: #86633d; --system-fuel-gas: #cf6535; --system-electrical: #f1c14b; --system-drain: #66734d;
   --font-ui: "Trebuchet MS", Arial, sans-serif; --font-display: "Arial Black", Impact, sans-serif; --font-diagram: "Trebuchet MS", Arial, sans-serif;
@@ -45,7 +46,7 @@ body[data-theme="amber"] {
 body[data-theme="green"] {
   --bg: #d1d9c9; --panel: #e1e8dc; --panel-2: #cbd7c7; --ink: #29372d; --muted: #586858; --line: #9eae9b;
   --accent: #567650; --accent-weak: #c0d0bb; --orange: #c47a3e; --danger: #a44e3d; --ok: #54744b;
-  --canvas-paper: #e7ecdf; --canvas-grid: #d0dac9; --canvas-grid-major: #aebda8;
+  --canvas-paper: #edf0e7; --canvas-grid: #dfe5d8; --canvas-grid-major: #c8d2c1; --diagram-ink: #29372d;
   --system-process: #6b8256; --system-steam: #bf6943; --system-cooling-water: #587e77;
   --system-instrument-air: #818455; --system-fuel-gas: #b65c39; --system-electrical: #d4a63b; --system-drain: #56724c;
   --font-ui: "Courier New", monospace; --font-display: "Trebuchet MS", Arial, sans-serif; --font-diagram: "Courier New", monospace;
@@ -53,7 +54,7 @@ body[data-theme="green"] {
 body[data-theme="retro"] {
   --bg: #cececa; --panel: #e4e3df; --panel-2: #d5d4cf; --ink: #292927; --muted: #686761; --line: #aaa9a2;
   --accent: #b7554c; --accent-weak: #eed3cf; --orange: #d17a50; --danger: #a63f3a; --ok: #69745e;
-  --canvas-paper: #f0efea; --canvas-grid: #d9d8d2; --canvas-grid-major: #b7b6b0;
+  --canvas-paper: #f4f3ef; --canvas-grid: #e5e4de; --canvas-grid-major: #d0cfc8; --diagram-ink: #292927;
   --system-process: #6b6a63; --system-steam: #b6544b; --system-cooling-water: #7e8a84;
   --system-instrument-air: #77746c; --system-fuel-gas: #c36c50; --system-electrical: #d1aa45; --system-drain: #687761;
   --font-ui: Arial, "Helvetica Neue", sans-serif; --font-display: Impact, "Arial Black", sans-serif; --font-diagram: Arial, sans-serif;
@@ -193,10 +194,6 @@ body.has-selection .layout { grid-template-columns: 260px minmax(0, 1fr) 280px; 
 #canvas {
   flex: 1 1 auto; width: 100%; height: 100%;
   background: var(--canvas-paper);
-  background-image:
-    linear-gradient(rgba(132,112,67,.10) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(132,112,67,.10) 1px, transparent 1px);
-  background-size: 10px 10px, 10px 10px;
   cursor: default;
   touch-action: none;
 }

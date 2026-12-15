@@ -25,7 +25,7 @@
     if (!global.document || !global.getComputedStyle) return;
     var style = global.getComputedStyle(global.document.body);
     function read(name, current) { return style.getPropertyValue(name).trim() || current; }
-    THEME.ink = read('--ink', THEME.ink); THEME.paper = read('--canvas-paper', THEME.paper);
+    THEME.ink = read('--diagram-ink', read('--ink', THEME.ink)); THEME.paper = read('--canvas-paper', THEME.paper);
     THEME.grid = read('--canvas-grid', THEME.grid); THEME.gridMajor = read('--canvas-grid-major', THEME.gridMajor);
     THEME.gold = read('--accent', THEME.gold); THEME.orange = read('--orange', THEME.orange); THEME.accent = read('--accent', THEME.accent);
     THEME.fontDiagram = read('--font-diagram', THEME.fontDiagram);
@@ -151,10 +151,10 @@
     svg.setAttribute('xmlns', SVGNS);
     svg.innerHTML =
       '<defs>' +
-        '<pattern id="pid-grid" width="10" height="10" patternUnits="userSpaceOnUse">' +
-          '<path d="M10 0 H0 V10" fill="none" stroke="' + THEME.grid + '" stroke-width="0.6"/></pattern>' +
-        '<pattern id="pid-grid-major" width="50" height="50" patternUnits="userSpaceOnUse">' +
-          '<path d="M50 0 H0 V50" fill="none" stroke="' + THEME.gridMajor + '" stroke-width="0.8"/></pattern>' +
+        '<pattern id="pid-grid" width="20" height="20" patternUnits="userSpaceOnUse">' +
+          '<path d="M20 0 H0 V20" fill="none" stroke="' + THEME.grid + '" stroke-width="0.45"/></pattern>' +
+        '<pattern id="pid-grid-major" width="100" height="100" patternUnits="userSpaceOnUse">' +
+          '<path d="M100 0 H0 V100" fill="none" stroke="' + THEME.gridMajor + '" stroke-width="0.65"/></pattern>' +
         '<marker id="pid-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" markerUnits="userSpaceOnUse" orient="auto-start-reverse">' +
           '<path d="M0 0 L10 5 L0 10 z" fill="' + THEME.ink + '"/></marker>' +
       '</defs>' +
