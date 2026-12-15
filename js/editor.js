@@ -7,7 +7,7 @@
 
   var SVGNS = 'http://www.w3.org/2000/svg';
   var THEME = { ink: '#38362f', paper: '#f7f3e7', grid: '#e3ddca', gridMajor: '#c4baa1',
-    gold: '#e3a523', orange: '#ef7d32', accent: '#d9951e', solid: '#38362f', fontDiagram: 'Arial, sans-serif' };
+    gold: '#e3a523', orange: '#ef7d32', accent: '#d9951e', solid: '#38362f', solidSecondary: '#38362f', fontDiagram: 'Arial, sans-serif' };
   var SYM = global.PID_SYMBOLS, RT = global.PID_ROUTING;
   var SYSTEMS = [
     { id: 'process', name: 'Process', color: '#d9951e' },
@@ -28,7 +28,8 @@
     THEME.ink = read('--diagram-ink', read('--ink', THEME.ink)); THEME.paper = read('--canvas-paper', THEME.paper);
     THEME.grid = read('--canvas-grid', THEME.grid); THEME.gridMajor = read('--canvas-grid-major', THEME.gridMajor);
     THEME.gold = read('--accent', THEME.gold); THEME.orange = read('--orange', THEME.orange); THEME.accent = read('--accent', THEME.accent);
-    THEME.fontDiagram = read('--font-diagram', THEME.fontDiagram); THEME.solid = read('--symbol-solid', THEME.ink);
+    THEME.fontDiagram = read('--font-diagram', THEME.fontDiagram); THEME.solid = read('--symbol-solid', THEME.accent);
+    THEME.solidSecondary = read('--symbol-solid-secondary', THEME.solid);
     SYSTEMS.forEach(function (system) { system.color = read('--system-' + system.id, system.color); });
   }
 
@@ -53,6 +54,18 @@
       .replace(/(stroke\s*:\s*)(?!none|transparent)[^;\"']+/gi, '$1' + color)
       .replace(/(fill\s*:\s*)(#fff(?:fff)?|white)(?=\s*(?:;|["']|$))/gi, '$1' + pale)
       .replace(/(fill\s*:\s*)(#(?:000(?:000)?|111(?:111)?)|black)(?=\s*(?:;|["']|$))/gi, '$1' + solid);
+  }
+
+  function scopeSvgMarkupIds(markup, prefix) {
+    var localIds = Object.create(null);
+    return markup
+      .replace(/\bid=(["'])([^"']+)\1/g, function (_, quote, id) {
+        localIds[id] = true;
+        return 'id=' + quote + prefix + id + quote;
+      })
+      .replace(/url\(#([^)]+)\)/g, function (reference, id) {
+        return localIds[id] ? 'url(#' + prefix + id + ')' : reference;
+      });
   }
 
   function parsePathPoints(path) {
@@ -158,6 +171,8 @@
           '<path d="M20 0 H0 V20" fill="none" stroke="' + THEME.grid + '" stroke-width="0.45"/></pattern>' +
         '<pattern id="pid-grid-major" width="100" height="100" patternUnits="userSpaceOnUse">' +
           '<path d="M100 0 H0 V100" fill="none" stroke="' + THEME.gridMajor + '" stroke-width="0.65"/></pattern>' +
+        '<linearGradient id="pid-theme-solid-gradient" x1="0%" y1="0%" x2="0%" y2="100%">' +
+          '<stop offset="0%" stop-color="' + THEME.solidSecondary + '"/><stop offset="100%" stop-color="' + THEME.solid + '"/></linearGradient>' +
         '<marker id="pid-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" markerUnits="userSpaceOnUse" orient="auto-start-reverse">' +
           '<path d="M0 0 L10 5 L0 10 z" fill="' + THEME.ink + '"/></marker>' +
       '</defs>' +
@@ -267,6 +282,11 @@
     syncThemePalette();
     var minorGrid = this.svg.querySelector('#pid-grid path'), majorGrid = this.svg.querySelector('#pid-grid-major path');
     var background = this.svg.querySelector('#pid-bg'), arrow = this.svg.querySelector('#pid-arrow path');
+    var solidStops = this.svg.querySelectorAll('#pid-theme-solid-gradient stop');
+    if (solidStops.length > 1) {
+      solidStops[0].setAttribute('stop-color', THEME.solidSecondary);
+      solidStops[1].setAttribute('stop-color', THEME.solid);
+    }
     if (minorGrid) minorGrid.setAttribute('stroke', THEME.grid);
     if (majorGrid) majorGrid.setAttribute('stroke', THEME.gridMajor);
     if (background) background.setAttribute('fill', THEME.paper);
@@ -928,14 +948,11 @@
       g.style.cursor = 'move';
       var inner = document.createElementNS(SVGNS, 'g');
       var elementColor = el.system ? systemColor(el.system) : THEME.ink;
-      var symbolMarkup = colorizeMarkup(sym.svg, elementColor, THEME.paper, THEME.solid);
+      var symbolMarkup = colorizeMarkup(sym.svg, elementColor, THEME.paper, 'url(#pid-theme-solid-gradient)');
       if (sym.scopeSvgIds) {
         // Imported libraries can define SVG ids (for example clip paths). Scope
         // them per placed element so duplicates cannot cross-reference each other.
-        var idPrefix = el.uid + '-';
-        symbolMarkup = symbolMarkup
-          .replace(/\bid=(["'])([^"']+)\1/g, function (_, quote, id) { return 'id=' + quote + idPrefix + id + quote; })
-          .replace(/url\(#([^)]+)\)/g, function (_, id) { return 'url(#' + idPrefix + id + ')'; });
+        symbolMarkup = scopeSvgMarkupIds(symbolMarkup, el.uid + '-');
       }
       inner.innerHTML = symbolMarkup;
       g.appendChild(inner);
@@ -1674,6 +1691,7 @@
 
   Editor.SYSTEMS = SYSTEMS;
   Editor.colorizeMarkup = colorizeMarkup;
+  Editor.scopeSvgMarkupIds = scopeSvgMarkupIds;
   global.PID_EDITOR = Editor;
   if (typeof module !== 'undefined' && module.exports) module.exports = Editor;
 })(typeof window !== 'undefined' ? window : globalThis);
