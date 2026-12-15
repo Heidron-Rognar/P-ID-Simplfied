@@ -6,21 +6,34 @@
   'use strict';
 
   var SVGNS = 'http://www.w3.org/2000/svg';
+  var THEME = { ink: '#38362f', paper: '#f7f3e7', grid: '#e3ddca', gridMajor: '#c4baa1',
+    gold: '#e3a523', orange: '#ef7d32', accent: '#d9951e', fontDiagram: 'Arial, sans-serif' };
   var SYM = global.PID_SYMBOLS, RT = global.PID_ROUTING;
   var SYSTEMS = [
-    { id: 'process', name: 'Process', color: '#2563eb' },
-    { id: 'steam', name: 'Steam', color: '#dc2626' },
-    { id: 'cooling-water', name: 'Cooling water', color: '#0891b2' },
-    { id: 'instrument-air', name: 'Instrument air', color: '#7c3aed' },
-    { id: 'fuel-gas', name: 'Fuel gas', color: '#d97706' },
-    { id: 'electrical', name: 'Electrical', color: '#ca8a04' },
-    { id: 'drain', name: 'Drain / waste', color: '#16a34a' }
+    { id: 'process', name: 'Process', color: '#d9951e' },
+    { id: 'steam', name: 'Steam', color: '#df6c35' },
+    { id: 'cooling-water', name: 'Cooling water', color: '#788c87' },
+    { id: 'instrument-air', name: 'Instrument air', color: '#988354' },
+    { id: 'fuel-gas', name: 'Fuel gas', color: '#bf5634' },
+    { id: 'electrical', name: 'Electrical', color: '#e7b332' },
+    { id: 'drain', name: 'Drain / waste', color: '#6f795b' }
   ];
   var SYSTEM_MAP = {};
   SYSTEMS.forEach(function (s) { SYSTEM_MAP[s.id] = s; });
 
+  function syncThemePalette() {
+    if (!global.document || !global.getComputedStyle) return;
+    var style = global.getComputedStyle(global.document.body);
+    function read(name, current) { return style.getPropertyValue(name).trim() || current; }
+    THEME.ink = read('--ink', THEME.ink); THEME.paper = read('--canvas-paper', THEME.paper);
+    THEME.grid = read('--canvas-grid', THEME.grid); THEME.gridMajor = read('--canvas-grid-major', THEME.gridMajor);
+    THEME.gold = read('--accent', THEME.gold); THEME.orange = read('--orange', THEME.orange); THEME.accent = read('--accent', THEME.accent);
+    THEME.fontDiagram = read('--font-diagram', THEME.fontDiagram);
+    SYSTEMS.forEach(function (system) { system.color = read('--system-' + system.id, system.color); });
+  }
+
   function systemColor(system) {
-    return SYSTEM_MAP[system] ? SYSTEM_MAP[system].color : '#111111';
+    return SYSTEM_MAP[system] ? SYSTEM_MAP[system].color : THEME.ink;
   }
 
   function tintWhite(color, ratio) {
@@ -30,8 +43,8 @@
     return '#' + c(r) + c(g) + c(b);
   }
 
-  function colorizeMarkup(markup, color) {
-    var pale = tintWhite(color, 0.88);
+  function colorizeMarkup(markup, color, paleOverride) {
+    var pale = paleOverride || tintWhite(color, 0.88);
     return markup
       .replace(/\bstroke=(['\"])(?!none|transparent)(.*?)\1/gi, function (_, quote) { return 'stroke=' + quote + color + quote; })
       .replace(/\bfill=(['\"])(#fff(?:fff)?|white)\1/gi, function (_, quote) { return 'fill=' + quote + pale + quote; })
@@ -96,6 +109,7 @@
     this.texts = [];
     this.dimensions = [];
     this.sheetScale = 50;
+    this.themeName = 'cassette';
     this.scaleMmPerUnit = null;
     this.selectedDimensionId = null;
     this._dimensionUid = 1;
@@ -138,14 +152,14 @@
     svg.innerHTML =
       '<defs>' +
         '<pattern id="pid-grid" width="10" height="10" patternUnits="userSpaceOnUse">' +
-          '<path d="M10 0 H0 V10" fill="none" stroke="#d7dde6" stroke-width="0.5"/></pattern>' +
+          '<path d="M10 0 H0 V10" fill="none" stroke="' + THEME.grid + '" stroke-width="0.6"/></pattern>' +
         '<pattern id="pid-grid-major" width="50" height="50" patternUnits="userSpaceOnUse">' +
-          '<path d="M50 0 H0 V50" fill="none" stroke="#b9c3d4" stroke-width="0.7"/></pattern>' +
+          '<path d="M50 0 H0 V50" fill="none" stroke="' + THEME.gridMajor + '" stroke-width="0.8"/></pattern>' +
         '<marker id="pid-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" markerUnits="userSpaceOnUse" orient="auto-start-reverse">' +
-          '<path d="M0 0 L10 5 L0 10 z" fill="#111"/></marker>' +
+          '<path d="M0 0 L10 5 L0 10 z" fill="' + THEME.ink + '"/></marker>' +
       '</defs>' +
       '<g id="pid-viewport">' +
-        '<rect id="pid-bg" x="-4000" y="-4000" width="8000" height="8000" fill="#fff"/>' +
+        '<rect id="pid-bg" x="-4000" y="-4000" width="8000" height="8000" fill="' + THEME.paper + '"/>' +
         '<rect id="pid-gridrect" x="-4000" y="-4000" width="8000" height="8000" fill="url(#pid-grid)"/>' +
         '<rect id="pid-gridmajor" x="-4000" y="-4000" width="8000" height="8000" fill="url(#pid-grid-major)"/>' +
         '<g id="pid-conns"></g><g id="pid-els"></g><g id="pid-dims"></g><g id="pid-temp"></g>' +
@@ -241,6 +255,20 @@
     this._pushUndo();
     this.sheetScale = scale;
     this.setZoom(this.view.zoom * oldScale / scale);
+    return true;
+  };
+  Editor.prototype.setTheme = function (themeName) {
+    if (['cassette', 'cyberpunk', 'amber', 'green', 'retro'].indexOf(themeName) < 0) return false;
+    this.themeName = themeName;
+    if (global.document && global.document.body) global.document.body.setAttribute('data-theme', themeName);
+    syncThemePalette();
+    var minorGrid = this.svg.querySelector('#pid-grid path'), majorGrid = this.svg.querySelector('#pid-grid-major path');
+    var background = this.svg.querySelector('#pid-bg'), arrow = this.svg.querySelector('#pid-arrow path');
+    if (minorGrid) minorGrid.setAttribute('stroke', THEME.grid);
+    if (majorGrid) majorGrid.setAttribute('stroke', THEME.gridMajor);
+    if (background) background.setAttribute('fill', THEME.paper);
+    if (arrow) arrow.setAttribute('fill', THEME.ink);
+    this.render();
     return true;
   };
   Editor.prototype.setZoom = function (z, cx, cy) {
@@ -474,7 +502,7 @@
   Editor.prototype.addText = function (x, y) {
     this._pushUndo();
     var p = this._snapPt({ x: x, y: y });
-    var item = { id: 'txt' + (this._textUid++), x: p.x, y: p.y, text: 'Text', fontSize: 16, color: '#1f2937' };
+    var item = { id: 'txt' + (this._textUid++), x: p.x, y: p.y, text: 'Text', fontSize: 16, color: THEME.ink };
     this.texts.push(item);
     this.selectText(item.id);
     this.render(); this.onChange();
@@ -757,7 +785,7 @@
     this.texts = (data.texts || []).map(function (item) {
       return { id: item.id || ('txt' + (this._textUid++)), x: +item.x || 0, y: +item.y || 0,
         text: String(item.text || ''), fontSize: Math.max(8, Math.min(96, +item.fontSize || 16)),
-        color: /^#[0-9a-f]{6}$/i.test(item.color || '') ? item.color : '#1f2937' };
+        color: /^#[0-9a-f]{6}$/i.test(item.color || '') ? item.color : THEME.ink };
     }, this);
     this.dimensions = (data.dimensions || []).map(function (d) {
       var dimension = { id: d.id || ('dim' + (this._dimensionUid++)), x1: +d.x1 || 0, y1: +d.y1 || 0,
@@ -826,7 +854,7 @@
       path.setAttribute('fill', 'none');
       var connColor = systemColor(self.connectionSystem(c));
       var dimensionHover = self._dimensionPlacement && self._dimensionPlacement.stage < 2 && self._dimensionHoverConnId === c.id;
-      path.setAttribute('stroke', self.selectedConnId === c.id || dimensionHover ? '#2563eb' : connColor);
+      path.setAttribute('stroke', self.selectedConnId === c.id || dimensionHover ? THEME.orange : connColor);
       path.setAttribute('stroke-width', self.selectedConnId === c.id || dimensionHover ? '3' : '2');
       path.setAttribute('data-conn', c.id);
       path.setAttribute('pointer-events', 'stroke');
@@ -872,15 +900,15 @@
         var label = document.createElementNS(SVGNS, 'text');
         label.setAttribute('x', mid.x); label.setAttribute('y', mid.y - 5);
         label.setAttribute('text-anchor', 'middle'); label.setAttribute('font-size', '11');
-        label.setAttribute('font-family', 'sans-serif'); label.setAttribute('fill', '#1f2937');
-        label.setAttribute('stroke', '#fff'); label.setAttribute('stroke-width', '3'); label.setAttribute('paint-order', 'stroke');
+        label.setAttribute('font-family', THEME.fontDiagram); label.setAttribute('fill', THEME.ink);
+        label.setAttribute('stroke', THEME.paper); label.setAttribute('stroke-width', '3'); label.setAttribute('paint-order', 'stroke');
         label.setAttribute('pointer-events', 'none'); label.textContent = pipeText;
         self.connsG.appendChild(label);
       }
       if (!c.toEl) {
         var handle = document.createElementNS(SVGNS, 'circle');
         handle.setAttribute('cx', end.x); handle.setAttribute('cy', end.y); handle.setAttribute('r', '6');
-        handle.setAttribute('fill', '#fff'); handle.setAttribute('stroke', '#2563eb'); handle.setAttribute('stroke-width', '2');
+        handle.setAttribute('fill', THEME.paper); handle.setAttribute('stroke', THEME.orange); handle.setAttribute('stroke-width', '2');
         handle.setAttribute('data-freeconn', c.id); handle.setAttribute('class', 'pid-free-end');
         handle.setAttribute('aria-label', 'Drag to connect pipe end'); handle.style.cursor = 'grab';
         self.connsG.appendChild(handle);
@@ -896,7 +924,8 @@
       g.setAttribute('class', 'pid-element' + (self.selectedIds.indexOf(el.uid) >= 0 ? ' selected' : ''));
       g.style.cursor = 'move';
       var inner = document.createElementNS(SVGNS, 'g');
-      var symbolMarkup = el.system ? colorizeMarkup(sym.svg, systemColor(el.system)) : sym.svg;
+      var elementColor = el.system ? systemColor(el.system) : THEME.ink;
+      var symbolMarkup = colorizeMarkup(sym.svg, elementColor, THEME.paper);
       if (sym.scopeSvgIds) {
         // Imported libraries can define SVG ids (for example clip paths). Scope
         // them per placed element so duplicates cannot cross-reference each other.
@@ -912,7 +941,7 @@
         var rect = document.createElementNS(SVGNS, 'rect');
         rect.setAttribute('x', -4); rect.setAttribute('y', -4);
         rect.setAttribute('width', el.w + 8); rect.setAttribute('height', el.h + 8);
-        rect.setAttribute('fill', 'none'); rect.setAttribute('stroke', '#2563eb');
+        rect.setAttribute('fill', 'none'); rect.setAttribute('stroke', THEME.orange);
         rect.setAttribute('stroke-width', '1.5'); rect.setAttribute('stroke-dasharray', '5 3');
         rect.setAttribute('pointer-events', 'none');
         g.appendChild(rect);
@@ -932,8 +961,8 @@
         var c = document.createElementNS(SVGNS, 'circle');
         c.setAttribute('cx', port.x); c.setAttribute('cy', port.y); c.setAttribute('r', 5);
         var portSelected = self.selectedPort && self.selectedPort.el === el.uid && self.selectedPort.port === port.id;
-        c.setAttribute('fill', portSelected ? '#f59e0b' : (self._pendingPort && self._pendingPort.el === el.uid && self._pendingPort.port === port.id ? '#2563eb' : '#fff'));
-        c.setAttribute('stroke', '#2563eb'); c.setAttribute('stroke-width', '2');
+        c.setAttribute('fill', portSelected ? THEME.orange : (self._pendingPort && self._pendingPort.el === el.uid && self._pendingPort.port === port.id ? THEME.gold : THEME.paper));
+        c.setAttribute('stroke', THEME.orange); c.setAttribute('stroke-width', '2');
         c.setAttribute('pointer-events', 'none');
         c.style.cursor = 'crosshair'; c.style.display = self.showPortMarkers ? '' : 'none'; c.classList.add('pid-port');
         g.appendChild(c);
@@ -944,8 +973,8 @@
         var t = document.createElementNS(SVGNS, 'text');
         t.setAttribute('x', el.x + el.w / 2 + (el.labelOffsetX || 0)); t.setAttribute('y', el.y + el.h + 16 + (el.labelOffsetY || 0));
         t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-size', '11');
-        t.setAttribute('font-family', 'sans-serif'); t.setAttribute('fill', el.system ? systemColor(el.system) : '#111');
-        t.setAttribute('stroke', '#fff'); t.setAttribute('stroke-width', '3'); t.setAttribute('paint-order', 'stroke');
+        t.setAttribute('font-family', THEME.fontDiagram); t.setAttribute('fill', el.system ? systemColor(el.system) : THEME.ink);
+        t.setAttribute('stroke', THEME.paper); t.setAttribute('stroke-width', '3'); t.setAttribute('paint-order', 'stroke');
         t.setAttribute('pointer-events', 'all'); t.setAttribute('data-component-label', el.uid); t.style.cursor = 'move';
         t.textContent = (el.tag ? el.tag + '  ' : '') + (el.label || '');
         self.elsG.appendChild(t);
@@ -958,14 +987,14 @@
         var box = document.createElementNS(SVGNS, 'rect');
         box.setAttribute('x', item.x - 3); box.setAttribute('y', item.y - size - 2);
         box.setAttribute('width', width + 6); box.setAttribute('height', size + 5);
-        box.setAttribute('fill', 'none'); box.setAttribute('stroke', '#2563eb');
+        box.setAttribute('fill', 'none'); box.setAttribute('stroke', THEME.orange);
         box.setAttribute('stroke-width', '1.25'); box.setAttribute('stroke-dasharray', '4 3');
         box.setAttribute('pointer-events', 'none'); self.elsG.appendChild(box);
       }
       var node = document.createElementNS(SVGNS, 'text');
       node.setAttribute('x', item.x); node.setAttribute('y', item.y);
-      node.setAttribute('font-size', size); node.setAttribute('font-family', 'sans-serif');
-      node.setAttribute('fill', item.system ? systemColor(item.system) : (item.color || '#1f2937'));
+      node.setAttribute('font-size', size); node.setAttribute('font-family', THEME.fontDiagram);
+      node.setAttribute('fill', item.system ? systemColor(item.system) : (item.color || THEME.ink));
       node.setAttribute('data-text-id', item.id); node.style.cursor = 'move';
       node.textContent = item.text || '';
       self.elsG.appendChild(node);
@@ -977,7 +1006,7 @@
       var dx = db.x - da.x, dy = db.y - da.y, length = Math.hypot(dx, dy);
       if (length < 0.1) return;
       var ux = dx / length, uy = dy / length, nx = -uy, ny = ux;
-      var color = self.selectedDimensionId === dimension.id ? '#2563eb' : '#1f2937';
+      var color = self.selectedDimensionId === dimension.id ? THEME.orange : THEME.ink;
       var group = document.createElementNS(SVGNS, 'g');
       group.setAttribute('data-dim-id', dimension.id); group.setAttribute('class', 'pid-dimension');
       group.style.cursor = 'pointer';
@@ -994,8 +1023,8 @@
       arrows.setAttribute('fill', color); arrows.setAttribute('stroke', color); arrows.setAttribute('pointer-events', 'none'); group.appendChild(arrows);
       var label = document.createElementNS(SVGNS, 'text');
       label.setAttribute('x', (da.x + db.x) / 2 + nx * 5); label.setAttribute('y', (da.y + db.y) / 2 + ny * 5);
-      label.setAttribute('text-anchor', 'middle'); label.setAttribute('font-size', '12'); label.setAttribute('font-family', 'sans-serif');
-      label.setAttribute('fill', color); label.setAttribute('stroke', '#fff'); label.setAttribute('stroke-width', '4'); label.setAttribute('paint-order', 'stroke');
+      label.setAttribute('text-anchor', 'middle'); label.setAttribute('font-size', '12'); label.setAttribute('font-family', THEME.fontDiagram);
+      label.setAttribute('fill', color); label.setAttribute('stroke', THEME.paper); label.setAttribute('stroke-width', '4'); label.setAttribute('paint-order', 'stroke');
       label.setAttribute('data-dim-value-id', dimension.id); label.setAttribute('pointer-events', 'all');
       label.style.cursor = 'text'; label.textContent = String(self._dimensionValueMm(dimension)) + ' mm'; group.appendChild(label);
       var hit = document.createElementNS(SVGNS, 'path');
@@ -1014,7 +1043,7 @@
     connectionId = connectionId || (nearbyConnection && nearbyConnection.id);
     if (placement.stage === 0) {
       placement.first = this._dimensionAnchorAt(world, connectionId); placement.stage = 1;
-      this.onStatus('Dimension: choose the second point. Hover a pipe to highlight it blue, then click it or another point.');
+      this.onStatus('Dimension: choose the second point. Hover a pipe to highlight it, then click it or another point.');
       return;
     }
 
@@ -1349,7 +1378,7 @@
       var rect = document.createElementNS(SVGNS, 'rect');
       rect.setAttribute('x', x); rect.setAttribute('y', y);
       rect.setAttribute('width', Math.abs(w.x - this._drag.start.x)); rect.setAttribute('height', Math.abs(w.y - this._drag.start.y));
-      rect.setAttribute('fill', 'rgba(37,99,235,.12)'); rect.setAttribute('stroke', '#2563eb');
+      rect.setAttribute('fill', 'rgba(227,165,35,.18)'); rect.setAttribute('stroke', THEME.orange);
       rect.setAttribute('stroke-dasharray', '5 3'); rect.setAttribute('pointer-events', 'none');
       this.tempG.appendChild(rect);
     } else if (this._drag.type === 'text-move') {
@@ -1435,13 +1464,13 @@
     this.tempG.innerHTML = '';
     var path = document.createElementNS(SVGNS, 'path');
     path.setAttribute('d', RT.pointsToPath(pts));
-    path.setAttribute('fill', 'none'); path.setAttribute('stroke', '#2563eb');
+    path.setAttribute('fill', 'none'); path.setAttribute('stroke', THEME.orange);
     path.setAttribute('stroke-width', '2'); path.setAttribute('stroke-dasharray', '6 4');
     this.tempG.appendChild(path);
     if (near) {
       var c = document.createElementNS(SVGNS, 'circle');
       c.setAttribute('cx', near.pos.x); c.setAttribute('cy', near.pos.y); c.setAttribute('r', 8);
-      c.setAttribute('fill', 'none'); c.setAttribute('stroke', '#2563eb'); c.setAttribute('stroke-width', '2');
+      c.setAttribute('fill', 'none'); c.setAttribute('stroke', THEME.orange); c.setAttribute('stroke-width', '2');
       this.tempG.appendChild(c);
     }
   };
@@ -1535,7 +1564,7 @@
       } else if (this._drag.type === 'wire-draw' ||
                  Math.hypot(w.x - this._drag.start.x, w.y - this._drag.start.y) > 5) {
         this.addFloatingConnection(this._drag.fromEl, this._drag.fromPort, w.x, w.y);
-        this.onStatus('Floating pipe end created — drag its blue endpoint to a port to connect it.');
+        this.onStatus('Floating pipe end created — drag its highlighted endpoint to a port to connect it.');
       } else {
         // A simple click on a port keeps click-click connection mode available.
         this.onStatus('Port selected — click another port to connect, or double-click to draw a floating pipe end.');
@@ -1634,6 +1663,9 @@
     // Keep exports presentation-clean: omit temporary wires and editor-only port handles.
     var temp = clone.querySelector('#pid-temp'); if (temp) temp.remove();
     clone.querySelectorAll('.pid-port, .pid-port-hit').forEach(function (port) { port.remove(); });
+    clone.querySelectorAll('text').forEach(function (text) {
+      if (text && typeof text.setAttribute === 'function') text.setAttribute('font-family', THEME.fontDiagram);
+    });
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
   };
 
