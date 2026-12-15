@@ -87,11 +87,6 @@ body {
   box-shadow: var(--shadow);
   z-index: 5;
 }
-.topbar::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; pointer-events: none;
-  background: repeating-linear-gradient(90deg, var(--ink) 0 28px, transparent 28px 34px, var(--orange) 34px 50px, transparent 50px 56px);
-  opacity: .72;
-}
 .brand { display: flex; align-items: center; gap: 10px; padding-right: 8px; }
 .brand-mark {
   display: inline-flex; align-items: center; justify-content: center;
