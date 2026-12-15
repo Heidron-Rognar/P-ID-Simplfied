@@ -95,10 +95,12 @@
     this.connections = [];
     this.texts = [];
     this.dimensions = [];
+    this.scaleMmPerUnit = null;
     this.selectedDimensionId = null;
     this._dimensionUid = 1;
     this._dimensionPlacement = null;
     this._dimensionHoverConnId = null;
+    this._dimensionValueClickId = null;
     this._dnPlacement = false;
     this.selectedId = null;
     this.selectedIds = [];
@@ -407,14 +409,23 @@
     }
     return { x: dimension[xKey], y: dimension[yKey] };
   };
-  Editor.prototype.addDimension = function (anchor1, anchor2, offsetX, offsetY, valueMm, orientation) {
+  Editor.prototype._dimensionValueMm = function (dimension) {
+    if (dimension.valueOverride !== false || !(Number.isFinite(+this.scaleMmPerUnit) && +this.scaleMmPerUnit > 0)) return +dimension.valueMm || 0;
+    var a = this._resolveDimensionPoint(dimension, 1), b = this._resolveDimensionPoint(dimension, 2);
+    var orientation = dimension.orientation || (Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? 'horizontal' : 'vertical');
+    var span = orientation === 'horizontal' ? Math.abs(b.x - a.x) : Math.abs(b.y - a.y);
+    return Math.round(span * this.scaleMmPerUnit * 100) / 100;
+  };
+  Editor.prototype.addDimension = function (anchor1, anchor2, offsetX, offsetY, valueMm, orientation, valueOverride, calibrationScale) {
     var value = +valueMm;
     if (!anchor1 || !anchor2 || !Number.isFinite(value) || value <= 0 || Math.hypot(anchor2.x - anchor1.x, anchor2.y - anchor1.y) < 1) return null;
     orientation = orientation === 'vertical' ? 'vertical' : (orientation === 'horizontal' ? 'horizontal' :
       (Math.abs(anchor2.x - anchor1.x) >= Math.abs(anchor2.y - anchor1.y) ? 'horizontal' : 'vertical'));
     this._pushUndo();
+    if (Number.isFinite(+calibrationScale) && +calibrationScale > 0) this.scaleMmPerUnit = +calibrationScale;
     var dimension = { id: 'dim' + (this._dimensionUid++), x1: anchor1.x, y1: anchor1.y, x2: anchor2.x, y2: anchor2.y,
-      orientation: orientation, offsetX: +offsetX || 0, offsetY: +offsetY || 0, valueMm: value };
+      orientation: orientation, offsetX: +offsetX || 0, offsetY: +offsetY || 0, valueMm: value,
+      valueOverride: valueOverride !== false };
     if (anchor1.anchor) dimension.anchor1 = anchor1.anchor;
     if (anchor2.anchor) dimension.anchor2 = anchor2.anchor;
     this.dimensions.push(dimension);
@@ -426,7 +437,7 @@
     var dimension = this.getDimension(id); if (!dimension) return false;
     var value = +changes.valueMm;
     if (!Number.isFinite(value) || value <= 0) return false;
-    this._pushUndo(); dimension.valueMm = value;
+    this._pushUndo(); dimension.valueMm = value; dimension.valueOverride = true;
     this.render(); this.onChange(); this.onSelect();
     return true;
   };
@@ -664,14 +675,14 @@
   };
   Editor.prototype.clearAll = function () {
     this._pushUndo();
-    this.elements = []; this.connections = []; this.texts = []; this.dimensions = []; this.clearSelection();
+    this.elements = []; this.connections = []; this.texts = []; this.dimensions = []; this.scaleMmPerUnit = null; this.clearSelection();
     this.render(); this.onChange();
   };
 
   /* ---------- undo / redo ---------- */
   Editor.prototype._snapshot = function () {
     return JSON.stringify({ elements: this.elements, connections: this.connections, texts: this.texts, dimensions: this.dimensions || [],
-      uid: this._uid, connUid: this._connUid, textUid: this._textUid, dimensionUid: this._dimensionUid || 1 });
+      scaleMmPerUnit: this.scaleMmPerUnit || null, uid: this._uid, connUid: this._connUid, textUid: this._textUid, dimensionUid: this._dimensionUid || 1 });
   };
   Editor.prototype._pushUndo = function () {
     this._undo.push(this._snapshot());
@@ -681,6 +692,7 @@
   Editor.prototype._restore = function (json) {
     var s = JSON.parse(json);
     this.elements = s.elements; this.connections = s.connections; this.texts = s.texts || []; this.dimensions = s.dimensions || [];
+    this.scaleMmPerUnit = Number.isFinite(+s.scaleMmPerUnit) && +s.scaleMmPerUnit > 0 ? +s.scaleMmPerUnit : null;
     this._uid = s.uid; this._connUid = s.connUid; this._textUid = s.textUid || 1; this._dimensionUid = s.dimensionUid || 1;
     this.selectedId = null; this.selectedIds = []; this.selectedConnId = null; this.selectedTextId = null; this.selectedTextIds = []; this.selectedPort = null; this.selectedDimensionId = null;
     this.render(); this.onChange(); this.onSelect();
@@ -698,10 +710,12 @@
 
   /* ---------- serialisation ---------- */
   Editor.prototype.toJSON = function () {
-    return { app: 'P-ID-Simplfied', version: 1, elements: this.elements, connections: this.connections, texts: this.texts, dimensions: this.dimensions || [] };
+    return { app: 'P-ID-Simplfied', version: 1, elements: this.elements, connections: this.connections, texts: this.texts,
+      dimensions: this.dimensions || [], scaleMmPerUnit: this.scaleMmPerUnit || null };
   };
   Editor.prototype.loadJSON = function (data) {
     this._pushUndo();
+    this.scaleMmPerUnit = Number.isFinite(+data.scaleMmPerUnit) && +data.scaleMmPerUnit > 0 ? +data.scaleMmPerUnit : null;
     this._dimensionUid = this._dimensionUid || 1;
     this.elements = (data.elements || []).map(function (e) {
       var sym = SYM.byId(e.symbolId);
@@ -721,7 +735,8 @@
       var dimension = { id: d.id || ('dim' + (this._dimensionUid++)), x1: +d.x1 || 0, y1: +d.y1 || 0,
         x2: +d.x2 || 0, y2: +d.y2 || 0, orientation: d.orientation === 'vertical' ? 'vertical' : (d.orientation === 'horizontal' ? 'horizontal' : null),
         offsetX: +d.offsetX || 0, offsetY: +d.offsetY || 0,
-        valueMm: Number.isFinite(+d.valueMm) && +d.valueMm > 0 ? +d.valueMm : 0 };
+        valueMm: Number.isFinite(+d.valueMm) && +d.valueMm > 0 ? +d.valueMm : 0,
+        valueOverride: d.valueOverride === false ? false : true };
       var anchor1 = sanitizeDimensionAnchor(d.anchor1), anchor2 = sanitizeDimensionAnchor(d.anchor2);
       if (anchor1) dimension.anchor1 = anchor1;
       if (anchor2) dimension.anchor2 = anchor2;
@@ -952,7 +967,8 @@
       label.setAttribute('x', (da.x + db.x) / 2 + nx * 5); label.setAttribute('y', (da.y + db.y) / 2 + ny * 5);
       label.setAttribute('text-anchor', 'middle'); label.setAttribute('font-size', '12'); label.setAttribute('font-family', 'sans-serif');
       label.setAttribute('fill', color); label.setAttribute('stroke', '#fff'); label.setAttribute('stroke-width', '4'); label.setAttribute('paint-order', 'stroke');
-      label.setAttribute('pointer-events', 'none'); label.textContent = String(dimension.valueMm) + ' mm'; group.appendChild(label);
+      label.setAttribute('data-dim-value-id', dimension.id); label.setAttribute('pointer-events', 'all');
+      label.style.cursor = 'text'; label.textContent = String(self._dimensionValueMm(dimension)) + ' mm'; group.appendChild(label);
       var hit = document.createElementNS(SVGNS, 'path');
       hit.setAttribute('d', 'M' + da.x + ' ' + da.y + ' L' + db.x + ' ' + db.y);
       hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', '#000'); hit.setAttribute('stroke-opacity', '0.001');
@@ -972,25 +988,21 @@
       this.onStatus('Dimension: choose the second point. Hover a pipe to highlight it blue, then click it or another point.');
       return;
     }
-    if (placement.stage === 1) {
-      var second = this._dimensionAnchorAt(world, connectionId);
-      if (Math.hypot(second.x - placement.first.x, second.y - placement.first.y) < 1) {
-        this.onStatus('Choose a different second point for the dimension.'); return;
-      }
-      placement.second = second;
-      placement.orientation = Math.abs(second.x - placement.first.x) >= Math.abs(second.y - placement.first.y) ? 'horizontal' : 'vertical';
-      placement.stage = 2;
-      this._dimensionHoverConnId = null;
-      this.render();
-      this.onStatus('Dimension is ' + placement.orientation + '. Click to place its line above/below or left/right.');
-      return;
+
+    var a = placement.first, b = this._dimensionAnchorAt(world, connectionId);
+    var dx = b.x - a.x, dy = b.y - a.y;
+    if (Math.hypot(dx, dy) < 1) {
+      this.onStatus('Choose a different second point for the dimension.'); return;
     }
-    var a = placement.first, b = placement.second, orientation = placement.orientation;
-    var midpoint = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    var linePoint = this._snapPt(world);
-    var offset = orientation === 'horizontal' ? linePoint.y - midpoint.y : linePoint.x - midpoint.x;
-    if (Math.abs(offset) < 8) offset = 24;
-    var entered = global.prompt ? global.prompt('Dimension value in millimetres (mm):', '') : null;
+    var orientation = Math.abs(dx) >= Math.abs(dy) ? 'horizontal' : 'vertical';
+    var span = orientation === 'horizontal' ? Math.abs(dx) : Math.abs(dy);
+    if (span < 1) { this.onStatus('Choose points with measurable horizontal or vertical separation.'); return; }
+    var hasScale = Number.isFinite(+this.scaleMmPerUnit) && +this.scaleMmPerUnit > 0;
+    var suggestedValue = hasScale ? Math.round(span * this.scaleMmPerUnit * 100) / 100 : null;
+    var promptText = hasScale
+      ? 'Dimension value in millimetres (mm). Drawing scale stays unchanged:'
+      : 'Set drawing scale: enter the real distance between these points in millimetres (mm):';
+    var entered = global.prompt ? global.prompt(promptText, hasScale ? String(suggestedValue) : '') : null;
     if (entered == null) {
       this._dimensionPlacement = null; this._dimensionHoverConnId = null; this.render(); this.onStatus('Dimension cancelled.'); return;
     }
@@ -999,10 +1011,16 @@
       this.onStatus('Enter a positive dimension value in millimetres.');
       this._dimensionPlacement = null; this._dimensionHoverConnId = null; this.render(); return;
     }
+
+    var calibrationScale = hasScale ? null : value / span;
+    var valueOverride = hasScale && Math.abs(value - suggestedValue) > Math.max(0.01, suggestedValue * 1e-6);
+    var offset = -24;
     this._dimensionPlacement = null;
     this._dimensionHoverConnId = null;
-    this.addDimension(a, b, orientation === 'vertical' ? offset : 0, orientation === 'horizontal' ? offset : 0, value, orientation);
-    this.onStatus('Dimension added in mm. Select it to edit the value.');
+    this.addDimension(a, b, orientation === 'vertical' ? offset : 0, orientation === 'horizontal' ? offset : 0,
+      value, orientation, valueOverride, calibrationScale);
+    if (!hasScale) this.onStatus('Drawing scale set globally to ' + Math.round(calibrationScale * 10000) / 10000 + ' mm per canvas unit. Later dimensions use this scale; double-click a value to override it.');
+    else this.onStatus('Dimension added using the drawing scale. Double-click its value to edit it.');
   };
 
   Editor.prototype._routeDragInfo = function (conn, pathData, worldPoint) {
@@ -1068,11 +1086,14 @@
     var portEl = e.target.closest ? e.target.closest('[data-port]') : null;
     var connEl = e.target.closest ? e.target.closest('[data-conn]') : null;
     var dimEl = e.target.closest ? e.target.closest('[data-dim-id]') : null;
+    var dimValueEl = e.target.closest ? e.target.closest('[data-dim-value-id]') : null;
+    this._dimensionValueClickId = dimValueEl ? dimValueEl.getAttribute('data-dim-value-id') : null;
     var textEl = e.target.closest ? e.target.closest('[data-text-id]') : null;
     var elG = e.target.closest ? e.target.closest('[data-uid]') : null;
     var w = this._toWorld(e);
 
     if (this._dimensionPlacement) {
+      this._dimensionValueClickId = null;
       e.preventDefault(); this._dimensionClick(w, connEl && connEl.getAttribute('data-conn')); return;
     }
     if (this._dnPlacement) {
@@ -1515,6 +1536,22 @@
 
   Editor.prototype._onDbl = function (e) {
     if (this.portEditMode) { e.preventDefault(); return; }
+    var dimensionValueEl = e.target.closest ? e.target.closest('[data-dim-value-id]') : null;
+    var dimensionValueId = dimensionValueEl ? dimensionValueEl.getAttribute('data-dim-value-id') : this._dimensionValueClickId;
+    this._dimensionValueClickId = null;
+    if (dimensionValueId) {
+      e.preventDefault();
+      var dimension = this.getDimension(dimensionValueId);
+      if (!dimension) return;
+      var currentValue = this._dimensionValueMm(dimension);
+      var enteredValue = global.prompt ? global.prompt('Edit dimension value in millimetres (mm):', String(currentValue)) : null;
+      if (enteredValue != null) {
+        var rawValue = String(enteredValue).trim().replace(/,/g, ''), value = +rawValue;
+        if (/^\d+(?:\.\d+)?$/.test(rawValue) && Number.isFinite(value) && value > 0) this.updateDimension(dimension.id, { valueMm: value });
+        else if (global.alert) global.alert('Enter a positive dimension value in millimetres.');
+      }
+      return;
+    }
     var portEl = e.target.closest ? e.target.closest('[data-port]') : null;
     if (portEl) {
       this._wireDraw = { el: portEl.getAttribute('data-uid'), port: portEl.getAttribute('data-port') };

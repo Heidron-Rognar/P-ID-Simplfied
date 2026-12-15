@@ -59,7 +59,7 @@ ok(/ISA-5\.1/.test(std), 'library references ANSI-ISA-5.1');
 /* 2. per-instance connector editing */
 var portEditor = Object.create(Editor.prototype);
 portEditor.elements = [{ uid: 'test-el', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0 }];
-portEditor.connections = []; portEditor.dimensions = []; portEditor._dimensionUid = 1; portEditor.selectedDimensionId = null;
+portEditor.connections = []; portEditor.dimensions = []; portEditor._dimensionUid = 1; portEditor.selectedDimensionId = null; portEditor.scaleMmPerUnit = null;
 portEditor.selectedId = null; portEditor.selectedConnId = null; portEditor.selectedPort = null;
 portEditor.snap = false; portEditor.gridSize = 10;
 portEditor.undoCount = 0; portEditor.status = ''; portEditor.texts = []; portEditor._textUid = 1;
@@ -150,6 +150,43 @@ dimensionDragHarness._onMove({ wx: 45, wy: 15 });
 dimensionDragHarness._onUp({ wx: 45, wy: 15 });
 ok(dimensionDragHarness.dimensions[0].offsetY === 15 && dimensionDragHarness.dimensions[0].offsetX === 0 && dimensionDragHarness._undo.length === 1,
   'dragging a horizontal dimension repositions its line and records undo');
+var scaleWorkflow = Object.create(Editor.prototype);
+scaleWorkflow.elements = []; scaleWorkflow.connections = []; scaleWorkflow.texts = []; scaleWorkflow.dimensions = [];
+scaleWorkflow.scaleMmPerUnit = null; scaleWorkflow._dimensionUid = 1; scaleWorkflow._uid = 1; scaleWorkflow._connUid = 1; scaleWorkflow._textUid = 1;
+scaleWorkflow._undo = []; scaleWorkflow._redo = []; scaleWorkflow.snap = false; scaleWorkflow.gridSize = 10; scaleWorkflow.portEditMode = false;
+scaleWorkflow.render = function () {}; scaleWorkflow.onChange = function () {}; scaleWorkflow.onSelect = function () {}; scaleWorkflow.onStatus = function () {};
+scaleWorkflow.selectDimension = function (id) { this.selectedDimensionId = id; };
+var originalPrompt = globalThis.prompt, workflowPromptDefaults = [], workflowPromptCount = 0;
+globalThis.prompt = function (message, defaultValue) {
+  workflowPromptDefaults.push(defaultValue);
+  workflowPromptCount++;
+  return workflowPromptCount === 1 ? '5000' : (workflowPromptCount === 2 ? defaultValue : '3000');
+};
+scaleWorkflow._dimensionPlacement = { stage: 0 };
+scaleWorkflow._dimensionClick({ x: 0, y: 0 }); scaleWorkflow._dimensionClick({ x: 100, y: 0 });
+var calibrationDimension = scaleWorkflow.dimensions[0];
+scaleWorkflow._dimensionPlacement = { stage: 0 };
+scaleWorkflow._dimensionClick({ x: 0, y: 40 }); scaleWorkflow._dimensionClick({ x: 40, y: 40 });
+var autoScaleDimension = scaleWorkflow.dimensions[1];
+ok(scaleWorkflow.scaleMmPerUnit === 50 && calibrationDimension.valueMm === 5000 && calibrationDimension.valueOverride === false && autoScaleDimension.valueOverride === false &&
+  scaleWorkflow._dimensionValueMm(autoScaleDimension) === 2000 && workflowPromptDefaults[1] === '2000',
+  'first two-point dimension calibrates a global scale and later value prompts default to scale-based measurements');
+autoScaleDimension.x2 = 60;
+ok(scaleWorkflow._dimensionValueMm(autoScaleDimension) === 3000,
+  'scale-based dimension values track geometry changes');
+var valueLabelTarget = { getAttribute: function () { return autoScaleDimension.id; } };
+scaleWorkflow._onDbl({ target: { closest: function (selector) { return selector === '[data-dim-value-id]' ? valueLabelTarget : null; } }, preventDefault: function () {} });
+ok(autoScaleDimension.valueMm === 3000 && autoScaleDimension.valueOverride === true && scaleWorkflow.scaleMmPerUnit === 50,
+  'double-clicking a dimension value sets a local override without changing the global drawing scale');
+if (originalPrompt === undefined) delete globalThis.prompt; else globalThis.prompt = originalPrompt;
+var scaleDrawing = scaleWorkflow.toJSON();
+var scaleLoader = Object.create(Editor.prototype);
+scaleLoader._uid = 1; scaleLoader._connUid = 1; scaleLoader._textUid = 1; scaleLoader._dimensionUid = 1;
+scaleLoader.render = function () {}; scaleLoader.onChange = function () {}; scaleLoader.onSelect = function () {};
+scaleLoader._pushUndo = function () {}; scaleLoader.fit = function () {};
+scaleLoader.loadJSON(scaleDrawing);
+ok(scaleLoader.scaleMmPerUnit === 50 && scaleLoader.dimensions[1].valueOverride && scaleLoader._dimensionValueMm(scaleLoader.dimensions[1]) === 3000,
+  'global scale and manual dimension overrides persist in saved drawings');
 var pipeDimension = portEditor.addDimension(pipeAnchor, { x: pipeAnchor.x + 100, y: pipeAnchor.y, anchor: null }, 0, -30, 500, 'horizontal');
 var savedDrawing = JSON.parse(JSON.stringify(portEditor.toJSON()));
 ok(portEditor.updateConnection('conn-test', { angle: 0 }) && portEditor.connections[0].angle === 0,

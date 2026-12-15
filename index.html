@@ -73,7 +73,7 @@
       <ul>
         <li><strong>Add:</strong> drag/click a symbol to place it, or use the toolbar T tool to place editable text.</li>
         <li><strong>Connect:</strong> hover or select a component to reveal its blue ports. Drag between ports, or click one port then another. Double-click a port to start a floating pipe; drag its free end onto a port to connect. Click and drag a route segment to move it horizontally or vertically.</li>
-        <li><strong>Dimensions / sizes:</strong> use ↔, click two points and a line position, then enter the dimension in mm. Dimensions are horizontal or vertical only and can be dragged to reposition; pipe connections highlight blue on hover and can be selected along their body as endpoints. Endpoints also snap to nearby ports and symbol edges. Use DN to assign a nominal size such as DN50 to a pipe.</li>
+        <li><strong>Dimensions / sizes:</strong> use ↔ and click two points; the dimension is placed automatically and prompts for a value in mm. The first dimension sets a global drawing scale, later values use it by default, and dimensions can be dragged or double-clicked to edit their value. Pipe connections highlight blue on hover and can be selected along their body as endpoints. Endpoints also snap to nearby ports and symbol edges. Use DN to assign a nominal size such as DN50 to a pipe.</li>
         <li><strong>Move:</strong> drag a symbol; drag blank paper (or right-drag anywhere) to box-select. Middle mouse drag pans; scroll to zoom.</li>
         <li><strong>Edit:</strong> select a symbol to edit its tag/label/rotation. Use the inspector’s Connectors tools to add, move, change, or delete its ports.</li>
         <li><strong>Keys:</strong> Del delete · R rotate · Ctrl+D duplicate · Ctrl+Z/Y undo/redo · arrows nudge · Esc cancel.</li>
@@ -87,8 +87,8 @@
 <script src="js/equinor-symbols.js"></script>
 <script src="js/iso10628-symbols.js"></script>
 <script src="js/routing.js?v=20261215-dimensions-dn"></script>
-<script src="js/editor.js?v=20261215-dimension-drag-body-pick"></script>
+<script src="js/editor.js?v=20261215-scale-first-dimensions"></script>
 <script src="js/calc.js"></script>
-<script src="js/app.js?v=20261215-dimension-hover-axis"></script>
+<script src="js/app.js?v=20261215-scale-first-dimensions"></script>
 </body>
 </html>

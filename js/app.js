@@ -202,8 +202,11 @@
     if (editor.selectedDimensionId) {
       var dimension = editor.getDimension(editor.selectedDimensionId);
       if (!dimension) { box.innerHTML = '<h3>Dimension</h3><p class="hint">This dimension is no longer available.</p>'; return; }
-      box.innerHTML = '<h3>Dimension</h3><p class="hint">Dimension values are manually entered in millimetres. Anchored endpoints follow their components.</p>' +
-        '<label>Value (mm) <input id="insp-dimension-mm" type="number" min="0.01" step="any" value="' + dimension.valueMm + '"></label>' +
+      var scaleHint = Number.isFinite(+editor.scaleMmPerUnit) && +editor.scaleMmPerUnit > 0
+        ? 'Drawing scale: 1 canvas unit = ' + editor.scaleMmPerUnit + ' mm. ' + (dimension.valueOverride === false ? 'This value follows the scale.' : 'This value is a manual override.')
+        : 'No drawing scale is set. The first dimension calibrates it.';
+      box.innerHTML = '<h3>Dimension</h3><p class="hint">' + scaleHint + ' Double-click the canvas value to edit it; anchored endpoints follow their objects.</p>' +
+        '<label>Value (mm) <input id="insp-dimension-mm" type="number" min="0.01" step="any" value="' + editor._dimensionValueMm(dimension) + '"></label>' +
         '<button id="insp-delete-dimension" class="danger">Delete dimension</button>';
       $('insp-dimension-mm').addEventListener('change', function (e) {
         if (!editor.updateDimension(dimension.id, { valueMm: e.target.value })) {
