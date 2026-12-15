@@ -292,8 +292,7 @@
     }
   });
 
-  // Start with the sample so the sheet is never empty on first open.
-  editor.loadJSON(SAMPLE.sampleData());
-  setStatus('Welcome — add symbols or text; right-drag to select and middle-drag to pan. Double-click a port for a floating pipe end.');
+  // Start with a clean sheet; the sample remains available from the toolbar.
+  setStatus('Blank sheet — add symbols or text. Right-drag to select; middle-drag to pan.');
   updateStatus();
 })();

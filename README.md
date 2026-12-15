@@ -27,8 +27,7 @@ This is a static site, so it can be hosted directly on Cloudflare Pages with no 
 
 No API keys or application secrets are needed. The included `_headers` file sets basic browser security headers and conservative caching for the page and its static assets. To publish, the repository must be pushed to your GitHub account and connected to a Cloudflare account; this project cannot create that account or publish from here.
 
-The app opens with a sample **feed → pump → flow‑control → heater → separator** loop so you can
-see it working immediately. Press **▶ Sample** any time to reload it.
+The app opens to a blank sheet so you can start a new drawing immediately. Press the sample button any time to load the **feed → pump → flow-control → heater → separator** example.
 
 ## Target platforms
 
