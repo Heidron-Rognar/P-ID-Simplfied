@@ -125,12 +125,31 @@ var dimensionPipePoints = portEditor._connectionPoints(dimensionPipe), dimension
 };
 var pipeAnchor = portEditor._dimensionAnchorAt(dimensionPipeProbe, dimensionPipe.id);
 var pipeAnchorPoint = portEditor._resolveDimensionPoint({ x1: 0, y1: 0, anchor1: pipeAnchor.anchor }, 1);
-ok(pipeAnchor.anchor.type === 'connection' && pipeAnchorPoint.x === pipeAnchor.x && pipeAnchorPoint.y === pipeAnchor.y,
-  'dimension endpoints can snap directly to a pipe connection and resolve on its route');
+var nearPipe = portEditor._nearestDimensionConnection({ x: dimensionPipeProbe.x, y: dimensionPipeProbe.y + 10 }, 18);
+ok(pipeAnchor.anchor.type === 'connection' && pipeAnchorPoint.x === pipeAnchor.x && pipeAnchorPoint.y === pipeAnchor.y && nearPipe.id === dimensionPipe.id,
+  'dimension endpoints can snap to pipe bodies and resolve on the route, including near-body pointer picks');
 var orthogonalHorizontal = portEditor._dimensionLinePoints({ orientation: 'horizontal', offsetY: 30 }, { x: 10, y: 20 }, { x: 90, y: 80 });
 var orthogonalVertical = portEditor._dimensionLinePoints({ orientation: 'vertical', offsetX: -25 }, { x: 10, y: 20 }, { x: 90, y: 80 });
 ok(orthogonalHorizontal.a.y === 80 && orthogonalHorizontal.b.y === 80 && orthogonalVertical.a.x === 25 && orthogonalVertical.b.x === 25,
   'dimension lines are constrained to horizontal or vertical axes');
+var dimensionDragHarness = Object.create(Editor.prototype);
+dimensionDragHarness.svg = { setPointerCapture: function () {} };
+dimensionDragHarness.dimensions = [{ id: 'drag-dim', x1: 0, y1: 0, x2: 100, y2: 0, orientation: 'horizontal', offsetX: 0, offsetY: -20, valueMm: 100 }];
+dimensionDragHarness.elements = []; dimensionDragHarness.connections = []; dimensionDragHarness.texts = [];
+dimensionDragHarness._dimensionPlacement = null; dimensionDragHarness.selectedDimensionId = null;
+dimensionDragHarness.snap = false; dimensionDragHarness.gridSize = 10; dimensionDragHarness._undo = []; dimensionDragHarness._redo = [];
+dimensionDragHarness._toWorld = function (event) { return { x: event.wx, y: event.wy }; };
+dimensionDragHarness._snapshot = function () { return JSON.stringify(this.dimensions); };
+dimensionDragHarness.selectDimension = function (id) { this.selectedDimensionId = id; };
+dimensionDragHarness.render = function () {}; dimensionDragHarness.onChange = function () {};
+dimensionDragHarness.onSelect = function () {}; dimensionDragHarness.onStatus = function () {};
+var dimensionTarget = { getAttribute: function () { return 'drag-dim'; } };
+dimensionDragHarness._onDown({ button: 0, pointerId: 1, wx: 40, wy: -20, preventDefault: function () {},
+  target: { closest: function (selector) { return selector === '[data-dim-id]' ? dimensionTarget : null; } } });
+dimensionDragHarness._onMove({ wx: 45, wy: 15 });
+dimensionDragHarness._onUp({ wx: 45, wy: 15 });
+ok(dimensionDragHarness.dimensions[0].offsetY === 15 && dimensionDragHarness.dimensions[0].offsetX === 0 && dimensionDragHarness._undo.length === 1,
+  'dragging a horizontal dimension repositions its line and records undo');
 var pipeDimension = portEditor.addDimension(pipeAnchor, { x: pipeAnchor.x + 100, y: pipeAnchor.y, anchor: null }, 0, -30, 500, 'horizontal');
 var savedDrawing = JSON.parse(JSON.stringify(portEditor.toJSON()));
 ok(portEditor.updateConnection('conn-test', { angle: 0 }) && portEditor.connections[0].angle === 0,
