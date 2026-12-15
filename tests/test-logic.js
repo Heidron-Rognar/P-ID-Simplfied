@@ -107,6 +107,9 @@ ok(cassetteMarkup.indexOf('stroke="#38362f"') >= 0 && cassetteMarkup.indexOf('fi
 var darkThemeMarkup = Editor.colorizeMarkup('<path fill="#000000" style="fill:#000000;stroke:#000000"/>', '#f3e9e7');
 ok(darkThemeMarkup.indexOf('fill="#f3e9e7"') >= 0 && darkThemeMarkup.indexOf('fill:#f3e9e7') >= 0,
   'dark-canvas themes recolor black-filled symbol shapes for contrast');
+var cyberpunkFillMarkup = Editor.colorizeMarkup('<path fill="#111"/><path style="fill:#111111"/>', '#f3e9e7', '#1b1e26', '#ff315b');
+ok(cyberpunkFillMarkup.indexOf('fill="#ff315b"') >= 0 && cyberpunkFillMarkup.indexOf('fill:#ff315b') >= 0,
+  'Cyberpunk Red gives solid symbol fills the theme red accent');
 portEditor.connections[0].system = '';
 portEditor.connections[0].fromEl = 'test-el';
 portEditor.connections[0].toEl = 'el2';

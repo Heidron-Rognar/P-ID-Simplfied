@@ -62,6 +62,7 @@
     var themeStyles = window.getComputedStyle(document.body);
     var themeInk = themeStyles.getPropertyValue('--diagram-ink').trim() || themeStyles.getPropertyValue('--ink').trim() || '#38362f';
     var themePaper = themeStyles.getPropertyValue('--canvas-paper').trim() || '#f7f3e7';
+    var themeSolid = themeStyles.getPropertyValue('--symbol-solid').trim() || themeInk;
     var grid = document.createElement('div');
     grid.className = 'palette-grid';
     SYM.SYMBOLS.forEach(function (s) {
@@ -72,7 +73,7 @@
       item.className = 'palette-item';
       item.draggable = true;
       item.title = s.name + ' — ' + s.desc + '\nDrag onto the sheet, or click to place.';
-      var themedSymbol = window.PID_EDITOR.colorizeMarkup(s.svg, themeInk, themePaper);
+      var themedSymbol = window.PID_EDITOR.colorizeMarkup(s.svg, themeInk, themePaper, themeSolid);
       item.innerHTML =
         '<svg viewBox="0 0 ' + s.w + ' ' + s.h + '" width="52" height="52" aria-hidden="true">' + themedSymbol + '</svg>' +
         '<span>' + s.name + '</span>';
