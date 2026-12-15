@@ -16,6 +16,8 @@ python3 -m http.server 8000 --bind 0.0.0.0
 
 Or just open `index.html` in a modern browser (Chrome/Edge/Firefox/Safari).
 
+For Cloudflare Workers Builds, `wrangler.jsonc` serves the repository root as static assets and enables Wrangler Preview deployments.
+
 ## Publish on Cloudflare Pages
 
 This is a static site, so it can be hosted directly on Cloudflare Pages with no build tool or server:
