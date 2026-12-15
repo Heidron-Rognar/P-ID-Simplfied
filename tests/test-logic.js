@@ -3,7 +3,11 @@
  */
 'use strict';
 var SYM = require('../js/symbols.js');
+var importedSymbols = require('../js/legacy-symbols.js');
+var equinorSymbols = require('../js/equinor-symbols.js');
+var iso10628Symbols = require('../js/iso10628-symbols.js');
 var RT = require('../js/routing.js');
+var Editor = require('../js/editor.js');
 var SAMPLE = require('../js/sample.js');
 
 var fails = 0, pass = 0;
@@ -21,6 +25,25 @@ var everyWellFormed = SYM.SYMBOLS.every(function (s) {
 ok(everyWellFormed, 'every symbol has id/name/svg/standard/w/h/ports');
 var dupIds = SYM.SYMBOLS.map(function (s) { return s.id; }).filter(function (id, i, a) { return a.indexOf(id) !== i; });
 ok(dupIds.length === 0, 'symbol ids are unique (' + dupIds.join(',') + ')');
+ok(importedSymbols.length === 87, 'all 87 imported mxGraph shapes are loaded');
+ok(importedSymbols.every(function (s) { return s.id.indexOf('legacy-') === 0 && s.standard.indexOf('not specified') >= 0; }),
+  'imported symbols are distinctly identified and do not claim a verified standard');
+ok(importedSymbols.every(function (s) { return s.ports.length > 0 && s.ports.every(function (p) { return p.id && p.dir; }); }),
+  'imported symbols have usable connection ports');
+ok(equinorSymbols.length === 55, 'all 55 Equinor symbols are loaded');
+ok(equinorSymbols.every(function (s) { return s.sourceRepository && s.sourceId && s.svg.indexOf('<svg') === 0; }),
+  'Equinor symbols retain source attribution and inline SVG');
+ok(equinorSymbols.every(function (s) { return s.ports.every(function (p) { return p.id && ['N', 'E', 'S', 'W'].indexOf(p.dir) >= 0; }); }),
+  'Equinor connector directions map to the editor port directions');
+ok(iso10628Symbols.length === 295, 'all 295 PFD Studio ISO 10628-2 symbols are loaded');
+ok(Array.isArray(globalThis.PID_ISO_GROUPS) && globalThis.PID_ISO_GROUPS.length === 29,
+  'the 29 source ISO symbol groups are preserved');
+ok(typeof globalThis.PID_ISO_DEFS === 'string' && globalThis.PID_ISO_DEFS.length > 0,
+  'shared SVG marker and pattern definitions are loaded');
+ok(iso10628Symbols.every(function (s) { return s.reg && s.isoGroup && s.sourceCommit && s.standard.indexOf('CC BY-SA 4.0') >= 0; }),
+  'ISO symbols retain registration/group metadata and source/license attribution');
+ok(iso10628Symbols.every(function (s) { return s.ports.every(function (p) { return ['N', 'E', 'S', 'W'].indexOf(p.dir) >= 0; }); }),
+  'ISO symbol ports map to the editor direction model');
 
 // ports must lie inside the symbol box (so they render on the symbol)
 var badPort = SYM.SYMBOLS.filter(function (s) {
@@ -34,7 +57,71 @@ ok(/ISO 10628-2/.test(std), 'library references ISO 10628-2');
 ok(/IEC 62424/.test(std), 'library references IEC 62424');
 ok(/ISA-5\.1/.test(std), 'library references ANSI-ISA-5.1');
 
-/* 2. sample loads and all ports resolve */
+/* 2. per-instance connector editing */
+var portEditor = Object.create(Editor.prototype);
+portEditor.elements = [{ uid: 'test-el', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0 }];
+portEditor.connections = [];
+portEditor.selectedId = null; portEditor.selectedConnId = null; portEditor.selectedPort = null;
+portEditor.snap = false; portEditor.gridSize = 10;
+portEditor.undoCount = 0; portEditor.status = ''; portEditor.texts = []; portEditor._textUid = 1;
+portEditor.selectedIds = []; portEditor.selectedTextId = null; portEditor.selectedTextIds = [];
+portEditor._pushUndo = function () { this.undoCount++; };
+portEditor.render = function () {};
+portEditor.onChange = function () {};
+portEditor.onSelect = function () {};
+portEditor.onStatus = function (msg) { this.status = msg; };
+var sourcePortCount = SYM.byId('gate-valve').ports.length;
+ok(portEditor.portsFor(portEditor.elements[0]).length === sourcePortCount, 'placed symbol initially uses its library connectors');
+var customPort = portEditor.addPort('test-el', 40, 0);
+ok(!!customPort && customPort.id === 'custom-1' && customPort.dir === 'N', 'new connector gets a unique id and outward direction');
+ok(portEditor.portsFor(portEditor.elements[0]).length === sourcePortCount + 1 && SYM.byId('gate-valve').ports.length === sourcePortCount,
+  'custom connector is instance-specific and leaves the source symbol untouched');
+ok(portEditor.updatePort('test-el', customPort.id, { x: 22, y: 14, dir: 'E' }) && customPort.x === 22 && customPort.y === 14 && customPort.dir === 'E',
+  'connector coordinates and direction can be updated');
+ok(JSON.parse(JSON.stringify(portEditor.toJSON())).elements[0].ports[2].id === customPort.id,
+  'custom connector edits are included in drawing JSON');
+portEditor.connections.push({ fromEl: 'test-el', fromPort: customPort.id });
+ok(!portEditor.removePort('test-el', customPort.id) && portEditor.status.indexOf('used by a pipe') >= 0,
+  'a connector used by a pipe cannot be deleted');
+portEditor.connections = [];
+ok(portEditor.removePort('test-el', customPort.id) && portEditor.portsFor(portEditor.elements[0]).length === sourcePortCount,
+  'unused connector can be deleted');
+portEditor.connections = [{ id: 'conn-test', label: '', angle: 90, reversed: false }];
+ok(portEditor.updateConnection('conn-test', { label: 'Feed', angle: 45, reversed: true }) &&
+  portEditor.connections[0].label === 'Feed' && portEditor.connections[0].angle === 45 && portEditor.connections[0].reversed,
+  'connection name, route angle, and arrow reversal can be set');
+ok(!portEditor.updateConnection('conn-test', { angle: 35 }), 'unsupported route angles are rejected');
+portEditor.setElementsSystem(['test-el'], 'steam');
+portEditor.setConnectionSystem('conn-test', 'steam');
+ok(portEditor.elements[0].system === 'steam' && portEditor.connections[0].system === 'steam' && portEditor.systemColor('steam') === '#dc2626',
+  'system assignment applies a consistent color to equipment and connections');
+var coloredMarkup = Editor.colorizeMarkup('<path stroke="#111" fill="#fff"/>', '#dc2626');
+ok(coloredMarkup.indexOf('stroke="#dc2626"') >= 0 && coloredMarkup.indexOf('fill="#fbe5e5"') >= 0,
+  'system equipment styling colors outlines and lightly tints white fills');
+portEditor.connections[0].system = '';
+portEditor.connections[0].fromEl = 'test-el';
+portEditor.connections[0].toEl = 'el2';
+portEditor.elements.push({ uid: 'el2', symbolId: 'gate-valve', x: 100, y: 0, w: 80, h: 80, system: 'steam' });
+ok(portEditor.connectionSystem(portEditor.connections[0]) === 'steam', 'connections inherit a matching system from their equipment endpoints');
+portEditor.connections[0].system = 'steam';
+var newText = portEditor.addText(120, 90);
+ok(newText.id === 'txt1' && newText.text === 'Text', 'text tool creates selectable text annotations');
+portEditor.updateText(newText.id, { text: 'Pump room', fontSize: 22, color: '#123456' });
+var savedDrawing = JSON.parse(JSON.stringify(portEditor.toJSON()));
+ok(savedDrawing.texts[0].text === 'Pump room' && savedDrawing.texts[0].fontSize === 22 &&
+  savedDrawing.elements[0].system === 'steam' && savedDrawing.connections[0].system === 'steam' &&
+  savedDrawing.connections[0].label === 'Feed' && savedDrawing.connections[0].angle === 45 && savedDrawing.connections[0].reversed,
+  'text, system colors, and editable connection settings persist in drawing JSON');
+var loader = Object.create(Editor.prototype);
+loader.elements = []; loader.connections = []; loader.texts = []; loader._uid = 1; loader._connUid = 1; loader._textUid = 1;
+loader.render = function () {}; loader.onChange = function () {}; loader.onSelect = function () {};
+loader._pushUndo = function () {}; loader.fit = function () {};
+loader.loadJSON(savedDrawing);
+ok(loader.texts[0].text === 'Pump room' && loader.elements[0].system === 'steam' &&
+  loader.connections[0].angle === 45 && loader.connections[0].reversed,
+  'saved annotations and system/connection options restore when opening a drawing');
+
+/* 3. sample loads and all ports resolve */
 var data = SAMPLE.sampleData();
 ok(data.elements.length >= 12, 'sample has elements');
 ok(data.connections.length >= 10, 'sample has connections');
@@ -65,6 +152,16 @@ var r = RT.rotateDir('E', 90);
 ok(r === 'S', 'rotateDir E by 90 -> S (got ' + r + ')');
 var pt = RT.rotatePoint(0, 40, 80, 80, 90);
 ok(Math.round(pt.x) === 40 && Math.round(pt.y) === 0, 'rotatePoint (0,40)@90 in 80x80 -> (40,0) (got ' + pt.x + ',' + pt.y + ')');
+var floatingRoute = RT.routePoints({ x: 0, y: 0 }, { x: 100, y: 50 }, 'E', 'W');
+ok(floatingRoute.length >= 3 && floatingRoute[floatingRoute.length - 1].x === 100 && floatingRoute[floatingRoute.length - 1].y === 50,
+  'route from a port to a floating endpoint reaches the free endpoint');
+[25, 30, 45, 60, 75, 90].forEach(function (angle) {
+  var points = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 120, y: 80 }, 'E', 'W', angle, 12);
+  ok(points.length >= 2 && points[0].x === 0 && points[0].y === 0 &&
+    points[points.length - 1].x === 120 && points[points.length - 1].y === 80 &&
+    points.every(function (p) { return Number.isFinite(p.x) && Number.isFinite(p.y); }),
+    'angled connector route stays finite and reaches both ports at ' + angle + ' degrees');
+});
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

@@ -7,7 +7,8 @@
   var SYM = window.PID_SYMBOLS, SAMPLE = window.PID_SAMPLE;
   var editor = new window.PID_EDITOR(document.getElementById('canvas'), {
     onChange: updateStatus,
-    onSelect: renderInspector
+    onSelect: renderInspector,
+    onStatus: setStatus
   });
 
   /* ---------- palette ---------- */
@@ -44,7 +45,7 @@
     SYM.SYMBOLS.forEach(function (s) {
       if (activeCat !== 'All' && s.category !== activeCat) return;
       if (stdFilter.value !== 'All' && s.standard !== stdFilter.value) return;
-      if (q && (s.name + ' ' + s.id + ' ' + s.category + ' ' + s.standard).toLowerCase().indexOf(q) < 0) return;
+      if (q && (s.name + ' ' + s.id + ' ' + (s.reg || '') + ' ' + (s.isoGroup || '') + ' ' + s.category + ' ' + s.standard).toLowerCase().indexOf(q) < 0) return;
       var item = document.createElement('div');
       item.className = 'palette-item';
       item.draggable = true;
@@ -82,19 +83,22 @@
     a.download = name; a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   }
+  function deleteSelection() { editor.removeSelection(); }
 
   $('btn-undo').onclick = function () { editor.undo(); };
   $('btn-redo').onclick = function () { editor.redo(); };
   $('btn-rotate').onclick = function () { editor.rotateSelected(); };
   $('btn-duplicate').onclick = function () { editor.duplicate(editor.selectedId); };
-  $('btn-delete').onclick = function () {
-    if (editor.selectedId) editor.removeElement(editor.selectedId);
-    else if (editor.selectedConnId) editor.removeConnection(editor.selectedConnId);
+  $('btn-delete').onclick = deleteSelection;
+  $('btn-text').onclick = function () {
+    editor._placement = null;
+    editor._textPlacement = !editor._textPlacement;
+    setStatus(editor._textPlacement ? 'Click the sheet to place text, then edit it in the inspector.' : 'Text placement cancelled.');
   };
   $('btn-zoom-in').onclick = function () { editor.zoomBy(1.25); };
   $('btn-zoom-out').onclick = function () { editor.zoomBy(0.8); };
   $('btn-fit').onclick = function () { editor.fit(); };
-  $('btn-sample').onclick = function () { editor.loadJSON(SAMPLE.sampleData()); setStatus('Sample P&ID loaded — drag symbols, drag between blue ports to connect pipes.'); };
+  $('btn-sample').onclick = function () { editor.loadJSON(SAMPLE.sampleData()); setStatus('Sample P&ID loaded — drag between blue ports, or double-click a port to start a floating pipe.'); };
   $('btn-clear').onclick = function () { if (confirm('Clear the whole sheet?')) editor.clearAll(); };
   $('btn-export-svg').onclick = function () { download('pid-drawing.svg', editor.exportSVG(), 'image/svg+xml'); };
   $('btn-export-png').onclick = function () {
@@ -124,29 +128,89 @@
   $('chk-snap').addEventListener('change', function (e) { editor.snap = e.target.checked; });
   $('chk-grid').addEventListener('change', function (e) { editor.showGrid = e.target.checked; editor.render(); });
   $('chk-arrow').addEventListener('change', function (e) {
-    editor.svg.querySelectorAll('#pid-conns path').forEach(function (p) {
-      if (e.target.checked) p.setAttribute('marker-end', 'url(#pid-arrow)'); else p.removeAttribute('marker-end');
-    });
+    editor.setFlowArrows(e.target.checked);
   });
+  $('arrow-size').addEventListener('input', function (e) { editor.setFlowArrowSize(e.target.value); });
 
   /* ---------- inspector ---------- */
+  function systemSelectMarkup(id, current, emptyLabel) {
+    var systems = window.PID_EDITOR.SYSTEMS;
+    return '<label>System<select id="' + id + '"><option value=""' + (!current ? ' selected' : '') + '>' + (emptyLabel || 'Unassigned') + '</option>' +
+      systems.map(function (system) { return '<option value="' + system.id + '" style="color:' + system.color + '"' + (current === system.id ? ' selected' : '') + '>' + system.name + '</option>'; }).join('') +
+      '</select></label>';
+  }
   function renderInspector() {
     var box = $('inspector');
     var el = editor.getElement(editor.selectedId);
     if (editor.selectedConnId) {
-      box.innerHTML = '<h3>Pipe Connection</h3><p class="hint">Selected pipe. Press Delete to remove it, or click elsewhere to deselect.</p>' +
-        '<button id="insp-del-conn" class="danger">Delete pipe</button>';
-      $('insp-del-conn').onclick = function () { editor.removeConnection(editor.selectedConnId); };
+      var selectedConn = editor.connections.filter(function (c) { return c.id === editor.selectedConnId; })[0];
+      if (!selectedConn) { box.innerHTML = '<h3>Pipe Connection</h3><p class="hint">This connection is no longer available.</p>'; return; }
+      box.innerHTML = '<h3>Arrow Connection</h3><p class="hint">Click and hold the route to drag it. Its endpoints stay attached. Arrowheads are shown when Flow arrows is enabled.</p>' +
+        '<label>Name / tag <input id="insp-conn-label" value="' + escapeHtml(selectedConn.label || '') + '" placeholder="e.g. Feed water"></label>' +
+        '<label>Route angle <select id="insp-conn-angle">' + [25, 30, 45, 60, 75, 90].map(function (angle) {
+          return '<option value="' + angle + '"' + ((selectedConn.angle || 90) === angle ? ' selected' : '') + '>' + angle + '°</option>';
+        }).join('') + '</select></label>' +
+        systemSelectMarkup('insp-conn-system', selectedConn.system, 'Auto / inherit') +
+        '<label class="checkbox-label"><input id="insp-conn-reverse" type="checkbox"' + (selectedConn.reversed ? ' checked' : '') + '> Reverse arrow direction</label>' +
+        '<p class="hint">Reverse changes the marker direction when Flow arrows are on.</p>' +
+        '<button id="insp-del-conn" class="danger">Delete connection</button>';
+      $('insp-conn-label').addEventListener('change', function (e) { editor.updateConnection(selectedConn.id, { label: e.target.value.trim() }); });
+      $('insp-conn-angle').addEventListener('change', function (e) { editor.updateConnection(selectedConn.id, { angle: +e.target.value }); });
+      $('insp-conn-system').addEventListener('change', function (e) { editor.setConnectionSystem(selectedConn.id, e.target.value); });
+      $('insp-conn-reverse').addEventListener('change', function (e) { editor.updateConnection(selectedConn.id, { reversed: e.target.checked }); });
+      $('insp-del-conn').onclick = function () { editor.removeConnection(selectedConn.id); };
+      return;
+    }
+    var selectedCount = editor.selectedIds.length + editor.selectedTextIds.length;
+    if (selectedCount > 1) {
+      var firstSystem = editor.selectedIds.length ? (editor.getElement(editor.selectedIds[0]).system || '') : '';
+      var sameSystem = editor.selectedIds.every(function (uid) { return (editor.getElement(uid).system || '') === firstSystem; });
+      box.innerHTML = '<h3>' + selectedCount + ' selected</h3><p class="hint">Drag any selected symbol to move the group together.</p>' +
+        (editor.selectedIds.length ? systemSelectMarkup('insp-multi-system', sameSystem ? firstSystem : '') : '') +
+        '<button id="insp-delete-selected" class="danger">Delete selected</button>';
+      if (editor.selectedIds.length) $('insp-multi-system').addEventListener('change', function (e) { editor.setElementsSystem(editor.selectedIds, e.target.value); });
+      $('insp-delete-selected').onclick = deleteSelection;
+      return;
+    }
+    if (editor.selectedTextId) {
+      var textItem = editor.getText(editor.selectedTextId);
+      if (!textItem) return;
+      box.innerHTML = '<h3>Text</h3><label>Text content<textarea id="insp-text-content" rows="4">' + escapeHtml(textItem.text) + '</textarea></label>' +
+        '<label>Font size <input id="insp-text-size" type="number" min="8" max="96" value="' + textItem.fontSize + '"></label>' +
+        '<label>Text color <input id="insp-text-color" type="color" value="' + (textItem.color || '#1f2937') + '"></label>' +
+        '<button id="insp-delete-text" class="danger">Delete text</button>';
+      $('insp-text-content').addEventListener('change', function (e) { editor.updateText(textItem.id, { text: e.target.value }); });
+      $('insp-text-size').addEventListener('change', function (e) { editor.updateText(textItem.id, { fontSize: +e.target.value }); });
+      $('insp-text-color').addEventListener('change', function (e) { editor.updateText(textItem.id, { color: e.target.value }); });
+      $('insp-delete-text').onclick = function () { editor.removeText(textItem.id); };
       return;
     }
     if (!el) {
-      box.innerHTML = '<h3>Inspector</h3><p class="hint">Select a symbol to edit its tag, label and rotation.<br><br>' +
-        'Tip: drag from a blue port to another port to draw a pipe. Drag the sheet background to pan, scroll to zoom.</p>';
+      box.innerHTML = '<h3>Inspector</h3><p class="hint">Select a symbol or text to edit it. Right-drag to box-select; middle-drag to pan.</p>';
       return;
     }
     var sym = SYM.byId(el.symbolId);
+    var ports = editor.portsFor(el);
+    var selectedPort = editor.selectedPort && editor.selectedPort.el === el.uid ? ports.filter(function (p) { return p.id === editor.selectedPort.port; })[0] : null;
+    var portRows = ports.map(function (p) {
+      var used = editor.connections.some(function (c) { return (c.fromEl === el.uid && c.fromPort === p.id) || (c.toEl === el.uid && c.toPort === p.id); });
+      return '<button type="button" class="port-row' + (selectedPort === p ? ' active' : '') + '" data-inspect-port="' + escapeHtml(p.id) + '">' +
+        '<span>' + escapeHtml(p.id) + '</span><small>' + p.dir + ' · ' + Math.round(p.x) + ',' + Math.round(p.y) + (used ? ' · connected' : '') + '</small></button>';
+    }).join('');
+    var portControls = selectedPort ? '<div class="port-fields">' +
+      '<label>Connector X <input id="insp-port-x" type="number" min="0" max="' + el.w + '" value="' + selectedPort.x + '"></label>' +
+      '<label>Connector Y <input id="insp-port-y" type="number" min="0" max="' + el.h + '" value="' + selectedPort.y + '"></label>' +
+      '<label>Direction <select id="insp-port-dir">' + ['N', 'E', 'S', 'W'].map(function (d) { return '<option value="' + d + '"' + (selectedPort.dir === d ? ' selected' : '') + '>' + d + '</option>'; }).join('') + '</select></label>' +
+      '<button id="insp-port-del" class="danger" type="button">Delete connector</button></div>' : '';
+    var portEditor = '<section class="connector-editor"><h4>Connectors · ' + ports.length + '</h4>' +
+      '<p class="hint">Custom changes affect this placed symbol only. Turn on edit mode to drag connectors; adding one arms a click on the symbol.</p>' +
+      '<div class="row"><button id="insp-port-mode" type="button" aria-pressed="' + editor.portEditMode + '">' + (editor.portEditMode ? 'Finish editing' : 'Edit connectors') + '</button>' +
+      '<button id="insp-port-add" type="button"' + (editor.addPortMode ? ' class="active"' : '') + '>+ Add</button></div>' +
+      (editor.addPortMode ? '<p class="hint connector-prompt">Click the symbol to place the new connector.</p>' : '') +
+      '<div class="connector-list">' + (portRows || '<p class="hint">No connectors on this symbol.</p>') + '</div>' + portControls + '</section>';
     box.innerHTML =
       '<h3>' + sym.name + '</h3><p class="hint">' + sym.desc + '</p>' +
+      systemSelectMarkup('insp-system', el.system) +
       '<label>Tag <input id="insp-tag" value="' + escapeHtml(el.tag) + '" placeholder="e.g. P-101"></label>' +
       '<label>Label <input id="insp-label" value="' + escapeHtml(el.label) + '"></label>' +
       '<label>Rotation <select id="insp-rot">' +
@@ -154,13 +218,40 @@
       '</select></label>' +
       '<label>X <input id="insp-x" type="number" value="' + el.x + '"></label>' +
       '<label>Y <input id="insp-y" type="number" value="' + el.y + '"></label>' +
+      portEditor +
       '<div class="row"><button id="insp-rot-btn">Rotate 90°</button><button id="insp-dup">Duplicate</button></div>' +
       '<button id="insp-del" class="danger">Delete symbol</button>';
+    $('insp-system').addEventListener('change', function (e) { editor.setElementsSystem([el.uid], e.target.value); });
     $('insp-tag').addEventListener('change', function (e) { el.tag = e.target.value.trim(); editor.render(); editor.onChange(); });
     $('insp-label').addEventListener('change', function (e) { el.label = e.target.value.trim(); editor.render(); editor.onChange(); });
     $('insp-rot').addEventListener('change', function (e) { el.rotation = +e.target.value; editor.render(); editor.onChange(); });
     $('insp-x').addEventListener('change', function (e) { el.x = +e.target.value || 0; editor.render(); editor.onChange(); });
     $('insp-y').addEventListener('change', function (e) { el.y = +e.target.value || 0; editor.render(); editor.onChange(); });
+    $('insp-port-mode').onclick = function () {
+      editor.portEditMode = !editor.portEditMode; editor.addPortMode = false;
+      editor.render(); renderInspector();
+      setStatus(editor.portEditMode ? 'Connector editing enabled: drag a blue connector to move it.' : 'Connector editing finished.');
+    };
+    $('insp-port-add').onclick = function () {
+      editor.portEditMode = true; editor.addPortMode = true;
+      editor.render(); renderInspector();
+      setStatus('Click the selected symbol where the new connector should go.');
+    };
+    box.querySelectorAll('[data-inspect-port]').forEach(function (button) {
+      button.onclick = function () { editor.selectPort(el.uid, button.getAttribute('data-inspect-port')); };
+    });
+    if (selectedPort) {
+      $('insp-port-x').addEventListener('change', function (e) {
+        editor.updatePort(el.uid, selectedPort.id, { x: +e.target.value }); renderInspector();
+      });
+      $('insp-port-y').addEventListener('change', function (e) {
+        editor.updatePort(el.uid, selectedPort.id, { y: +e.target.value }); renderInspector();
+      });
+      $('insp-port-dir').addEventListener('change', function (e) {
+        editor.updatePort(el.uid, selectedPort.id, { dir: e.target.value }); renderInspector();
+      });
+      $('insp-port-del').onclick = function () { editor.removePort(el.uid, selectedPort.id); };
+    }
     $('insp-rot-btn').onclick = function () { editor.rotateSelected(); renderInspector(); };
     $('insp-dup').onclick = function () { editor.duplicate(el.uid); };
     $('insp-del').onclick = function () { editor.removeElement(el.uid); };
@@ -171,7 +262,7 @@
   function setStatus(msg) { $('status-msg').textContent = msg; }
   function updateStatus() {
     $('status-info').textContent =
-      editor.elements.length + ' symbols · ' + editor.connections.length + ' pipes · zoom ' + Math.round(editor.view.zoom * 100) + '%';
+      editor.elements.length + ' symbols · ' + editor.connections.length + ' pipes · ' + editor.texts.length + ' text · zoom ' + Math.round(editor.view.zoom * 100) + '%';
   }
   document.getElementById('canvas').addEventListener('pointermove', function (e) {
     var w = editor._toWorld(e);
@@ -181,11 +272,8 @@
   document.addEventListener('keydown', function (e) {
     var tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
-    if (e.key === 'Escape') { editor._placement = null; editor.clearSelection(); document.querySelectorAll('.palette-item').forEach(function (n) { n.classList.remove('placing'); }); }
-    else if ((e.key === 'Delete' || e.key === 'Backspace')) {
-      if (editor.selectedId) editor.removeElement(editor.selectedId);
-      else if (editor.selectedConnId) editor.removeConnection(editor.selectedConnId);
-    }
+    if (e.key === 'Escape') { editor._placement = null; editor._textPlacement = false; editor._wireDraw = null; editor._drag = null; editor.tempG.innerHTML = ''; editor.clearSelection(); document.querySelectorAll('.palette-item').forEach(function (n) { n.classList.remove('placing'); }); setStatus('Action cancelled.'); }
+    else if ((e.key === 'Delete' || e.key === 'Backspace')) deleteSelection();
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); editor.undo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); editor.redo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); editor.duplicate(editor.selectedId); }
@@ -206,6 +294,6 @@
 
   // Start with the sample so the sheet is never empty on first open.
   editor.loadJSON(SAMPLE.sampleData());
-  setStatus('Welcome — drag symbols from the left, connect blue ports to draw pipes. Try the sample loop.');
+  setStatus('Welcome — add symbols or text; right-drag to select and middle-drag to pan. Double-click a port for a floating pipe end.');
   updateStatus();
 })();

@@ -49,7 +49,7 @@ body {
 .toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1 1 auto; }
 .toolbar button {
   appearance: none; border: 1px solid var(--line); background: var(--panel-2);
-  color: var(--ink); font-size: 12.5px; padding: 7px 10px; border-radius: 7px; cursor: pointer;
+  color: var(--ink); font-size: 16px; line-height: 1; min-width: 34px; padding: 7px 8px; border-radius: 7px; cursor: pointer;
   transition: background .12s, border-color .12s, color .12s;
 }
 .toolbar button:hover { background: #eef2ff; border-color: var(--accent); color: var(--accent); }
@@ -58,6 +58,9 @@ body {
 
 .view-opts { display: flex; gap: 12px; flex: 0 0 auto; }
 .view-opts label { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+.view-opts .arrow-size { gap: 5px; white-space: nowrap; }
+.view-opts input[type=range] { width: 66px; accent-color: var(--accent); margin: 0; }
+.view-opts output { min-width: 2ch; font-variant-numeric: tabular-nums; }
 
 /* ---------- layout ---------- */
 .layout {
@@ -132,10 +135,14 @@ body {
 #inspector { padding: 14px; border-bottom: 1px solid var(--line); }
 #inspector h3 { margin: 0 0 6px; font-size: 14px; }
 #inspector .hint { font-size: 11.5px; color: var(--muted); margin: 0 0 10px; line-height: 1.45; }
+#inspector label.checkbox-label { flex-direction: row; align-items: center; gap: 8px; }
+#inspector label.checkbox-label input { width: auto; margin: 0; }
 #inspector label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
-#inspector input, #inspector select {
-  padding: 7px 8px; border: 1px solid var(--line); border-radius: 7px; font-size: 13px; color: var(--ink);
+#inspector input, #inspector select, #inspector textarea {
+  width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 7px; font-size: 13px; color: var(--ink); font-family: inherit;
 }
+#inspector input[type="color"] { height: 36px; padding: 3px; }
+#inspector label.checkbox-label input { width: auto; }
 #inspector .row { display: flex; gap: 8px; margin-bottom: 10px; }
 #inspector .row button { flex: 1; }
 #inspector button {
@@ -145,6 +152,19 @@ body {
 #inspector button:hover { background: #eef2ff; border-color: var(--accent); color: var(--accent); }
 #inspector button.danger { color: var(--danger); border-color: #f2c4c4; background: #fff5f5; }
 #inspector button.danger:hover { background: #fee2e2; }
+.connector-editor { margin: 12px 0; padding: 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; }
+.connector-editor h4 { margin: 0 0 6px; font-size: 12px; }
+.connector-editor .hint { margin-bottom: 8px !important; }
+.connector-editor .row { gap: 6px !important; margin-bottom: 8px !important; }
+.connector-editor .row button { padding: 6px 4px; font-size: 11px; }
+.connector-editor .row button.active, .connector-editor button[aria-pressed="true"] { background: var(--accent-weak); border-color: var(--accent); color: var(--accent); }
+.connector-list { display: grid; gap: 4px; max-height: 150px; overflow-y: auto; margin: 6px 0; }
+.connector-list button.port-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 5px 7px; text-align: left; }
+.connector-list button.port-row.active { border-color: var(--accent); background: var(--accent-weak); color: var(--accent); }
+.connector-list .port-row small { color: var(--muted); font-size: 10px; text-align: right; }
+.port-fields { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+.port-fields label { margin-bottom: 7px !important; }
+.connector-prompt { padding: 6px; border-radius: 5px; background: var(--accent-weak); color: var(--accent) !important; }
 
 .help { padding: 14px; }
 .help h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
