@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>P&ID Simplified — Piping &amp; Instrumentation Diagram Editor</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">P&amp;ID</span>
+    <div>
+      <strong>P&amp;ID Simplified</strong>
+      <small>Seamless piping &amp; instrumentation drawing</small>
+    </div>
+  </div>
+  <nav class="toolbar" aria-label="Drawing tools">
+    <button id="btn-undo" title="Undo (Ctrl+Z)">↩ Undo</button>
+    <button id="btn-redo" title="Redo (Ctrl+Y)">↪ Redo</button>
+    <span class="sep"></span>
+    <button id="btn-rotate" title="Rotate selected 90° (R)">⟳ Rotate</button>
+    <button id="btn-duplicate" title="Duplicate (Ctrl+D)">⧉ Duplicate</button>
+    <button id="btn-delete" title="Delete selected (Del)">🗑 Delete</button>
+    <span class="sep"></span>
+    <button id="btn-zoom-out" title="Zoom out (-)">−</button>
+    <button id="btn-zoom-in" title="Zoom in (+)">+</button>
+    <button id="btn-fit" title="Fit sheet to view">⤢ Fit</button>
+    <span class="sep"></span>
+    <button id="btn-sample" title="Load the sample feed/pump/control loop">▶ Sample</button>
+    <button id="btn-clear" title="Clear the sheet">Clear</button>
+    <span class="sep"></span>
+    <button id="btn-save" title="Save drawing as JSON">💾 Save</button>
+    <button id="btn-load" title="Open a saved JSON drawing">📂 Open</button>
+    <input type="file" id="file-load" accept=".json,application/json" hidden>
+    <button id="btn-export-svg" title="Export as SVG">Export SVG</button>
+    <button id="btn-export-png" title="Export as PNG">Export PNG</button>
+  </nav>
+  <div class="view-opts">
+    <label><input type="checkbox" id="chk-snap" checked> Snap</label>
+    <label><input type="checkbox" id="chk-grid" checked> Grid</label>
+    <label><input type="checkbox" id="chk-arrow"> Flow arrows</label>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="palette-panel">
+    <div class="panel-head">
+      <h2>Symbol Library</h2>
+      <input id="search" type="search" placeholder="Search symbols…" aria-label="Search symbols">
+      <select id="std-filter" aria-label="Filter by standard" title="Filter by drawing standard"></select>
+    </div>
+    <div id="palette"></div>
+    <p class="palette-foot">ISA-style basic symbols. Drag onto the sheet or click to place.</p>
+  </aside>
+
+  <section class="canvas-panel">
+    <svg id="canvas" role="application" aria-label="P and ID drawing sheet"></svg>
+    <footer class="statusbar">
+      <span id="status-msg">Ready.</span>
+      <span class="status-right">
+        <span id="status-coords">x 0, y 0</span>
+        <span id="status-info"></span>
+      </span>
+    </footer>
+  </section>
+
+  <aside class="inspector-panel">
+    <div id="inspector"></div>
+    <div class="help">
+      <h3>How to draw</h3>
+      <ul>
+        <li><strong>Add:</strong> drag a symbol onto the sheet, or click it then click the sheet.</li>
+        <li><strong>Connect:</strong> drag from a blue port to another port — pipes route orthogonally and snap to ports.</li>
+        <li><strong>Move:</strong> drag a symbol. Drag the background to pan, scroll to zoom.</li>
+        <li><strong>Edit:</strong> select a symbol, set Tag/Label/Rotation in the inspector.</li>
+        <li><strong>Keys:</strong> Del delete · R rotate · Ctrl+D duplicate · Ctrl+Z/Y undo/redo · arrows nudge · Esc cancel.</li>
+      </ul>
+    </div>
+  </aside>
+</main>
+
+<script src="js/symbols.js"></script>
+<script src="js/routing.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/sample.js"></script>
+<script src="js/calc.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

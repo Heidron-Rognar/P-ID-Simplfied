@@ -1,0 +1,211 @@
+/* App shell — palette, toolbar, inspector, status bar, file I/O.
+ * Wires PID_SYMBOLS + PID_EDITOR + PID_SAMPLE together.
+ */
+(function () {
+  'use strict';
+
+  var SYM = window.PID_SYMBOLS, SAMPLE = window.PID_SAMPLE;
+  var editor = new window.PID_EDITOR(document.getElementById('canvas'), {
+    onChange: updateStatus,
+    onSelect: renderInspector
+  });
+
+  /* ---------- palette ---------- */
+  var palette = document.getElementById('palette');
+  var search = document.getElementById('search');
+  var stdFilter = document.getElementById('std-filter');
+  var activeCat = 'All';
+
+  function buildStdFilter() {
+    var cur = stdFilter.value || 'All';
+    var opts = ['All'].concat(SYM.standards());
+    stdFilter.innerHTML = opts.map(function (s) {
+      return '<option value="' + s + '"' + (s === cur ? ' selected' : '') + '>' + (s === 'All' ? 'All standards' : s) + '</option>';
+    }).join('');
+  }
+  stdFilter.addEventListener('change', function () { buildPalette(); });
+
+  function buildPalette() {
+    palette.innerHTML = '';
+    var cats = ['All'].concat(SYM.categories());
+    var catBar = document.createElement('div');
+    catBar.className = 'cat-bar';
+    cats.forEach(function (c) {
+      var b = document.createElement('button');
+      b.textContent = c; b.className = 'cat-btn' + (c === activeCat ? ' active' : '');
+      b.onclick = function () { activeCat = c; buildPalette(); };
+      catBar.appendChild(b);
+    });
+    palette.appendChild(catBar);
+
+    var q = (search.value || '').toLowerCase();
+    var grid = document.createElement('div');
+    grid.className = 'palette-grid';
+    SYM.SYMBOLS.forEach(function (s) {
+      if (activeCat !== 'All' && s.category !== activeCat) return;
+      if (stdFilter.value !== 'All' && s.standard !== stdFilter.value) return;
+      if (q && (s.name + ' ' + s.id + ' ' + s.category + ' ' + s.standard).toLowerCase().indexOf(q) < 0) return;
+      var item = document.createElement('div');
+      item.className = 'palette-item';
+      item.draggable = true;
+      item.title = s.name + ' — ' + s.desc + '\nDrag onto the sheet, or click to place.';
+      item.innerHTML =
+        '<svg viewBox="0 0 ' + s.w + ' ' + s.h + '" width="52" height="52" aria-hidden="true">' + s.svg + '</svg>' +
+        '<span>' + s.name + '</span>';
+      item.addEventListener('dragstart', function (e) {
+        e.dataTransfer.setData('application/x-pid-symbol', s.id);
+        e.dataTransfer.setData('text/plain', s.id);
+        e.dataTransfer.effectAllowed = 'copy';
+      });
+      item.addEventListener('click', function () {
+        editor._placement = editor._placement === s.id ? null : s.id;
+        document.querySelectorAll('.palette-item').forEach(function (n) { n.classList.remove('placing'); });
+        if (editor._placement) {
+          item.classList.add('placing');
+          setStatus('Placing "' + s.name + '" — click the sheet to drop it (Shift-click for multiple, Esc to cancel).');
+        } else setStatus('Placement cancelled.');
+      });
+      grid.appendChild(item);
+    });
+    if (!grid.children.length) grid.innerHTML = '<p class="empty">No symbols match.</p>';
+    palette.appendChild(grid);
+  }
+  search.addEventListener('input', buildPalette);
+  buildStdFilter();
+  buildPalette();
+
+  /* ---------- toolbar ---------- */
+  function $(id) { return document.getElementById(id); }
+  function download(name, content, type) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([content], { type: type || 'application/octet-stream' }));
+    a.download = name; a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  }
+
+  $('btn-undo').onclick = function () { editor.undo(); };
+  $('btn-redo').onclick = function () { editor.redo(); };
+  $('btn-rotate').onclick = function () { editor.rotateSelected(); };
+  $('btn-duplicate').onclick = function () { editor.duplicate(editor.selectedId); };
+  $('btn-delete').onclick = function () {
+    if (editor.selectedId) editor.removeElement(editor.selectedId);
+    else if (editor.selectedConnId) editor.removeConnection(editor.selectedConnId);
+  };
+  $('btn-zoom-in').onclick = function () { editor.zoomBy(1.25); };
+  $('btn-zoom-out').onclick = function () { editor.zoomBy(0.8); };
+  $('btn-fit').onclick = function () { editor.fit(); };
+  $('btn-sample').onclick = function () { editor.loadJSON(SAMPLE.sampleData()); setStatus('Sample P&ID loaded — drag symbols, drag between blue ports to connect pipes.'); };
+  $('btn-clear').onclick = function () { if (confirm('Clear the whole sheet?')) editor.clearAll(); };
+  $('btn-export-svg').onclick = function () { download('pid-drawing.svg', editor.exportSVG(), 'image/svg+xml'); };
+  $('btn-export-png').onclick = function () {
+    var svgText = editor.exportSVG();
+    var img = new Image();
+    img.onload = function () {
+      var c = document.createElement('canvas');
+      c.width = 1600; c.height = 1067;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(function (b) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(b); a.download = 'pid-drawing.png'; a.click();
+      });
+    };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText);
+  };
+  $('btn-save').onclick = function () { download('pid-drawing.json', JSON.stringify(editor.toJSON(), null, 2), 'application/json'); };
+  $('btn-load').onclick = function () { $('file-load').click(); };
+  $('file-load').addEventListener('change', function (e) {
+    var f = e.target.files[0]; if (!f) return;
+    f.text().then(function (txt) {
+      try { editor.loadJSON(JSON.parse(txt)); setStatus('Loaded "' + f.name + '".'); }
+      catch (err) { alert('Could not parse that file: ' + err.message); }
+    });
+    e.target.value = '';
+  });
+  $('chk-snap').addEventListener('change', function (e) { editor.snap = e.target.checked; });
+  $('chk-grid').addEventListener('change', function (e) { editor.showGrid = e.target.checked; editor.render(); });
+  $('chk-arrow').addEventListener('change', function (e) {
+    editor.svg.querySelectorAll('#pid-conns path').forEach(function (p) {
+      if (e.target.checked) p.setAttribute('marker-end', 'url(#pid-arrow)'); else p.removeAttribute('marker-end');
+    });
+  });
+
+  /* ---------- inspector ---------- */
+  function renderInspector() {
+    var box = $('inspector');
+    var el = editor.getElement(editor.selectedId);
+    if (editor.selectedConnId) {
+      box.innerHTML = '<h3>Pipe Connection</h3><p class="hint">Selected pipe. Press Delete to remove it, or click elsewhere to deselect.</p>' +
+        '<button id="insp-del-conn" class="danger">Delete pipe</button>';
+      $('insp-del-conn').onclick = function () { editor.removeConnection(editor.selectedConnId); };
+      return;
+    }
+    if (!el) {
+      box.innerHTML = '<h3>Inspector</h3><p class="hint">Select a symbol to edit its tag, label and rotation.<br><br>' +
+        'Tip: drag from a blue port to another port to draw a pipe. Drag the sheet background to pan, scroll to zoom.</p>';
+      return;
+    }
+    var sym = SYM.byId(el.symbolId);
+    box.innerHTML =
+      '<h3>' + sym.name + '</h3><p class="hint">' + sym.desc + '</p>' +
+      '<label>Tag <input id="insp-tag" value="' + escapeHtml(el.tag) + '" placeholder="e.g. P-101"></label>' +
+      '<label>Label <input id="insp-label" value="' + escapeHtml(el.label) + '"></label>' +
+      '<label>Rotation <select id="insp-rot">' +
+        [0, 90, 180, 270].map(function (r) { return '<option value="' + r + '"' + (el.rotation === r ? ' selected' : '') + '>' + r + '°</option>'; }).join('') +
+      '</select></label>' +
+      '<label>X <input id="insp-x" type="number" value="' + el.x + '"></label>' +
+      '<label>Y <input id="insp-y" type="number" value="' + el.y + '"></label>' +
+      '<div class="row"><button id="insp-rot-btn">Rotate 90°</button><button id="insp-dup">Duplicate</button></div>' +
+      '<button id="insp-del" class="danger">Delete symbol</button>';
+    $('insp-tag').addEventListener('change', function (e) { el.tag = e.target.value.trim(); editor.render(); editor.onChange(); });
+    $('insp-label').addEventListener('change', function (e) { el.label = e.target.value.trim(); editor.render(); editor.onChange(); });
+    $('insp-rot').addEventListener('change', function (e) { el.rotation = +e.target.value; editor.render(); editor.onChange(); });
+    $('insp-x').addEventListener('change', function (e) { el.x = +e.target.value || 0; editor.render(); editor.onChange(); });
+    $('insp-y').addEventListener('change', function (e) { el.y = +e.target.value || 0; editor.render(); editor.onChange(); });
+    $('insp-rot-btn').onclick = function () { editor.rotateSelected(); renderInspector(); };
+    $('insp-dup').onclick = function () { editor.duplicate(el.uid); };
+    $('insp-del').onclick = function () { editor.removeElement(el.uid); };
+  }
+  function escapeHtml(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+
+  /* ---------- status / keyboard ---------- */
+  function setStatus(msg) { $('status-msg').textContent = msg; }
+  function updateStatus() {
+    $('status-info').textContent =
+      editor.elements.length + ' symbols · ' + editor.connections.length + ' pipes · zoom ' + Math.round(editor.view.zoom * 100) + '%';
+  }
+  document.getElementById('canvas').addEventListener('pointermove', function (e) {
+    var w = editor._toWorld(e);
+    $('status-coords').textContent = 'x ' + Math.round(w.x) + ', y ' + Math.round(w.y);
+  });
+
+  document.addEventListener('keydown', function (e) {
+    var tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+    if (e.key === 'Escape') { editor._placement = null; editor.clearSelection(); document.querySelectorAll('.palette-item').forEach(function (n) { n.classList.remove('placing'); }); }
+    else if ((e.key === 'Delete' || e.key === 'Backspace')) {
+      if (editor.selectedId) editor.removeElement(editor.selectedId);
+      else if (editor.selectedConnId) editor.removeConnection(editor.selectedConnId);
+    }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); editor.undo(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); editor.redo(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); editor.duplicate(editor.selectedId); }
+    else if (e.key.toLowerCase() === 'r') editor.rotateSelected();
+    else if (e.key === '+' || e.key === '=') editor.zoomBy(1.2);
+    else if (e.key === '-') editor.zoomBy(0.8);
+    else if (e.key.startsWith('Arrow')) {
+      var el = editor.getElement(editor.selectedId); if (!el) return;
+      e.preventDefault();
+      var step = e.shiftKey ? 1 : 10;
+      if (e.key === 'ArrowLeft') el.x -= step;
+      if (e.key === 'ArrowRight') el.x += step;
+      if (e.key === 'ArrowUp') el.y -= step;
+      if (e.key === 'ArrowDown') el.y += step;
+      editor.render(); editor.onChange();
+    }
+  });
+
+  // Start with the sample so the sheet is never empty on first open.
+  editor.loadJSON(SAMPLE.sampleData());
+  setStatus('Welcome — drag symbols from the left, connect blue ports to draw pipes. Try the sample loop.');
+  updateStatus();
+})();
