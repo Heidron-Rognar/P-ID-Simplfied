@@ -7,7 +7,7 @@
 
   var SVGNS = 'http://www.w3.org/2000/svg';
   var THEME = { ink: '#38362f', paper: '#f7f3e7', grid: '#e3ddca', gridMajor: '#c4baa1',
-    gold: '#e3a523', orange: '#ef7d32', accent: '#d9951e', fontDiagram: 'Arial, sans-serif' };
+    gold: '#e3a523', orange: '#ef7d32', accent: '#d9951e', solid: '#38362f', fontDiagram: 'Arial, sans-serif' };
   var SYM = global.PID_SYMBOLS, RT = global.PID_ROUTING;
   var SYSTEMS = [
     { id: 'process', name: 'Process', color: '#d9951e' },
@@ -28,7 +28,7 @@
     THEME.ink = read('--diagram-ink', read('--ink', THEME.ink)); THEME.paper = read('--canvas-paper', THEME.paper);
     THEME.grid = read('--canvas-grid', THEME.grid); THEME.gridMajor = read('--canvas-grid-major', THEME.gridMajor);
     THEME.gold = read('--accent', THEME.gold); THEME.orange = read('--orange', THEME.orange); THEME.accent = read('--accent', THEME.accent);
-    THEME.fontDiagram = read('--font-diagram', THEME.fontDiagram);
+    THEME.fontDiagram = read('--font-diagram', THEME.fontDiagram); THEME.solid = read('--symbol-solid', THEME.ink);
     SYSTEMS.forEach(function (system) { system.color = read('--system-' + system.id, system.color); });
   }
 
@@ -43,15 +43,16 @@
     return '#' + c(r) + c(g) + c(b);
   }
 
-  function colorizeMarkup(markup, color, paleOverride) {
+  function colorizeMarkup(markup, color, paleOverride, solidOverride) {
     var pale = paleOverride || tintWhite(color, 0.88);
+    var solid = solidOverride || color;
     return markup
       .replace(/\bstroke=(['\"])(?!none|transparent)(.*?)\1/gi, function (_, quote) { return 'stroke=' + quote + color + quote; })
       .replace(/\bfill=(['\"])(#fff(?:fff)?|white)\1/gi, function (_, quote) { return 'fill=' + quote + pale + quote; })
-      .replace(/\bfill=(['\"])(#000(?:000)?|black)\1/gi, function (_, quote) { return 'fill=' + quote + color + quote; })
+      .replace(/\bfill=(['\"])(#(?:000(?:000)?|111(?:111)?)|black)\1/gi, function (_, quote) { return 'fill=' + quote + solid + quote; })
       .replace(/(stroke\s*:\s*)(?!none|transparent)[^;\"']+/gi, '$1' + color)
-      .replace(/(fill\s*:\s*)(#fff(?:fff)?|white)(?=\s*(?:;|$))/gi, '$1' + pale)
-      .replace(/(fill\s*:\s*)(#000(?:000)?|black)(?=\s*(?:;|$))/gi, '$1' + color);
+      .replace(/(fill\s*:\s*)(#fff(?:fff)?|white)(?=\s*(?:;|["']|$))/gi, '$1' + pale)
+      .replace(/(fill\s*:\s*)(#(?:000(?:000)?|111(?:111)?)|black)(?=\s*(?:;|["']|$))/gi, '$1' + solid);
   }
 
   function parsePathPoints(path) {
@@ -927,7 +928,7 @@
       g.style.cursor = 'move';
       var inner = document.createElementNS(SVGNS, 'g');
       var elementColor = el.system ? systemColor(el.system) : THEME.ink;
-      var symbolMarkup = colorizeMarkup(sym.svg, elementColor, THEME.paper);
+      var symbolMarkup = colorizeMarkup(sym.svg, elementColor, THEME.paper, THEME.solid);
       if (sym.scopeSvgIds) {
         // Imported libraries can define SVG ids (for example clip paths). Scope
         // them per placed element so duplicates cannot cross-reference each other.
