@@ -167,6 +167,17 @@ body {
 .help li { font-size: 11.5px; color: var(--muted); line-height: 1.6; }
 .help strong { color: var(--ink); }
 
+.pid-element .pid-port {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .12s ease;
+}
+.pid-element:hover .pid-port,
+.pid-element.selected .pid-port {
+  opacity: 1;
+  visibility: visible;
+}
+
 @media print {
   .pid-port, .pid-port-hit { display: none !important; }
 }

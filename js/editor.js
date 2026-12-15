@@ -608,6 +608,7 @@
       var g = document.createElementNS(SVGNS, 'g');
       g.setAttribute('transform', 'translate(' + el.x + ' ' + el.y + ') rotate(' + (el.rotation || 0) + ' ' + (el.w / 2) + ' ' + (el.h / 2) + ')');
       g.setAttribute('data-uid', el.uid);
+      g.setAttribute('class', 'pid-element' + (self.selectedIds.indexOf(el.uid) >= 0 ? ' selected' : ''));
       g.style.cursor = 'move';
       var inner = document.createElementNS(SVGNS, 'g');
       var symbolMarkup = el.system ? colorizeMarkup(sym.svg, systemColor(el.system)) : sym.svg;

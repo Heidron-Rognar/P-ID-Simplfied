@@ -78,8 +78,8 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
 
 - **Add:** drag a symbol from the left onto the sheet, or click it then click the sheet
   (Shift‑click to drop several). Press the toolbar **T** tool, then click the sheet to add editable text.
-- **Connect:** drag between blue ports, or click one port then another. Double-click a blue port, then click or drag on the sheet to place a floating pipe end; drag that end to a port to connect it. Click and drag a connection path to reposition its route.
-- **Move / pan / zoom:** drag a symbol or selected group; hold the middle mouse button and drag to pan; scroll to zoom. Drag on blank paper (or right-drag anywhere) to box-select symbols and text. Use the `○` view toggle to hide/show connector circles without disabling their connection hit areas.
+- **Connect:** hover or select a component to reveal its blue ports, then drag between ports or click one port followed by another. Double-click a port, then click or drag on the sheet to place a floating pipe end; drag that end to another port to connect it. Click and drag a connection path to reposition its route.
+- **Move / pan / zoom:** drag a symbol or selected group; hold the middle mouse button and drag to pan; scroll to zoom. Drag on blank paper (or right-drag anywhere) to box-select symbols and text. Connector nodes appear when a component is hovered or selected; the `○` view toggle can disable them while keeping connection hit areas active.
 - **Edit:** select a symbol and set its Tag / Label / Rotation in the right‑hand inspector. Under **Connectors**, choose **Edit connectors** to drag a port, use **+ Add** then click the symbol to create one, or select a connector to change its coordinates/direction or delete it. Select a connection to set its tag/name, route angle, or arrow direction. Connector edits are saved per placed symbol; a connector used by a pipe cannot be deleted until that pipe is removed or reconnected.
 - **Keys:** `Del` delete · `R` rotate · `Ctrl+D` duplicate · `Ctrl+Z`/`Ctrl+Y` undo/redo ·
   `arrows` nudge (Shift = 1px) · `+`/`-` zoom · `Esc` cancel.
