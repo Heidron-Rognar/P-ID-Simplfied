@@ -15,7 +15,34 @@
   var palette = document.getElementById('palette');
   var search = document.getElementById('search');
   var stdFilter = document.getElementById('std-filter');
+  var componentFilter = document.getElementById('component-filter');
   var activeCat = 'All';
+
+  function componentType(symbol) {
+    var category = (symbol.category || '').toLowerCase();
+    var text = [symbol.id, symbol.name, symbol.category, symbol.keywords, symbol.desc].join(' ').toLowerCase();
+    if (category.indexOf('instrument') >= 0 || /measur|meter|gauge|transmitter|indicator|sensor|analy[sz]er|detector|thermometer|manometer|pressure tap|flow meter|level switch/.test(text)) return 'measuring';
+    if (/pump|pomp|centrifugal|positive displacement/.test(text)) return 'pumps';
+    if (/valve|damper|gate valve|check valve|butterfly/.test(text)) return 'valves';
+    if (/heat exchanger|exchanger|cooler|heater|condenser|reboiler|boiler/.test(text)) return 'heat-exchangers';
+    if (/compressor|blower|fan|turbine/.test(text)) return 'compressors';
+    if (/vessel|tank|separator|drum|column|reactor|silo|reservoir|basin|hopper/.test(text)) return 'vessels';
+    if (/piping|pipe|fitting|elbow|tee|reducer|flange|blind|orifice plate|line break/.test(text) || category.indexOf('piping') >= 0) return 'piping';
+    return 'other';
+  }
+
+  function buildComponentFilter() {
+    var current = componentFilter.value || 'All';
+    var options = [
+      ['All', 'All components'], ['pumps', 'Pumps'], ['measuring', 'Measuring devices / instruments'],
+      ['valves', 'Valves'], ['heat-exchangers', 'Heat exchangers'], ['vessels', 'Vessels / tanks'],
+      ['compressors', 'Compressors / fans'], ['piping', 'Piping / fittings'], ['other', 'Other components']
+    ];
+    componentFilter.innerHTML = options.map(function (option) {
+      return '<option value="' + option[0] + '"' + (option[0] === current ? ' selected' : '') + '>' + option[1] + '</option>';
+    }).join('');
+  }
+  componentFilter.addEventListener('change', function () { buildPalette(); });
 
   function buildStdFilter() {
     var cur = stdFilter.value || 'All';
@@ -45,6 +72,7 @@
     SYM.SYMBOLS.forEach(function (s) {
       if (activeCat !== 'All' && s.category !== activeCat) return;
       if (stdFilter.value !== 'All' && s.standard !== stdFilter.value) return;
+      if (componentFilter.value !== 'All' && componentType(s) !== componentFilter.value) return;
       if (q && (s.name + ' ' + s.id + ' ' + (s.reg || '') + ' ' + (s.isoGroup || '') + ' ' + s.category + ' ' + s.standard).toLowerCase().indexOf(q) < 0) return;
       var item = document.createElement('div');
       item.className = 'palette-item';
@@ -73,6 +101,7 @@
   }
   search.addEventListener('input', buildPalette);
   buildStdFilter();
+  buildComponentFilter();
   buildPalette();
 
   /* ---------- toolbar ---------- */

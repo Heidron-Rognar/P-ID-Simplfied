@@ -67,8 +67,7 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
 - **SVG canvas editor** with drag/drop, grid snap, pan/zoom, move, click‑click and drag
   connections, text annotations, left/right-drag box selection, middle-button panning, rotate, duplicate, and 60‑level undo/redo (`js/editor.js`).
 - **System color coding** for equipment and connections (Process, Steam, Cooling water, Instrument air, Fuel gas, Electrical, Drain/Waste); set a system in the inspector and matching equipment/lines use its color. Connections inherit a shared system from their equipment endpoints unless explicitly assigned another system.
-- **UI shell** — palette with search + standard filter, toolbar, inspector, status bar, file
-  I/O, PNG/SVG export (`index.html`, `css/style.css`, `js/app.js`).
+- **UI shell** — palette with search, standard filter, and component-type filter (pumps, measuring devices, valves, vessels, exchangers, and piping), plus toolbar, inspector, status bar, file I/O, and PNG/SVG export (`index.html`, `css/style.css`, `js/app.js`).
 - **Calculations seam** — `js/calc.js` exposes `PID_CALC` (pipe velocity, Reynolds number,
   orifice Δp) as a framework‑agnostic module; this is the hook for the future
   "calculations" feature (line sizing, relief load, control‑valve Cv, …).
