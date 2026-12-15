@@ -7,6 +7,37 @@
 
   var SVGNS = 'http://www.w3.org/2000/svg';
   var SYM = global.PID_SYMBOLS, RT = global.PID_ROUTING;
+  var SYSTEMS = [
+    { id: 'process', name: 'Process', color: '#2563eb' },
+    { id: 'steam', name: 'Steam', color: '#dc2626' },
+    { id: 'cooling-water', name: 'Cooling water', color: '#0891b2' },
+    { id: 'instrument-air', name: 'Instrument air', color: '#7c3aed' },
+    { id: 'fuel-gas', name: 'Fuel gas', color: '#d97706' },
+    { id: 'electrical', name: 'Electrical', color: '#ca8a04' },
+    { id: 'drain', name: 'Drain / waste', color: '#16a34a' }
+  ];
+  var SYSTEM_MAP = {};
+  SYSTEMS.forEach(function (s) { SYSTEM_MAP[s.id] = s; });
+
+  function systemColor(system) {
+    return SYSTEM_MAP[system] ? SYSTEM_MAP[system].color : '#111111';
+  }
+
+  function tintWhite(color, ratio) {
+    var hex = color.replace('#', ''), n = parseInt(hex, 16);
+    var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    function c(v) { return Math.round(v + (255 - v) * ratio).toString(16).padStart(2, '0'); }
+    return '#' + c(r) + c(g) + c(b);
+  }
+
+  function colorizeMarkup(markup, color) {
+    var pale = tintWhite(color, 0.88);
+    return markup
+      .replace(/\bstroke=(['\"])(?!none|transparent)(.*?)\1/gi, function (_, quote) { return 'stroke=' + quote + color + quote; })
+      .replace(/\bfill=(['\"])(#fff(?:fff)?|white)\1/gi, function (_, quote) { return 'fill=' + quote + pale + quote; })
+      .replace(/(stroke\s*:\s*)(?!none|transparent)[^;\"']+/gi, '$1' + color)
+      .replace(/(fill\s*:\s*)(#fff(?:fff)?|white)(?=\s*(?:;|$))/gi, '$1' + pale);
+  }
 
   function Editor(svgEl, opts) {
     opts = opts || {};
@@ -16,17 +47,23 @@
     this.showGrid = opts.showGrid !== false;
     this.elements = [];
     this.connections = [];
+    this.texts = [];
     this.selectedId = null;
+    this.selectedIds = [];
     this.selectedConnId = null;
+    this.selectedTextId = null;
+    this.selectedTextIds = [];
     this.view = { x: 40, y: 40, zoom: 1 };
     this._uid = 1;
     this._connUid = 1;
+    this._textUid = 1;
     this._undo = [];
     this._redo = [];
     this._drag = null;        // {type:'move'|'pan'|'conn', ...}
     this._pendingPort = null; // click-click connection mode
     this._wireDraw = null;    // double-clicked port awaiting a free pipe endpoint
     this._placement = null;   // symbolId awaiting click-to-place
+    this._textPlacement = false;
     this.portEditMode = false;
     this.addPortMode = false;
     this.selectedPort = null; // { el, port }
@@ -71,7 +108,8 @@
   Editor.prototype._bind = function () {
     var self = this, svg = this.svg;
     svg.addEventListener('pointerdown', function (e) { self._onDown(e); });
-    svg.addEventListener('pointermove', function (e) { self._onMove(e); });
+    window.addEventListener('pointermove', function (e) { self._onMove(e); });
+    svg.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     window.addEventListener('pointerup', function (e) { self._onUp(e); });
     svg.addEventListener('wheel', function (e) { self._onWheel(e); }, { passive: false });
     svg.addEventListener('dblclick', function (e) { self._onDbl(e); });
@@ -108,12 +146,33 @@
   };
   Editor.prototype.setFlowArrowSize = function (size) {
     this.flowArrowSize = Math.max(2, Math.min(10, +size || 4));
-    var marker = this.svg.querySelector('#pid-arrow');
-    if (marker) {
+    this.svg.querySelectorAll('marker[id^="pid-arrow"]').forEach(function (marker) {
       marker.setAttribute('markerWidth', this.flowArrowSize);
       marker.setAttribute('markerHeight', this.flowArrowSize);
-    }
+    }, this);
     this.render();
+  };
+  Editor.prototype.systemColor = function (system) { return systemColor(system); };
+  Editor.prototype.connectionSystem = function (conn) {
+    if (conn && SYSTEM_MAP[conn.system]) return conn.system;
+    var from = conn && this.getElement(conn.fromEl), to = conn && conn.toEl && this.getElement(conn.toEl);
+    if (from && to && from.system && to.system) return from.system === to.system ? from.system : '';
+    return (from && from.system) || (to && to.system) || '';
+  };
+  Editor.prototype._arrowMarker = function (color) {
+    var id = 'pid-arrow-' + color.replace('#', '').toLowerCase();
+    var marker = this.svg.querySelector('#' + id);
+    if (!marker) {
+      marker = document.createElementNS(SVGNS, 'marker');
+      marker.setAttribute('id', id); marker.setAttribute('viewBox', '0 0 10 10');
+      marker.setAttribute('refX', '9'); marker.setAttribute('refY', '5');
+      marker.setAttribute('markerWidth', this.flowArrowSize); marker.setAttribute('markerHeight', this.flowArrowSize);
+      marker.setAttribute('markerUnits', 'userSpaceOnUse'); marker.setAttribute('orient', 'auto-start-reverse');
+      var arrow = document.createElementNS(SVGNS, 'path');
+      arrow.setAttribute('d', 'M0 0 L10 5 L0 10 z'); arrow.setAttribute('fill', color);
+      marker.appendChild(arrow); this.svg.querySelector('defs').appendChild(marker);
+    }
+    return id;
   };
   Editor.prototype.setZoom = function (z, cx, cy) {
     z = Math.min(4, Math.max(0.2, z));
@@ -124,11 +183,16 @@
   };
   Editor.prototype.zoomBy = function (f) { this.setZoom(this.view.zoom * f); };
   Editor.prototype.fit = function () {
-    if (!this.elements.length) { this.view = { x: 40, y: 40, zoom: 1 }; this._applyView(); return; }
+    if (!this.elements.length && !this.texts.length) { this.view = { x: 40, y: 40, zoom: 1 }; this._applyView(); return; }
     var minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
     this.elements.forEach(function (el) {
       minX = Math.min(minX, el.x); minY = Math.min(minY, el.y);
       maxX = Math.max(maxX, el.x + el.w); maxY = Math.max(maxY, el.y + el.h);
+    });
+    this.texts.forEach(function (item) {
+      var size = item.fontSize || 16, width = Math.max(size, String(item.text || '').length * size * 0.62);
+      minX = Math.min(minX, item.x); minY = Math.min(minY, item.y - size);
+      maxX = Math.max(maxX, item.x + width); maxY = Math.max(maxY, item.y + size * 0.25);
     });
     this.connections.forEach(function (c) {
       if (!c.toEl && Number.isFinite(+c.endX) && Number.isFinite(+c.endY)) {
@@ -156,6 +220,64 @@
     this.select(el.uid);
     this.render(); this.onChange();
     return el;
+  };
+  Editor.prototype.addText = function (x, y) {
+    this._pushUndo();
+    var p = this._snapPt({ x: x, y: y });
+    var item = { id: 'txt' + (this._textUid++), x: p.x, y: p.y, text: 'Text', fontSize: 16, color: '#1f2937' };
+    this.texts.push(item);
+    this.selectText(item.id);
+    this.render(); this.onChange();
+    return item;
+  };
+  Editor.prototype.getText = function (id) {
+    for (var i = 0; i < this.texts.length; i++) if (this.texts[i].id === id) return this.texts[i];
+    return null;
+  };
+  Editor.prototype.updateText = function (id, changes) {
+    var item = this.getText(id); if (!item) return false;
+    this._pushUndo();
+    if (changes.text != null) item.text = String(changes.text);
+    if (changes.fontSize != null) item.fontSize = Math.max(8, Math.min(96, +changes.fontSize || 16));
+    if (changes.color && /^#[0-9a-f]{6}$/i.test(changes.color)) item.color = changes.color;
+    this.render(); this.onChange(); this.onSelect();
+    return true;
+  };
+  Editor.prototype.removeText = function (id) {
+    this._pushUndo();
+    this.texts = this.texts.filter(function (item) { return item.id !== id; });
+    this.selectedTextIds = this.selectedTextIds.filter(function (itemId) { return itemId !== id; });
+    if (this.selectedTextId === id) this.selectedTextId = this.selectedTextIds.length === 1 ? this.selectedTextIds[0] : null;
+    this.render(); this.onChange(); this.onSelect();
+  };
+  Editor.prototype.removeSelection = function () {
+    if (this.selectedPort) return this.removePort(this.selectedPort.el, this.selectedPort.port);
+    if (this.selectedConnId) { this.removeConnection(this.selectedConnId); return true; }
+    var uids = this.selectedIds.slice(), textIds = this.selectedTextIds.slice();
+    if (!uids.length && this.selectedId) uids = [this.selectedId];
+    if (!textIds.length && this.selectedTextId) textIds = [this.selectedTextId];
+    if (!uids.length && !textIds.length) return false;
+    this._pushUndo();
+    this.elements = this.elements.filter(function (el) { return uids.indexOf(el.uid) < 0; });
+    this.connections = this.connections.filter(function (c) { return uids.indexOf(c.fromEl) < 0 && uids.indexOf(c.toEl) < 0; });
+    this.texts = this.texts.filter(function (item) { return textIds.indexOf(item.id) < 0; });
+    this.selectedId = null; this.selectedIds = []; this.selectedTextId = null; this.selectedTextIds = [];
+    this.selectedPort = null; this.selectedConnId = null;
+    this.render(); this.onChange(); this.onSelect();
+    return true;
+  };
+  Editor.prototype.setElementsSystem = function (uids, system) {
+    var valid = !system || !!SYSTEM_MAP[system];
+    if (!valid) return false;
+    this._pushUndo();
+    var self = this;
+    uids.forEach(function (uid) { var el = self.getElement(uid); if (el) el.system = system || ''; });
+    this.render(); this.onChange(); this.onSelect();
+    return true;
+  };
+  Editor.prototype.setConnectionSystem = function (cid, system) {
+    if (system && !SYSTEM_MAP[system]) return false;
+    return this.updateConnection(cid, { system: system || '' });
   };
   Editor.prototype.getElement = function (uid) {
     for (var i = 0; i < this.elements.length; i++) if (this.elements[i].uid === uid) return this.elements[i];
@@ -187,7 +309,8 @@
     point.x = Math.max(0, Math.min(el.w, point.x)); point.y = Math.max(0, Math.min(el.h, point.y));
     var port = { id: id, x: point.x, y: point.y, dir: this._portDirectionAt(point.x, point.y, el.w, el.h) };
     ports.push(port);
-    this.selectedPort = { el: uid, port: id }; this.selectedId = uid; this.selectedConnId = null;
+    this.selectedPort = { el: uid, port: id }; this.selectedId = uid; this.selectedIds = [uid]; this.selectedConnId = null;
+    this.selectedTextId = null; this.selectedTextIds = [];
     this.render(); this.onChange(); this.onSelect();
     return port;
   };
@@ -220,14 +343,16 @@
     return true;
   };
   Editor.prototype.selectPort = function (uid, portId) {
-    this.selectedId = uid; this.selectedConnId = null; this.selectedPort = { el: uid, port: portId };
+    this.selectedId = uid; this.selectedIds = [uid]; this.selectedConnId = null; this.selectedPort = { el: uid, port: portId };
+    this.selectedTextId = null; this.selectedTextIds = [];
     this.render(); this.onSelect();
   };
   Editor.prototype.removeElement = function (uid) {
     this._pushUndo();
     this.elements = this.elements.filter(function (e) { return e.uid !== uid; });
     this.connections = this.connections.filter(function (c) { return c.fromEl !== uid && c.toEl !== uid; });
-    if (this.selectedId === uid) this.selectedId = null;
+    this.selectedIds = this.selectedIds.filter(function (id) { return id !== uid; });
+    if (this.selectedId === uid) this.selectedId = this.selectedIds.length === 1 ? this.selectedIds[0] : null;
     if (this.selectedPort && this.selectedPort.el === uid) this.selectedPort = null;
     this.render(); this.onChange(); this.onSelect();
   };
@@ -242,9 +367,11 @@
     if (!c) return false;
     var angle = changes.angle == null ? null : +changes.angle;
     if (angle != null && [25, 30, 45, 60, 75, 90].indexOf(angle) < 0) return false;
+    if (changes.system && !SYSTEM_MAP[changes.system]) return false;
     this._pushUndo();
     if (changes.label != null) c.label = String(changes.label);
     if (changes.reversed != null) c.reversed = !!changes.reversed;
+    if (changes.system != null) c.system = changes.system || '';
     if (angle != null) {
       c.angle = angle;
       c.routeOffset = 0;
@@ -254,7 +381,7 @@
   };
   Editor.prototype.duplicate = function (uid) {
     var el = this.getElement(uid); if (!el) return;
-    var extra = { rotation: el.rotation, tag: el.tag, label: el.label };
+    var extra = { rotation: el.rotation, tag: el.tag, label: el.label, system: el.system };
     if (Array.isArray(el.ports)) extra.ports = el.ports.map(function (p) { return { id: p.id, x: p.x, y: p.y, dir: p.dir }; });
     var copy = this.addElement(el.symbolId, el.x + 20, el.y + 20, extra);
     return copy;
@@ -282,26 +409,40 @@
     return c;
   };
   Editor.prototype.select = function (uid) {
-    this.selectedId = uid; this.selectedConnId = null; this.selectedPort = null;
+    this.selectedId = uid; this.selectedIds = [uid]; this.selectedConnId = null; this.selectedPort = null;
+    this.selectedTextId = null; this.selectedTextIds = [];
+    this.render(); this.onSelect();
+  };
+  Editor.prototype.selectMany = function (uids, textIds) {
+    this.selectedIds = uids.slice(); this.selectedId = uids.length === 1 ? uids[0] : null;
+    this.selectedTextIds = (textIds || []).slice(); this.selectedTextId = this.selectedTextIds.length === 1 && !uids.length ? this.selectedTextIds[0] : null;
+    this.selectedConnId = null; this.selectedPort = null; this._pendingPort = null; this._wireDraw = null;
+    this.render(); this.onSelect();
+  };
+  Editor.prototype.selectText = function (id) {
+    this.selectedTextId = id; this.selectedTextIds = [id]; this.selectedId = null; this.selectedIds = [];
+    this.selectedConnId = null; this.selectedPort = null;
     this.render(); this.onSelect();
   };
   Editor.prototype.selectConn = function (cid) {
-    this.selectedConnId = cid; this.selectedId = null; this.selectedPort = null;
+    this.selectedConnId = cid; this.selectedId = null; this.selectedIds = []; this.selectedPort = null;
+    this.selectedTextId = null; this.selectedTextIds = [];
     this.render(); this.onSelect();
   };
   Editor.prototype.clearSelection = function () {
-    this.selectedId = null; this.selectedConnId = null; this.selectedPort = null; this._pendingPort = null; this._wireDraw = null;
+    this.selectedId = null; this.selectedIds = []; this.selectedConnId = null; this.selectedPort = null;
+    this.selectedTextId = null; this.selectedTextIds = []; this._pendingPort = null; this._wireDraw = null;
     this.render(); this.onSelect();
   };
   Editor.prototype.clearAll = function () {
     this._pushUndo();
-    this.elements = []; this.connections = []; this.clearSelection();
+    this.elements = []; this.connections = []; this.texts = []; this.clearSelection();
     this.render(); this.onChange();
   };
 
   /* ---------- undo / redo ---------- */
   Editor.prototype._snapshot = function () {
-    return JSON.stringify({ elements: this.elements, connections: this.connections, uid: this._uid, connUid: this._connUid });
+    return JSON.stringify({ elements: this.elements, connections: this.connections, texts: this.texts, uid: this._uid, connUid: this._connUid, textUid: this._textUid });
   };
   Editor.prototype._pushUndo = function () {
     this._undo.push(this._snapshot());
@@ -310,9 +451,9 @@
   };
   Editor.prototype._restore = function (json) {
     var s = JSON.parse(json);
-    this.elements = s.elements; this.connections = s.connections;
-    this._uid = s.uid; this._connUid = s.connUid;
-    this.selectedId = null; this.selectedConnId = null; this.selectedPort = null;
+    this.elements = s.elements; this.connections = s.connections; this.texts = s.texts || [];
+    this._uid = s.uid; this._connUid = s.connUid; this._textUid = s.textUid || 1;
+    this.selectedId = null; this.selectedIds = []; this.selectedConnId = null; this.selectedTextId = null; this.selectedTextIds = []; this.selectedPort = null;
     this.render(); this.onChange(); this.onSelect();
   };
   Editor.prototype.undo = function () {
@@ -328,7 +469,7 @@
 
   /* ---------- serialisation ---------- */
   Editor.prototype.toJSON = function () {
-    return { app: 'P-ID-Simplfied', version: 1, elements: this.elements, connections: this.connections };
+    return { app: 'P-ID-Simplfied', version: 1, elements: this.elements, connections: this.connections, texts: this.texts };
   };
   Editor.prototype.loadJSON = function (data) {
     this._pushUndo();
@@ -338,12 +479,19 @@
                  rotation: e.rotation || 0, tag: e.tag || '', label: e.label || (sym ? sym.name : ''),
                  w: sym ? sym.w : (e.w || 80), h: sym ? sym.h : (e.h || 80) };
       if (Array.isArray(e.ports)) el.ports = e.ports.map(function (p) { return { id: String(p.id), x: +p.x, y: +p.y, dir: p.dir }; });
+      if (SYSTEM_MAP[e.system]) el.system = e.system;
       return el;
+    }, this);
+    this.texts = (data.texts || []).map(function (item) {
+      return { id: item.id || ('txt' + (this._textUid++)), x: +item.x || 0, y: +item.y || 0,
+        text: String(item.text || ''), fontSize: Math.max(8, Math.min(96, +item.fontSize || 16)),
+        color: /^#[0-9a-f]{6}$/i.test(item.color || '') ? item.color : '#1f2937' };
     }, this);
     this.connections = (data.connections || []).map(function (c) {
       var conn = { id: c.id || ('c' + (this._connUid++)), fromEl: c.fromEl, fromPort: c.fromPort,
                    toEl: c.toEl || null, toPort: c.toPort || null };
       if (c.label) conn.label = String(c.label);
+      if (SYSTEM_MAP[c.system]) conn.system = c.system;
       if ([25, 30, 45, 60, 75, 90].indexOf(+c.angle) >= 0) conn.angle = +c.angle;
       if (Number.isFinite(+c.routeOffset)) conn.routeOffset = +c.routeOffset;
       if (c.reversed) conn.reversed = true;
@@ -353,6 +501,7 @@
       return conn;
     }, this);
     this._uid = Math.max(this._uid, this.elements.length + 1);
+    this._textUid = Math.max(this._textUid, this.texts.reduce(function (next, item) { var n = parseInt(String(item.id).replace(/^txt/, ''), 10); return Number.isFinite(n) ? Math.max(next, n + 1) : next; }, 1));
     this.clearSelection(); this.fit();
   };
 
@@ -382,10 +531,14 @@
       var path = document.createElementNS(SVGNS, 'path');
       path.setAttribute('d', RT.pointsToPath(pts));
       path.setAttribute('fill', 'none');
-      path.setAttribute('stroke', self.selectedConnId === c.id ? '#2563eb' : '#111');
+      var connColor = systemColor(self.connectionSystem(c));
+      path.setAttribute('stroke', self.selectedConnId === c.id ? '#2563eb' : connColor);
       path.setAttribute('stroke-width', self.selectedConnId === c.id ? '3' : '2');
       path.setAttribute('data-conn', c.id);
-      if (self.flowArrows) path.setAttribute(c.reversed ? 'marker-start' : 'marker-end', 'url(#pid-arrow)');
+      if (self.flowArrows) {
+        var markerId = self._arrowMarker(connColor);
+        path.setAttribute(c.reversed ? 'marker-start' : 'marker-end', 'url(#' + markerId + ')');
+      }
       path.style.cursor = 'grab';
       self.connsG.appendChild(path);
       // fat invisible hit-area
@@ -422,7 +575,7 @@
       g.setAttribute('data-uid', el.uid);
       g.style.cursor = 'move';
       var inner = document.createElementNS(SVGNS, 'g');
-      var symbolMarkup = sym.svg;
+      var symbolMarkup = el.system ? colorizeMarkup(sym.svg, systemColor(el.system)) : sym.svg;
       if (sym.scopeSvgIds) {
         // Imported libraries can define SVG ids (for example clip paths). Scope
         // them per placed element so duplicates cannot cross-reference each other.
@@ -434,7 +587,7 @@
       inner.innerHTML = symbolMarkup;
       g.appendChild(inner);
       // selection box
-      if (self.selectedId === el.uid) {
+      if (self.selectedIds.indexOf(el.uid) >= 0) {
         var rect = document.createElementNS(SVGNS, 'rect');
         rect.setAttribute('x', -4); rect.setAttribute('y', -4);
         rect.setAttribute('width', el.w + 8); rect.setAttribute('height', el.h + 8);
@@ -470,20 +623,52 @@
         var t = document.createElementNS(SVGNS, 'text');
         t.setAttribute('x', el.x + el.w / 2); t.setAttribute('y', el.y + el.h + 16);
         t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-size', '11');
-        t.setAttribute('font-family', 'sans-serif'); t.setAttribute('fill', '#111');
+        t.setAttribute('font-family', 'sans-serif'); t.setAttribute('fill', el.system ? systemColor(el.system) : '#111');
         t.setAttribute('pointer-events', 'none');
         t.textContent = (el.tag ? el.tag + '  ' : '') + (el.label || '');
         self.elsG.appendChild(t);
       }
     });
+    this.texts.forEach(function (item) {
+      var size = item.fontSize || 16;
+      var width = Math.max(size, String(item.text || '').length * size * 0.62);
+      if (self.selectedTextIds.indexOf(item.id) >= 0) {
+        var box = document.createElementNS(SVGNS, 'rect');
+        box.setAttribute('x', item.x - 3); box.setAttribute('y', item.y - size - 2);
+        box.setAttribute('width', width + 6); box.setAttribute('height', size + 5);
+        box.setAttribute('fill', 'none'); box.setAttribute('stroke', '#2563eb');
+        box.setAttribute('stroke-width', '1.25'); box.setAttribute('stroke-dasharray', '4 3');
+        box.setAttribute('pointer-events', 'none'); self.elsG.appendChild(box);
+      }
+      var node = document.createElementNS(SVGNS, 'text');
+      node.setAttribute('x', item.x); node.setAttribute('y', item.y);
+      node.setAttribute('font-size', size); node.setAttribute('font-family', 'sans-serif');
+      node.setAttribute('fill', item.system ? systemColor(item.system) : (item.color || '#1f2937'));
+      node.setAttribute('data-text-id', item.id); node.style.cursor = 'move';
+      node.textContent = item.text || '';
+      self.elsG.appendChild(node);
+    });
   };
 
   /* ---------- pointer interaction ---------- */
   Editor.prototype._onDown = function (e) {
-    if (e.button === 2) return;
+    if (e.button === 1) {
+      e.preventDefault();
+      this._drag = { type: 'pan', startClient: { x: e.clientX, y: e.clientY }, viewX: this.view.x, viewY: this.view.y };
+      return;
+    }
+    if (e.button === 2) {
+      e.preventDefault();
+      var rightStart = this._toWorld(e);
+      this.tempG.innerHTML = '';
+      this._drag = { type: 'marquee', start: rightStart, current: rightStart };
+      return;
+    }
+    if (e.button !== 0) return;
     var freeConnEl = e.target.closest ? e.target.closest('[data-freeconn]') : null;
     var portEl = e.target.closest ? e.target.closest('[data-port]') : null;
     var connEl = e.target.closest ? e.target.closest('[data-conn]') : null;
+    var textEl = e.target.closest ? e.target.closest('[data-text-id]') : null;
     var elG = e.target.closest ? e.target.closest('[data-uid]') : null;
     var w = this._toWorld(e);
 
@@ -493,6 +678,27 @@
       this.addElement(sym.id, w.x - sym.w / 2, w.y - sym.h / 2);
       if (!e.shiftKey) this._placement = null;
       return;
+    }
+    if (this._textPlacement) {
+      this.addText(w.x, w.y);
+      this._textPlacement = false;
+      this.onStatus('Text added. Edit its contents in the inspector.');
+      return;
+    }
+    if (textEl) {
+      var textId = textEl.getAttribute('data-text-id'), textItem = this.getText(textId);
+      if (textItem) {
+        var textBefore = this._snapshot();
+        if (this.selectedIds.length + this.selectedTextIds.length > 1 && this.selectedTextIds.indexOf(textId) >= 0) {
+          var textOriginals = this.selectedTextIds.map(function (id) { var selectedText = this.getText(id); return selectedText && { id: id, x: selectedText.x, y: selectedText.y }; }, this).filter(Boolean);
+          var elementOriginals = this.selectedIds.map(function (uid) { var selected = this.getElement(uid); return selected && { uid: uid, x: selected.x, y: selected.y }; }, this).filter(Boolean);
+          this._drag = { type: 'move-many', uids: this.selectedIds.slice(), textIds: this.selectedTextIds.slice(), originals: elementOriginals, textOriginals: textOriginals, start: w, before: textBefore, moved: false };
+        } else {
+          this.selectText(textId);
+          this._drag = { type: 'text-move', id: textId, start: w, origX: textItem.x, origY: textItem.y, before: textBefore, moved: false };
+        }
+        return;
+      }
     }
     // Connector editing is per-symbol-instance; source-library ports remain unchanged.
     if (this.portEditMode && elG) {
@@ -575,20 +781,56 @@
     if (elG) {
       var el = this.getElement(elG.getAttribute('data-uid'));
       if (el) {
-        this.select(el.uid);
-        this._drag = { type: 'move', uid: el.uid, start: w, origX: el.x, origY: el.y, moved: false };
+        if (this.selectedIds.length + this.selectedTextIds.length > 1 && this.selectedIds.indexOf(el.uid) >= 0) {
+          var originals = this.selectedIds.map(function (uid) { var selected = this.getElement(uid); return selected && { uid: uid, x: selected.x, y: selected.y }; }, this).filter(Boolean);
+          var textOriginals = this.selectedTextIds.map(function (id) { var selectedText = this.getText(id); return selectedText && { id: id, x: selectedText.x, y: selectedText.y }; }, this).filter(Boolean);
+          this._drag = { type: 'move-many', uids: this.selectedIds.slice(), textIds: this.selectedTextIds.slice(), originals: originals, textOriginals: textOriginals, start: w, before: this._snapshot(), moved: false };
+        } else {
+          var beforeMove = this._snapshot();
+          this.select(el.uid);
+          this._drag = { type: 'move', uid: el.uid, start: w, origX: el.x, origY: el.y, before: beforeMove, moved: false };
+        }
         return;
       }
     }
-    // background: pan (or clear selection on plain click)
+    // Plain left-click on the sheet clears selection; pan is reserved for middle mouse.
     this.clearSelection();
-    this._drag = { type: 'pan', startClient: { x: e.clientX, y: e.clientY }, viewX: this.view.x, viewY: this.view.y };
   };
 
   Editor.prototype._onMove = function (e) {
     if (!this._drag) return;
     var w = this._toWorld(e);
-    if (this._drag.type === 'move') {
+    if (this._drag.type === 'marquee') {
+      this._drag.current = w;
+      var x = Math.min(this._drag.start.x, w.x), y = Math.min(this._drag.start.y, w.y);
+      this.tempG.innerHTML = '';
+      var rect = document.createElementNS(SVGNS, 'rect');
+      rect.setAttribute('x', x); rect.setAttribute('y', y);
+      rect.setAttribute('width', Math.abs(w.x - this._drag.start.x)); rect.setAttribute('height', Math.abs(w.y - this._drag.start.y));
+      rect.setAttribute('fill', 'rgba(37,99,235,.12)'); rect.setAttribute('stroke', '#2563eb');
+      rect.setAttribute('stroke-dasharray', '5 3'); rect.setAttribute('pointer-events', 'none');
+      this.tempG.appendChild(rect);
+    } else if (this._drag.type === 'text-move') {
+      var movingText = this.getText(this._drag.id); if (!movingText) return;
+      var textPoint = this._snapPt({ x: this._drag.origX + w.x - this._drag.start.x, y: this._drag.origY + w.y - this._drag.start.y });
+      if (Math.hypot(textPoint.x - this._drag.origX, textPoint.y - this._drag.origY) > 1) this._drag.moved = true;
+      movingText.x = textPoint.x; movingText.y = textPoint.y;
+      this.render(); this.onChange();
+    } else if (this._drag.type === 'move-many') {
+      var dxMany = w.x - this._drag.start.x, dyMany = w.y - this._drag.start.y, selfMany = this;
+      if (Math.abs(dxMany) + Math.abs(dyMany) > 1) this._drag.moved = true;
+      this._drag.originals.forEach(function (o) {
+        var item = selfMany.getElement(o.uid); if (!item) return;
+        var p = selfMany._snapPt({ x: o.x + dxMany, y: o.y + dyMany });
+        item.x = p.x; item.y = p.y;
+      });
+      (this._drag.textOriginals || []).forEach(function (o) {
+        var item = selfMany.getText(o.id); if (!item) return;
+        var p = selfMany._snapPt({ x: o.x + dxMany, y: o.y + dyMany });
+        item.x = p.x; item.y = p.y;
+      });
+      this.render(); this.onChange();
+    } else if (this._drag.type === 'move') {
       var el = this.getElement(this._drag.uid); if (!el) return;
       var dx = w.x - this._drag.start.x, dy = w.y - this._drag.start.y;
       if (Math.abs(dx) + Math.abs(dy) > 1) this._drag.moved = true;
@@ -707,7 +949,37 @@
 
   Editor.prototype._onUp = function (e) {
     if (!this._drag) return;
-    if (this._drag.type === 'conn' || this._drag.type === 'wire-draw') {
+    if (this._drag.type === 'marquee') {
+      var endPoint = this._toWorld(e), startPoint = this._drag.start;
+      var left = Math.min(startPoint.x, endPoint.x), right = Math.max(startPoint.x, endPoint.x);
+      var top = Math.min(startPoint.y, endPoint.y), bottom = Math.max(startPoint.y, endPoint.y);
+      this.tempG.innerHTML = '';
+      if (Math.hypot(endPoint.x - startPoint.x, endPoint.y - startPoint.y) > 5) {
+        var selectedUids = this.elements.filter(function (el) { return el.x <= right && el.x + el.w >= left && el.y <= bottom && el.y + el.h >= top; }).map(function (el) { return el.uid; });
+        var selectedTextIds = this.texts.filter(function (item) {
+          var size = item.fontSize || 16, width = Math.max(size, String(item.text || '').length * size * 0.62);
+          return item.x <= right && item.x + width >= left && item.y >= top && item.y - size <= bottom;
+        }).map(function (item) { return item.id; });
+        this.selectMany(selectedUids, selectedTextIds);
+        this.onStatus(selectedUids.length + selectedTextIds.length + ' object(s) selected.');
+      }
+    } else if (this._drag.type === 'text-move') {
+      if (this._drag.moved) {
+        this._undo.push(this._drag.before);
+        if (this._undo.length > 60) this._undo.shift();
+        this._redo = [];
+        this.onChange();
+      }
+      this.onSelect();
+    } else if (this._drag.type === 'move-many') {
+      if (this._drag.moved) {
+        this._undo.push(this._drag.before);
+        if (this._undo.length > 60) this._undo.shift();
+        this._redo = [];
+        this.onChange();
+      }
+      this.onSelect();
+    } else if (this._drag.type === 'conn' || this._drag.type === 'wire-draw') {
       var w = this._toWorld(e);
       var near = this._portFromEvent(e, w) || this._nearestPort(w, 20);
       if (near) {
@@ -759,7 +1031,10 @@
         this.onStatus(nearEnd ? 'Floating pipe connected.' : 'Floating pipe endpoint moved.');
       }
     } else if (this._drag.type === 'move' && this._drag.moved) {
-      this._pushUndo();
+      this._undo.push(this._drag.before);
+      if (this._undo.length > 60) this._undo.shift();
+      this._redo = [];
+      this.onChange();
     }
     this._drag = null;
     this.render();
@@ -798,6 +1073,8 @@
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
   };
 
+  Editor.SYSTEMS = SYSTEMS;
+  Editor.colorizeMarkup = colorizeMarkup;
   global.PID_EDITOR = Editor;
   if (typeof module !== 'undefined' && module.exports) module.exports = Editor;
 })(typeof window !== 'undefined' ? window : globalThis);

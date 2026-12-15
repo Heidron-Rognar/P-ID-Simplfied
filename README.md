@@ -66,7 +66,8 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
 - **Editable pipe/arrow connections** — click and drag a route while holding the left mouse button to reposition its path without detaching endpoints; select it to set a name/tag, choose a 25°, 30°, 45°, 60°, 75°, or 90° route angle, reverse its arrowhead, or delete it. Floating endpoints remain draggable and connectable (`js/routing.js`, `js/editor.js`).
 - **Adjustable flow arrows** — toggle them on and use the toolbar size slider to make arrows smaller or larger.
 - **SVG canvas editor** with drag/drop, grid snap, pan/zoom, move, click‑click and drag
-  connections, rotate, duplicate, and 60‑level undo/redo (`js/editor.js`).
+  connections, text annotations, right-drag box selection, middle-button panning, rotate, duplicate, and 60‑level undo/redo (`js/editor.js`).
+- **System color coding** for equipment and connections (Process, Steam, Cooling water, Instrument air, Fuel gas, Electrical, Drain/Waste); set a system in the inspector and matching equipment/lines use its color. Connections inherit a shared system from their equipment endpoints unless explicitly assigned another system.
 - **UI shell** — palette with search + standard filter, toolbar, inspector, status bar, file
   I/O, PNG/SVG export (`index.html`, `css/style.css`, `js/app.js`).
 - **Calculations seam** — `js/calc.js` exposes `PID_CALC` (pipe velocity, Reynolds number,
@@ -76,9 +77,9 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
 ## How to draw
 
 - **Add:** drag a symbol from the left onto the sheet, or click it then click the sheet
-  (Shift‑click to drop several).
+  (Shift‑click to drop several). Press the toolbar **T** tool, then click the sheet to add editable text.
 - **Connect:** drag between blue ports, or click one port then another. Double-click a blue port, then click or drag on the sheet to place a floating pipe end; drag that end to a port to connect it. Click and drag a connection path to reposition its route.
-- **Move / pan / zoom:** drag a symbol; drag the background to pan; scroll to zoom.
+- **Move / pan / zoom:** drag a symbol or selected group; hold the middle mouse button and drag to pan; scroll to zoom. Right-drag on the sheet to box-select symbols and text.
 - **Edit:** select a symbol and set its Tag / Label / Rotation in the right‑hand inspector. Under **Connectors**, choose **Edit connectors** to drag a port, use **+ Add** then click the symbol to create one, or select a connector to change its coordinates/direction or delete it. Select a connection to set its tag/name, route angle, or arrow direction. Connector edits are saved per placed symbol; a connector used by a pipe cannot be deleted until that pipe is removed or reconnected.
 - **Keys:** `Del` delete · `R` rotate · `Ctrl+D` duplicate · `Ctrl+Z`/`Ctrl+Y` undo/redo ·
   `arrows` nudge (Shift = 1px) · `+`/`-` zoom · `Esc` cancel.
@@ -89,8 +90,9 @@ Drawings are plain JSON:
 
 ```json
 { "app": "P-ID-Simplfied", "version": 1,
-  "elements":  [{ "uid": "el1", "symbolId": "centrifugal-pump", "x": 260, "y": 200, "rotation": 0, "tag": "P-101", "label": "Feed Pump" }],
-  "connections": [{ "id": "c1", "fromEl": "el1", "fromPort": "discharge", "toEl": "el2", "toPort": "in" }] }
+  "elements":  [{ "uid": "el1", "symbolId": "centrifugal-pump", "x": 260, "y": 200, "rotation": 0, "tag": "P-101", "label": "Feed Pump", "system": "process" }],
+  "connections": [{ "id": "c1", "fromEl": "el1", "fromPort": "discharge", "toEl": "el2", "toPort": "in", "system": "process", "angle": 45, "reversed": false, "label": "Feed" }],
+  "texts": [{ "id": "txt1", "x": 120, "y": 100, "text": "Process Area", "fontSize": 16, "color": "#1f2937" }] }
 ```
 
 `examples/sample-feed-loop.json` is a ready‑to‑open drawing.

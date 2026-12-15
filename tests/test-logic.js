@@ -63,7 +63,8 @@ portEditor.elements = [{ uid: 'test-el', symbolId: 'gate-valve', x: 0, y: 0, w: 
 portEditor.connections = [];
 portEditor.selectedId = null; portEditor.selectedConnId = null; portEditor.selectedPort = null;
 portEditor.snap = false; portEditor.gridSize = 10;
-portEditor.undoCount = 0; portEditor.status = '';
+portEditor.undoCount = 0; portEditor.status = ''; portEditor.texts = []; portEditor._textUid = 1;
+portEditor.selectedIds = []; portEditor.selectedTextId = null; portEditor.selectedTextIds = [];
 portEditor._pushUndo = function () { this.undoCount++; };
 portEditor.render = function () {};
 portEditor.onChange = function () {};
@@ -90,6 +91,35 @@ ok(portEditor.updateConnection('conn-test', { label: 'Feed', angle: 45, reversed
   portEditor.connections[0].label === 'Feed' && portEditor.connections[0].angle === 45 && portEditor.connections[0].reversed,
   'connection name, route angle, and arrow reversal can be set');
 ok(!portEditor.updateConnection('conn-test', { angle: 35 }), 'unsupported route angles are rejected');
+portEditor.setElementsSystem(['test-el'], 'steam');
+portEditor.setConnectionSystem('conn-test', 'steam');
+ok(portEditor.elements[0].system === 'steam' && portEditor.connections[0].system === 'steam' && portEditor.systemColor('steam') === '#dc2626',
+  'system assignment applies a consistent color to equipment and connections');
+var coloredMarkup = Editor.colorizeMarkup('<path stroke="#111" fill="#fff"/>', '#dc2626');
+ok(coloredMarkup.indexOf('stroke="#dc2626"') >= 0 && coloredMarkup.indexOf('fill="#fbe5e5"') >= 0,
+  'system equipment styling colors outlines and lightly tints white fills');
+portEditor.connections[0].system = '';
+portEditor.connections[0].fromEl = 'test-el';
+portEditor.connections[0].toEl = 'el2';
+portEditor.elements.push({ uid: 'el2', symbolId: 'gate-valve', x: 100, y: 0, w: 80, h: 80, system: 'steam' });
+ok(portEditor.connectionSystem(portEditor.connections[0]) === 'steam', 'connections inherit a matching system from their equipment endpoints');
+portEditor.connections[0].system = 'steam';
+var newText = portEditor.addText(120, 90);
+ok(newText.id === 'txt1' && newText.text === 'Text', 'text tool creates selectable text annotations');
+portEditor.updateText(newText.id, { text: 'Pump room', fontSize: 22, color: '#123456' });
+var savedDrawing = JSON.parse(JSON.stringify(portEditor.toJSON()));
+ok(savedDrawing.texts[0].text === 'Pump room' && savedDrawing.texts[0].fontSize === 22 &&
+  savedDrawing.elements[0].system === 'steam' && savedDrawing.connections[0].system === 'steam' &&
+  savedDrawing.connections[0].label === 'Feed' && savedDrawing.connections[0].angle === 45 && savedDrawing.connections[0].reversed,
+  'text, system colors, and editable connection settings persist in drawing JSON');
+var loader = Object.create(Editor.prototype);
+loader.elements = []; loader.connections = []; loader.texts = []; loader._uid = 1; loader._connUid = 1; loader._textUid = 1;
+loader.render = function () {}; loader.onChange = function () {}; loader.onSelect = function () {};
+loader._pushUndo = function () {}; loader.fit = function () {};
+loader.loadJSON(savedDrawing);
+ok(loader.texts[0].text === 'Pump room' && loader.elements[0].system === 'steam' &&
+  loader.connections[0].angle === 45 && loader.connections[0].reversed,
+  'saved annotations and system/connection options restore when opening a drawing');
 
 /* 3. sample loads and all ports resolve */
 var data = SAMPLE.sampleData();

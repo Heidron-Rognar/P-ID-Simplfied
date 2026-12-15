@@ -8,42 +8,34 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">
-    <span class="brand-mark">P&amp;ID</span>
-    <div>
-      <strong>P&amp;ID Simplified</strong>
-      <small>Seamless piping &amp; instrumentation drawing</small>
-    </div>
-  </div>
+  <div class="brand"><strong>P&amp;ID Simplified</strong></div>
   <nav class="toolbar" aria-label="Drawing tools">
-    <button id="btn-undo" title="Undo (Ctrl+Z)">↩ Undo</button>
-    <button id="btn-redo" title="Redo (Ctrl+Y)">↪ Redo</button>
+    <button id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+    <button id="btn-redo" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
     <span class="sep"></span>
-    <button id="btn-rotate" title="Rotate selected 90° (R)">⟳ Rotate</button>
-    <button id="btn-duplicate" title="Duplicate (Ctrl+D)">⧉ Duplicate</button>
-    <button id="btn-delete" title="Delete selected (Del)">🗑 Delete</button>
+    <button id="btn-rotate" title="Rotate selected 90° (R)" aria-label="Rotate">⟳</button>
+    <button id="btn-duplicate" title="Duplicate (Ctrl+D)" aria-label="Duplicate">⧉</button>
+    <button id="btn-delete" title="Delete selected (Del)" aria-label="Delete">⌫</button>
+    <button id="btn-text" title="Add text" aria-label="Add text">T</button>
     <span class="sep"></span>
-    <button id="btn-zoom-out" title="Zoom out (-)">−</button>
-    <button id="btn-zoom-in" title="Zoom in (+)">+</button>
-    <button id="btn-fit" title="Fit sheet to view">⤢ Fit</button>
+    <button id="btn-zoom-out" title="Zoom out (-)" aria-label="Zoom out">−</button>
+    <button id="btn-zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+    <button id="btn-fit" title="Fit sheet to view" aria-label="Fit to view">⤢</button>
     <span class="sep"></span>
-    <button id="btn-sample" title="Load the sample feed/pump/control loop">▶ Sample</button>
-    <button id="btn-clear" title="Clear the sheet">Clear</button>
+    <button id="btn-sample" title="Load sample drawing" aria-label="Load sample">▶</button>
+    <button id="btn-clear" title="Clear drawing" aria-label="Clear drawing">×</button>
     <span class="sep"></span>
-    <button id="btn-save" title="Save drawing as JSON">💾 Save</button>
-    <button id="btn-load" title="Open a saved JSON drawing">📂 Open</button>
+    <button id="btn-save" title="Save drawing as JSON" aria-label="Save JSON">⇩</button>
+    <button id="btn-load" title="Open a saved JSON drawing" aria-label="Open JSON">⇧</button>
     <input type="file" id="file-load" accept=".json,application/json" hidden>
-    <button id="btn-export-svg" title="Export as SVG">Export SVG</button>
-    <button id="btn-export-png" title="Export as PNG">Export PNG</button>
+    <button id="btn-export-svg" title="Export as SVG" aria-label="Export SVG">◇</button>
+    <button id="btn-export-png" title="Export as PNG" aria-label="Export PNG">▧</button>
   </nav>
-  <div class="view-opts">
-    <label><input type="checkbox" id="chk-snap" checked> Snap</label>
-    <label><input type="checkbox" id="chk-grid" checked> Grid</label>
-    <label><input type="checkbox" id="chk-arrow"> Flow arrows</label>
-    <label class="arrow-size" title="Adjust the size of flow arrows">
-      Size <input type="range" id="arrow-size" min="2" max="10" step="0.5" value="4" aria-label="Flow arrow size">
-      <output id="arrow-size-value" for="arrow-size">4</output>
-    </label>
+  <div class="view-opts" aria-label="View options">
+    <label title="Toggle grid snapping"><input type="checkbox" id="chk-snap" checked aria-label="Snap">⌖</label>
+    <label title="Toggle grid"><input type="checkbox" id="chk-grid" checked aria-label="Grid">▦</label>
+    <label title="Toggle flow arrows"><input type="checkbox" id="chk-arrow" aria-label="Flow arrows">➤</label>
+    <label class="arrow-size" title="Flow arrow size"><span aria-hidden="true">↗</span><input type="range" id="arrow-size" min="2" max="10" step="0.5" value="4" aria-label="Flow arrow size"></label>
   </div>
 </header>
 
@@ -74,9 +66,9 @@
     <div class="help">
       <h3>How to draw</h3>
       <ul>
-        <li><strong>Add:</strong> drag a symbol onto the sheet, or click it then click the sheet.</li>
+        <li><strong>Add:</strong> drag/click a symbol to place it, or use the toolbar T tool to place editable text.</li>
         <li><strong>Connect:</strong> drag between blue ports, or click one port then another. Double-click a blue port, then click or drag on the sheet to place a floating pipe end; drag that end to a port to connect it. Click and hold a connection route to move it.</li>
-        <li><strong>Move:</strong> drag a symbol. Drag the background to pan, scroll to zoom.</li>
+        <li><strong>Move:</strong> drag a symbol or right-drag a selection box; middle mouse drag pans. Scroll to zoom.</li>
         <li><strong>Edit:</strong> select a symbol to edit its tag/label/rotation. Use the inspector’s Connectors tools to add, move, change, or delete its ports.</li>
         <li><strong>Keys:</strong> Del delete · R rotate · Ctrl+D duplicate · Ctrl+Z/Y undo/redo · arrows nudge · Esc cancel.</li>
       </ul>
