@@ -177,5 +177,25 @@ ok(shiftedDragRoute[0].x === 0 && shiftedDragRoute[0].y === 0 &&
   Math.abs((shiftedDragRoute[2].y - baseDragRoute[2].y) + 20) < 0.01,
   'manual route shifts move the line body while keeping both endpoints attached');
 
+/* Exports omit editor-only connector handles and temporary drawing overlays. */
+var removedTemp = false;
+var tempLayer = { remove: function () { removedTemp = true; } };
+var visiblePort = { removed: false, remove: function () { this.removed = true; } };
+var hitPort = { removed: false, remove: function () { this.removed = true; } };
+var exportClone = {
+  setAttribute: function () {},
+  querySelector: function () { return tempLayer; },
+  querySelectorAll: function () { return [visiblePort, hitPort]; }
+};
+var exportEditor = Object.create(Editor.prototype);
+exportEditor.svg = { cloneNode: function () { return exportClone; } };
+var originalXmlSerializer = global.XMLSerializer;
+global.XMLSerializer = function () { this.serializeToString = function () { return '<svg/>'; }; };
+var exportedSvg = exportEditor.exportSVG();
+if (originalXmlSerializer === undefined) delete global.XMLSerializer;
+else global.XMLSerializer = originalXmlSerializer;
+ok(visiblePort.removed && hitPort.removed && removedTemp && exportedSvg.indexOf('<svg/>') >= 0,
+  'SVG export removes visible connector markers, invisible hit targets, and temporary layer');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
