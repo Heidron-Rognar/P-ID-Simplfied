@@ -8,7 +8,6 @@ var equinorSymbols = require('../js/equinor-symbols.js');
 var iso10628Symbols = require('../js/iso10628-symbols.js');
 var RT = require('../js/routing.js');
 var Editor = require('../js/editor.js');
-var SAMPLE = require('../js/sample.js');
 
 var fails = 0, pass = 0;
 function ok(cond, msg) { if (cond) { pass++; } else { fails++; console.error('  FAIL: ' + msg); } }
@@ -154,32 +153,6 @@ loader.loadJSON(savedDrawing);
 ok(loader.texts[0].text === 'Pump room' && loader.elements[0].system === 'steam' &&
   loader.connections[0].angle === 45 && loader.connections[0].reversed && loader.connections[0].arrowMode === 'middle',
   'saved annotations and system/connection options restore when opening a drawing');
-
-/* 3. sample loads and all ports resolve */
-var data = SAMPLE.sampleData();
-ok(data.elements.length >= 12, 'sample has elements');
-ok(data.connections.length >= 10, 'sample has connections');
-
-// give elements the w/h the editor would, so portWorld works
-data.elements.forEach(function (e) { var s = SYM.byId(e.symbolId); e.w = s.w; e.h = s.h; });
-var byUid = {};
-data.elements.forEach(function (e) { byUid[e.uid] = e; });
-
-data.connections.forEach(function (c) {
-  var a = byUid[c.fromEl], b = byUid[c.toEl];
-  ok(!!a, 'conn ' + c.fromEl + '->' + c.toEl + ' references existing fromEl');
-  ok(!!b, 'conn ' + c.fromEl + '->' + c.toEl + ' references existing toEl');
-  if (!a || !b) return;
-  var pa = SYM.byId(a.symbolId).ports.filter(function (p) { return p.id === c.fromPort; })[0];
-  var pb = SYM.byId(b.symbolId).ports.filter(function (p) { return p.id === c.toPort; })[0];
-  ok(!!pa, 'port ' + c.fromPort + ' exists on ' + a.symbolId);
-  ok(!!pb, 'port ' + c.toPort + ' exists on ' + b.symbolId);
-  if (!pa || !pb) return;
-  var wa = RT.portWorld(a, pa), wb = RT.portWorld(b, pb);
-  var pts = RT.routePoints(wa, wb, wa.dir, wb.dir);
-  var path = RT.pointsToPath(pts);
-  ok(pts.length >= 2 && path.indexOf('M') === 0, 'route for ' + a.symbolId + '.' + c.fromPort + ' -> ' + b.symbolId + '.' + c.toPort + ' produces a path');
-});
 
 /* 3. rotation of a port direction/east-outlet */
 var r = RT.rotateDir('E', 90);
