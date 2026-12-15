@@ -271,6 +271,7 @@
       systemSelectMarkup('insp-system', el.system) +
       '<label>Tag <input id="insp-tag" value="' + escapeHtml(el.tag) + '" placeholder="e.g. P-101"></label>' +
       '<label>Label <input id="insp-label" value="' + escapeHtml(el.label) + '"></label>' +
+      '<p class="hint">Drag the component name/tag on the canvas to move it clear of pipe lines.</p>' +
       '<label>Rotation <select id="insp-rot">' +
         [0, 90, 180, 270].map(function (r) { return '<option value="' + r + '"' + (el.rotation === r ? ' selected' : '') + '>' + r + '°</option>'; }).join('') +
       '</select></label>' +

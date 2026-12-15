@@ -257,6 +257,13 @@
     this.elements.forEach(function (el) {
       minX = Math.min(minX, el.x); minY = Math.min(minY, el.y);
       maxX = Math.max(maxX, el.x + el.w); maxY = Math.max(maxY, el.y + el.h);
+      if (el.tag || el.label) {
+        var labelText = (el.tag ? el.tag + '  ' : '') + (el.label || '');
+        var labelX = el.x + el.w / 2 + (el.labelOffsetX || 0), labelY = el.y + el.h + 16 + (el.labelOffsetY || 0);
+        var labelWidth = Math.max(11, labelText.length * 11 * 0.62);
+        minX = Math.min(minX, labelX - labelWidth / 2); maxX = Math.max(maxX, labelX + labelWidth / 2);
+        minY = Math.min(minY, labelY - 11); maxY = Math.max(maxY, labelY + 3);
+      }
     });
     this.texts.forEach(function (item) {
       var size = item.fontSize || 16, width = Math.max(size, String(item.text || '').length * size * 0.62);
@@ -292,7 +299,7 @@
     this._pushUndo();
     var p = this._snapPt({ x: x, y: y });
     var el = { uid: 'el' + (this._uid++), symbolId: symbolId, x: p.x, y: p.y,
-               rotation: 0, tag: '', label: sym.name, w: sym.w, h: sym.h };
+               rotation: 0, tag: '', label: sym.name, labelOffsetX: 0, labelOffsetY: 0, w: sym.w, h: sym.h };
     if (extra) for (var k in extra) el[k] = extra[k];
     this.elements.push(el);
     this.select(el.uid);
@@ -631,7 +638,8 @@
   };
   Editor.prototype.duplicate = function (uid) {
     var el = this.getElement(uid); if (!el) return;
-    var extra = { rotation: el.rotation, tag: el.tag, label: el.label, system: el.system };
+    var extra = { rotation: el.rotation, tag: el.tag, label: el.label, labelOffsetX: el.labelOffsetX || 0,
+      labelOffsetY: el.labelOffsetY || 0, system: el.system };
     if (Array.isArray(el.ports)) extra.ports = el.ports.map(function (p) { return { id: p.id, x: p.x, y: p.y, dir: p.dir }; });
     var copy = this.addElement(el.symbolId, el.x + 20, el.y + 20, extra);
     return copy;
@@ -739,6 +747,8 @@
       var sym = SYM.byId(e.symbolId);
       var el = { uid: e.uid || ('el' + (this._uid++)), symbolId: e.symbolId, x: e.x, y: e.y,
                  rotation: e.rotation || 0, tag: e.tag || '', label: e.label || (sym ? sym.name : ''),
+                 labelOffsetX: Number.isFinite(+e.labelOffsetX) ? +e.labelOffsetX : 0,
+                 labelOffsetY: Number.isFinite(+e.labelOffsetY) ? +e.labelOffsetY : 0,
                  w: sym ? sym.w : (e.w || 80), h: sym ? sym.h : (e.h || 80) };
       if (Array.isArray(e.ports)) el.ports = e.ports.map(function (p) { return { id: String(p.id), x: +p.x, y: +p.y, dir: p.dir }; });
       if (SYSTEM_MAP[e.system]) el.system = e.system;
@@ -932,10 +942,11 @@
       // tag / label under symbol (not rotated with it for readability)
       if (el.tag || el.label) {
         var t = document.createElementNS(SVGNS, 'text');
-        t.setAttribute('x', el.x + el.w / 2); t.setAttribute('y', el.y + el.h + 16);
+        t.setAttribute('x', el.x + el.w / 2 + (el.labelOffsetX || 0)); t.setAttribute('y', el.y + el.h + 16 + (el.labelOffsetY || 0));
         t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-size', '11');
         t.setAttribute('font-family', 'sans-serif'); t.setAttribute('fill', el.system ? systemColor(el.system) : '#111');
-        t.setAttribute('pointer-events', 'none');
+        t.setAttribute('stroke', '#fff'); t.setAttribute('stroke-width', '3'); t.setAttribute('paint-order', 'stroke');
+        t.setAttribute('pointer-events', 'all'); t.setAttribute('data-component-label', el.uid); t.style.cursor = 'move';
         t.textContent = (el.tag ? el.tag + '  ' : '') + (el.label || '');
         self.elsG.appendChild(t);
       }
@@ -1106,6 +1117,7 @@
     var dimEl = e.target.closest ? e.target.closest('[data-dim-id]') : null;
     var dimValueEl = e.target.closest ? e.target.closest('[data-dim-value-id]') : null;
     this._dimensionValueClickId = dimValueEl ? dimValueEl.getAttribute('data-dim-value-id') : null;
+    var componentLabelEl = e.target.closest ? e.target.closest('[data-component-label]') : null;
     var textEl = e.target.closest ? e.target.closest('[data-text-id]') : null;
     var elG = e.target.closest ? e.target.closest('[data-uid]') : null;
     var w = this._toWorld(e);
@@ -1139,6 +1151,18 @@
         this._drag = { type: 'dimension-move', id: dimensionId, start: w,
           origOffsetX: dimension.offsetX || 0, origOffsetY: dimension.offsetY || 0,
           orientation: dimensionOrientation, before: dimensionBefore, moved: false };
+      }
+      return;
+    }
+    if (componentLabelEl && !this.portEditMode && !this._placement && !this._textPlacement && !this._wireDraw && !this._pendingPort) {
+      var labelUid = componentLabelEl.getAttribute('data-component-label'), labelOwner = this.getElement(labelUid);
+      if (labelOwner) {
+        e.preventDefault();
+        var labelBefore = this._snapshot();
+        this.select(labelUid);
+        this._drag = { type: 'component-label-move', uid: labelUid, start: w,
+          origOffsetX: labelOwner.labelOffsetX || 0, origOffsetY: labelOwner.labelOffsetY || 0,
+          before: labelBefore, moved: false };
       }
       return;
     }
@@ -1294,7 +1318,17 @@
     }
     if (!this._drag) return;
     var w = this._toWorld(e);
-    if (this._drag.type === 'dimension-move') {
+    if (this._drag.type === 'component-label-move') {
+      var labelOwner = this.getElement(this._drag.uid); if (!labelOwner) return;
+      var labelBaseX = labelOwner.x + labelOwner.w / 2, labelBaseY = labelOwner.y + labelOwner.h + 16;
+      var labelX = labelBaseX + this._drag.origOffsetX + w.x - this._drag.start.x;
+      var labelY = labelBaseY + this._drag.origOffsetY + w.y - this._drag.start.y;
+      var snappedLabel = this._snapPt({ x: labelX, y: labelY });
+      if (Math.hypot(snappedLabel.x - labelBaseX - this._drag.origOffsetX, snappedLabel.y - labelBaseY - this._drag.origOffsetY) > 1) this._drag.moved = true;
+      labelOwner.labelOffsetX = snappedLabel.x - labelBaseX;
+      labelOwner.labelOffsetY = snappedLabel.y - labelBaseY;
+      this.render(); this.onChange();
+    } else if (this._drag.type === 'dimension-move') {
       var movingDimension = this.getDimension(this._drag.id); if (!movingDimension) return;
       var dimensionDelta = this._drag.orientation === 'horizontal' ? w.y - this._drag.start.y : w.x - this._drag.start.x;
       if (this.snap) dimensionDelta = Math.round(dimensionDelta / this.gridSize) * this.gridSize;
@@ -1442,7 +1476,16 @@
 
   Editor.prototype._onUp = function (e) {
     if (!this._drag) return;
-    if (this._drag.type === 'dimension-move') {
+    if (this._drag.type === 'component-label-move') {
+      if (this._drag.moved) {
+        this._undo.push(this._drag.before);
+        if (this._undo.length > 60) this._undo.shift();
+        this._redo = [];
+        this.onChange();
+        this.onStatus('Component label moved.');
+      }
+      this.onSelect();
+    } else if (this._drag.type === 'dimension-move') {
       if (this._drag.moved) {
         this._undo.push(this._drag.before);
         if (this._undo.length > 60) this._undo.shift();
