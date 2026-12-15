@@ -149,6 +149,24 @@
       return;
     }
     var sym = SYM.byId(el.symbolId);
+    var ports = editor.portsFor(el);
+    var selectedPort = editor.selectedPort && editor.selectedPort.el === el.uid ? ports.filter(function (p) { return p.id === editor.selectedPort.port; })[0] : null;
+    var portRows = ports.map(function (p) {
+      var used = editor.connections.some(function (c) { return (c.fromEl === el.uid && c.fromPort === p.id) || (c.toEl === el.uid && c.toPort === p.id); });
+      return '<button type="button" class="port-row' + (selectedPort === p ? ' active' : '') + '" data-inspect-port="' + escapeHtml(p.id) + '">' +
+        '<span>' + escapeHtml(p.id) + '</span><small>' + p.dir + ' · ' + Math.round(p.x) + ',' + Math.round(p.y) + (used ? ' · connected' : '') + '</small></button>';
+    }).join('');
+    var portControls = selectedPort ? '<div class="port-fields">' +
+      '<label>Connector X <input id="insp-port-x" type="number" min="0" max="' + el.w + '" value="' + selectedPort.x + '"></label>' +
+      '<label>Connector Y <input id="insp-port-y" type="number" min="0" max="' + el.h + '" value="' + selectedPort.y + '"></label>' +
+      '<label>Direction <select id="insp-port-dir">' + ['N', 'E', 'S', 'W'].map(function (d) { return '<option value="' + d + '"' + (selectedPort.dir === d ? ' selected' : '') + '>' + d + '</option>'; }).join('') + '</select></label>' +
+      '<button id="insp-port-del" class="danger" type="button">Delete connector</button></div>' : '';
+    var portEditor = '<section class="connector-editor"><h4>Connectors · ' + ports.length + '</h4>' +
+      '<p class="hint">Custom changes affect this placed symbol only. Turn on edit mode to drag connectors; adding one arms a click on the symbol.</p>' +
+      '<div class="row"><button id="insp-port-mode" type="button" aria-pressed="' + editor.portEditMode + '">' + (editor.portEditMode ? 'Finish editing' : 'Edit connectors') + '</button>' +
+      '<button id="insp-port-add" type="button"' + (editor.addPortMode ? ' class="active"' : '') + '>+ Add</button></div>' +
+      (editor.addPortMode ? '<p class="hint connector-prompt">Click the symbol to place the new connector.</p>' : '') +
+      '<div class="connector-list">' + (portRows || '<p class="hint">No connectors on this symbol.</p>') + '</div>' + portControls + '</section>';
     box.innerHTML =
       '<h3>' + sym.name + '</h3><p class="hint">' + sym.desc + '</p>' +
       '<label>Tag <input id="insp-tag" value="' + escapeHtml(el.tag) + '" placeholder="e.g. P-101"></label>' +
@@ -158,6 +176,7 @@
       '</select></label>' +
       '<label>X <input id="insp-x" type="number" value="' + el.x + '"></label>' +
       '<label>Y <input id="insp-y" type="number" value="' + el.y + '"></label>' +
+      portEditor +
       '<div class="row"><button id="insp-rot-btn">Rotate 90°</button><button id="insp-dup">Duplicate</button></div>' +
       '<button id="insp-del" class="danger">Delete symbol</button>';
     $('insp-tag').addEventListener('change', function (e) { el.tag = e.target.value.trim(); editor.render(); editor.onChange(); });
@@ -165,6 +184,31 @@
     $('insp-rot').addEventListener('change', function (e) { el.rotation = +e.target.value; editor.render(); editor.onChange(); });
     $('insp-x').addEventListener('change', function (e) { el.x = +e.target.value || 0; editor.render(); editor.onChange(); });
     $('insp-y').addEventListener('change', function (e) { el.y = +e.target.value || 0; editor.render(); editor.onChange(); });
+    $('insp-port-mode').onclick = function () {
+      editor.portEditMode = !editor.portEditMode; editor.addPortMode = false;
+      editor.render(); renderInspector();
+      setStatus(editor.portEditMode ? 'Connector editing enabled: drag a blue connector to move it.' : 'Connector editing finished.');
+    };
+    $('insp-port-add').onclick = function () {
+      editor.portEditMode = true; editor.addPortMode = true;
+      editor.render(); renderInspector();
+      setStatus('Click the selected symbol where the new connector should go.');
+    };
+    box.querySelectorAll('[data-inspect-port]').forEach(function (button) {
+      button.onclick = function () { editor.selectPort(el.uid, button.getAttribute('data-inspect-port')); };
+    });
+    if (selectedPort) {
+      $('insp-port-x').addEventListener('change', function (e) {
+        editor.updatePort(el.uid, selectedPort.id, { x: +e.target.value }); renderInspector();
+      });
+      $('insp-port-y').addEventListener('change', function (e) {
+        editor.updatePort(el.uid, selectedPort.id, { y: +e.target.value }); renderInspector();
+      });
+      $('insp-port-dir').addEventListener('change', function (e) {
+        editor.updatePort(el.uid, selectedPort.id, { dir: e.target.value }); renderInspector();
+      });
+      $('insp-port-del').onclick = function () { editor.removePort(el.uid, selectedPort.id); };
+    }
     $('insp-rot-btn').onclick = function () { editor.rotateSelected(); renderInspector(); };
     $('insp-dup').onclick = function () { editor.duplicate(el.uid); };
     $('insp-del').onclick = function () { editor.removeElement(el.uid); };
@@ -187,7 +231,8 @@
     if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
     if (e.key === 'Escape') { editor._placement = null; editor._wireDraw = null; editor._drag = null; editor.tempG.innerHTML = ''; editor.clearSelection(); document.querySelectorAll('.palette-item').forEach(function (n) { n.classList.remove('placing'); }); setStatus('Action cancelled.'); }
     else if ((e.key === 'Delete' || e.key === 'Backspace')) {
-      if (editor.selectedId) editor.removeElement(editor.selectedId);
+      if (editor.selectedPort) editor.removePort(editor.selectedPort.el, editor.selectedPort.port);
+      else if (editor.selectedId) editor.removeElement(editor.selectedId);
       else if (editor.selectedConnId) editor.removeConnection(editor.selectedConnId);
     }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); editor.undo(); }

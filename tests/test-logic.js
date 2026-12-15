@@ -7,6 +7,7 @@ var importedSymbols = require('../js/legacy-symbols.js');
 var equinorSymbols = require('../js/equinor-symbols.js');
 var iso10628Symbols = require('../js/iso10628-symbols.js');
 var RT = require('../js/routing.js');
+var Editor = require('../js/editor.js');
 var SAMPLE = require('../js/sample.js');
 
 var fails = 0, pass = 0;
@@ -56,7 +57,36 @@ ok(/ISO 10628-2/.test(std), 'library references ISO 10628-2');
 ok(/IEC 62424/.test(std), 'library references IEC 62424');
 ok(/ISA-5\.1/.test(std), 'library references ANSI-ISA-5.1');
 
-/* 2. sample loads and all ports resolve */
+/* 2. per-instance connector editing */
+var portEditor = Object.create(Editor.prototype);
+portEditor.elements = [{ uid: 'test-el', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0 }];
+portEditor.connections = [];
+portEditor.selectedId = null; portEditor.selectedConnId = null; portEditor.selectedPort = null;
+portEditor.snap = false; portEditor.gridSize = 10;
+portEditor.undoCount = 0; portEditor.status = '';
+portEditor._pushUndo = function () { this.undoCount++; };
+portEditor.render = function () {};
+portEditor.onChange = function () {};
+portEditor.onSelect = function () {};
+portEditor.onStatus = function (msg) { this.status = msg; };
+var sourcePortCount = SYM.byId('gate-valve').ports.length;
+ok(portEditor.portsFor(portEditor.elements[0]).length === sourcePortCount, 'placed symbol initially uses its library connectors');
+var customPort = portEditor.addPort('test-el', 40, 0);
+ok(!!customPort && customPort.id === 'custom-1' && customPort.dir === 'N', 'new connector gets a unique id and outward direction');
+ok(portEditor.portsFor(portEditor.elements[0]).length === sourcePortCount + 1 && SYM.byId('gate-valve').ports.length === sourcePortCount,
+  'custom connector is instance-specific and leaves the source symbol untouched');
+ok(portEditor.updatePort('test-el', customPort.id, { x: 22, y: 14, dir: 'E' }) && customPort.x === 22 && customPort.y === 14 && customPort.dir === 'E',
+  'connector coordinates and direction can be updated');
+ok(JSON.parse(JSON.stringify(portEditor.toJSON())).elements[0].ports[2].id === customPort.id,
+  'custom connector edits are included in drawing JSON');
+portEditor.connections.push({ fromEl: 'test-el', fromPort: customPort.id });
+ok(!portEditor.removePort('test-el', customPort.id) && portEditor.status.indexOf('used by a pipe') >= 0,
+  'a connector used by a pipe cannot be deleted');
+portEditor.connections = [];
+ok(portEditor.removePort('test-el', customPort.id) && portEditor.portsFor(portEditor.elements[0]).length === sourcePortCount,
+  'unused connector can be deleted');
+
+/* 3. sample loads and all ports resolve */
 var data = SAMPLE.sampleData();
 ok(data.elements.length >= 12, 'sample has elements');
 ok(data.connections.length >= 10, 'sample has connections');

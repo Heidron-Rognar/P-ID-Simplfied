@@ -79,7 +79,7 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
   (Shift‑click to drop several).
 - **Connect:** drag between blue ports, or click one port then another. Double-click a blue port, then click or drag on the sheet to place a floating pipe end; drag that end to a port to connect it.
 - **Move / pan / zoom:** drag a symbol; drag the background to pan; scroll to zoom.
-- **Edit:** select a symbol and set its Tag / Label / Rotation in the right‑hand inspector.
+- **Edit:** select a symbol and set its Tag / Label / Rotation in the right‑hand inspector. Under **Connectors**, choose **Edit connectors** to drag a port, use **+ Add** then click the symbol to create one, or select a connector to change its coordinates/direction or delete it. Connector edits are saved per placed symbol; a connector used by a pipe cannot be deleted until that pipe is removed or reconnected.
 - **Keys:** `Del` delete · `R` rotate · `Ctrl+D` duplicate · `Ctrl+Z`/`Ctrl+Y` undo/redo ·
   `arrows` nudge (Shift = 1px) · `+`/`-` zoom · `Esc` cancel.
 

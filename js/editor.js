@@ -27,6 +27,9 @@
     this._pendingPort = null; // click-click connection mode
     this._wireDraw = null;    // double-clicked port awaiting a free pipe endpoint
     this._placement = null;   // symbolId awaiting click-to-place
+    this.portEditMode = false;
+    this.addPortMode = false;
+    this.selectedPort = null; // { el, port }
     this.flowArrows = false;
     this.flowArrowSize = 4;
     this.onChange = opts.onChange || function () {};
@@ -158,11 +161,74 @@
     for (var i = 0; i < this.elements.length; i++) if (this.elements[i].uid === uid) return this.elements[i];
     return null;
   };
+  Editor.prototype.portsFor = function (el) {
+    var sym = el && SYM.byId(el.symbolId);
+    if (!sym) return [];
+    return Array.isArray(el.ports) ? el.ports : sym.ports;
+  };
+  Editor.prototype._editablePorts = function (el) {
+    if (!Array.isArray(el.ports)) {
+      el.ports = this.portsFor(el).map(function (p) { return { id: p.id, x: p.x, y: p.y, dir: p.dir }; });
+    }
+    return el.ports;
+  };
+  Editor.prototype._portDirectionAt = function (x, y, w, h) {
+    var distances = [{ d: Math.abs(x), dir: 'W' }, { d: Math.abs(w - x), dir: 'E' },
+      { d: Math.abs(y), dir: 'N' }, { d: Math.abs(h - y), dir: 'S' }];
+    distances.sort(function (a, b) { return a.d - b.d; });
+    return distances[0].dir;
+  };
+  Editor.prototype.addPort = function (uid, x, y) {
+    var el = this.getElement(uid); if (!el) return null;
+    this._pushUndo();
+    var ports = this._editablePorts(el), n = 1, id;
+    do { id = 'custom-' + n++; } while (ports.some(function (p) { return p.id === id; }));
+    var point = this._snapPt({ x: Math.max(0, Math.min(el.w, x)), y: Math.max(0, Math.min(el.h, y)) });
+    point.x = Math.max(0, Math.min(el.w, point.x)); point.y = Math.max(0, Math.min(el.h, point.y));
+    var port = { id: id, x: point.x, y: point.y, dir: this._portDirectionAt(point.x, point.y, el.w, el.h) };
+    ports.push(port);
+    this.selectedPort = { el: uid, port: id }; this.selectedId = uid; this.selectedConnId = null;
+    this.render(); this.onChange(); this.onSelect();
+    return port;
+  };
+  Editor.prototype.updatePort = function (uid, portId, changes) {
+    var el = this.getElement(uid); if (!el) return false;
+    var port = this.portsFor(el).filter(function (p) { return p.id === portId; })[0];
+    if (!port) return false;
+    this._pushUndo();
+    var ports = this._editablePorts(el);
+    port = ports.filter(function (p) { return p.id === portId; })[0];
+    if (changes.x != null) port.x = Math.max(0, Math.min(el.w, +changes.x || 0));
+    if (changes.y != null) port.y = Math.max(0, Math.min(el.h, +changes.y || 0));
+    if (changes.dir && ['N', 'E', 'S', 'W'].indexOf(changes.dir) >= 0) port.dir = changes.dir;
+    this.render(); this.onChange();
+    return true;
+  };
+  Editor.prototype.removePort = function (uid, portId) {
+    var connected = this.connections.some(function (c) {
+      return (c.fromEl === uid && c.fromPort === portId) || (c.toEl === uid && c.toPort === portId);
+    });
+    if (connected) {
+      this.onStatus('Cannot delete a connector used by a pipe. Delete or reconnect that pipe first.');
+      return false;
+    }
+    var el = this.getElement(uid); if (!el) return false;
+    this._pushUndo();
+    el.ports = this._editablePorts(el).filter(function (p) { return p.id !== portId; });
+    if (this.selectedPort && this.selectedPort.el === uid && this.selectedPort.port === portId) this.selectedPort = null;
+    this.render(); this.onChange(); this.onSelect();
+    return true;
+  };
+  Editor.prototype.selectPort = function (uid, portId) {
+    this.selectedId = uid; this.selectedConnId = null; this.selectedPort = { el: uid, port: portId };
+    this.render(); this.onSelect();
+  };
   Editor.prototype.removeElement = function (uid) {
     this._pushUndo();
     this.elements = this.elements.filter(function (e) { return e.uid !== uid; });
     this.connections = this.connections.filter(function (c) { return c.fromEl !== uid && c.toEl !== uid; });
     if (this.selectedId === uid) this.selectedId = null;
+    if (this.selectedPort && this.selectedPort.el === uid) this.selectedPort = null;
     this.render(); this.onChange(); this.onSelect();
   };
   Editor.prototype.removeConnection = function (cid) {
@@ -173,8 +239,9 @@
   };
   Editor.prototype.duplicate = function (uid) {
     var el = this.getElement(uid); if (!el) return;
-    var copy = this.addElement(el.symbolId, el.x + 20, el.y + 20,
-      { rotation: el.rotation, tag: el.tag, label: el.label });
+    var extra = { rotation: el.rotation, tag: el.tag, label: el.label };
+    if (Array.isArray(el.ports)) extra.ports = el.ports.map(function (p) { return { id: p.id, x: p.x, y: p.y, dir: p.dir }; });
+    var copy = this.addElement(el.symbolId, el.x + 20, el.y + 20, extra);
     return copy;
   };
   Editor.prototype.rotateSelected = function () {
@@ -200,15 +267,15 @@
     return c;
   };
   Editor.prototype.select = function (uid) {
-    this.selectedId = uid; this.selectedConnId = null;
+    this.selectedId = uid; this.selectedConnId = null; this.selectedPort = null;
     this.render(); this.onSelect();
   };
   Editor.prototype.selectConn = function (cid) {
-    this.selectedConnId = cid; this.selectedId = null;
+    this.selectedConnId = cid; this.selectedId = null; this.selectedPort = null;
     this.render(); this.onSelect();
   };
   Editor.prototype.clearSelection = function () {
-    this.selectedId = null; this.selectedConnId = null; this._pendingPort = null; this._wireDraw = null;
+    this.selectedId = null; this.selectedConnId = null; this.selectedPort = null; this._pendingPort = null; this._wireDraw = null;
     this.render(); this.onSelect();
   };
   Editor.prototype.clearAll = function () {
@@ -230,7 +297,7 @@
     var s = JSON.parse(json);
     this.elements = s.elements; this.connections = s.connections;
     this._uid = s.uid; this._connUid = s.connUid;
-    this.selectedId = null; this.selectedConnId = null;
+    this.selectedId = null; this.selectedConnId = null; this.selectedPort = null;
     this.render(); this.onChange(); this.onSelect();
   };
   Editor.prototype.undo = function () {
@@ -252,10 +319,12 @@
     this._pushUndo();
     this.elements = (data.elements || []).map(function (e) {
       var sym = SYM.byId(e.symbolId);
-      return { uid: e.uid || ('el' + (this._uid++)), symbolId: e.symbolId, x: e.x, y: e.y,
-               rotation: e.rotation || 0, tag: e.tag || '', label: e.label || (sym ? sym.name : ''),
-               w: sym ? sym.w : (e.w || 80), h: sym ? sym.h : (e.h || 80) };
-    });
+      var el = { uid: e.uid || ('el' + (this._uid++)), symbolId: e.symbolId, x: e.x, y: e.y,
+                 rotation: e.rotation || 0, tag: e.tag || '', label: e.label || (sym ? sym.name : ''),
+                 w: sym ? sym.w : (e.w || 80), h: sym ? sym.h : (e.h || 80) };
+      if (Array.isArray(e.ports)) el.ports = e.ports.map(function (p) { return { id: String(p.id), x: +p.x, y: +p.y, dir: p.dir }; });
+      return el;
+    }, this);
     this.connections = (data.connections || []).map(function (c) {
       var conn = { id: c.id || ('c' + (this._connUid++)), fromEl: c.fromEl, fromPort: c.fromPort,
                    toEl: c.toEl || null, toPort: c.toPort || null };
@@ -277,15 +346,13 @@
     this.connections.forEach(function (c) {
       var a = self.getElement(c.fromEl);
       if (!a) return;
-      var pa = SYM.byId(a.symbolId);
-      var portA = pa.ports.filter(function (p) { return p.id === c.fromPort; })[0];
+      var portA = self.portsFor(a).filter(function (p) { return p.id === c.fromPort; })[0];
       if (!portA) return;
       var wa = RT.portWorld(a, portA), end, pts;
       if (c.toEl) {
         var b = self.getElement(c.toEl);
         if (!b) return;
-        var pb = SYM.byId(b.symbolId);
-        var portB = pb.ports.filter(function (p) { return p.id === c.toPort; })[0];
+        var portB = self.portsFor(b).filter(function (p) { return p.id === c.toPort; })[0];
         if (!portB) return;
         end = RT.portWorld(b, portB);
         pts = RT.routePoints(wa, end, wa.dir, end.dir);
@@ -349,19 +416,20 @@
       }
       // Ports get a larger invisible hit target so a near-miss on the symbol body
       // still selects the exact connector instead of moving the whole element.
-      sym.ports.forEach(function (port) {
+      self.portsFor(el).forEach(function (port) {
         var hit = document.createElementNS(SVGNS, 'circle');
         hit.setAttribute('cx', port.x); hit.setAttribute('cy', port.y); hit.setAttribute('r', 11);
         hit.setAttribute('fill', 'transparent'); hit.setAttribute('stroke', 'transparent');
         hit.setAttribute('pointer-events', 'all');
         hit.setAttribute('data-port', port.id); hit.setAttribute('data-uid', el.uid);
         hit.setAttribute('aria-label', 'Connect at ' + port.id + ' port');
-        hit.style.cursor = 'crosshair'; hit.classList.add('pid-port-hit');
+        hit.style.cursor = self.portEditMode ? 'move' : 'crosshair'; hit.classList.add('pid-port-hit');
         g.appendChild(hit);
 
         var c = document.createElementNS(SVGNS, 'circle');
         c.setAttribute('cx', port.x); c.setAttribute('cy', port.y); c.setAttribute('r', 5);
-        c.setAttribute('fill', self._pendingPort && self._pendingPort.el === el.uid && self._pendingPort.port === port.id ? '#2563eb' : '#fff');
+        var portSelected = self.selectedPort && self.selectedPort.el === el.uid && self.selectedPort.port === port.id;
+        c.setAttribute('fill', portSelected ? '#f59e0b' : (self._pendingPort && self._pendingPort.el === el.uid && self._pendingPort.port === port.id ? '#2563eb' : '#fff'));
         c.setAttribute('stroke', '#2563eb'); c.setAttribute('stroke-width', '2');
         c.setAttribute('pointer-events', 'none');
         c.style.cursor = 'crosshair'; c.classList.add('pid-port');
@@ -396,6 +464,28 @@
       this.addElement(sym.id, w.x - sym.w / 2, w.y - sym.h / 2);
       if (!e.shiftKey) this._placement = null;
       return;
+    }
+    // Connector editing is per-symbol-instance; source-library ports remain unchanged.
+    if (this.portEditMode && elG) {
+      var owner = this.getElement(elG.getAttribute('data-uid'));
+      if (owner) {
+        if (this.addPortMode) {
+          var local = RT.rotatePoint(w.x - owner.x, w.y - owner.y, owner.w, owner.h, (360 - (owner.rotation || 0)) % 360);
+          this.addPort(owner.uid, local.x, local.y);
+          this.addPortMode = false;
+          this.onSelect();
+          this.onStatus('Connector added. Drag a connector to move it, or select one in the inspector to change its direction or delete it.');
+          return;
+        }
+        if (portEl && portEl.getAttribute('data-uid') === owner.uid) {
+          var portId = portEl.getAttribute('data-port'), beforePorts = this._snapshot();
+          this.selectPort(owner.uid, portId);
+          this._drag = { type: 'port-move', uid: owner.uid, port: portId, before: beforePorts, start: w, moved: false };
+          return;
+        }
+        this.select(owner.uid);
+        return;
+      }
     }
     // Drag a floating endpoint to reposition it or snap it onto a port.
     if (freeConnEl) {
@@ -476,6 +566,18 @@
       this._applyView();
     } else if (this._drag.type === 'conn' || this._drag.type === 'wire-draw') {
       this._drawTempConn(w);
+    } else if (this._drag.type === 'port-move') {
+      var portOwner = this.getElement(this._drag.uid); if (!portOwner) return;
+      var local = RT.rotatePoint(w.x - portOwner.x, w.y - portOwner.y, portOwner.w, portOwner.h,
+        (360 - (portOwner.rotation || 0)) % 360);
+      var point = this._snapPt({ x: local.x, y: local.y });
+      point.x = Math.max(0, Math.min(portOwner.w, point.x)); point.y = Math.max(0, Math.min(portOwner.h, point.y));
+      var movingPort = this._editablePorts(portOwner).filter(function (p) { return p.id === this._drag.port; }, this)[0];
+      if (!movingPort) return;
+      if (Math.hypot(point.x - movingPort.x, point.y - movingPort.y) > 0.5) this._drag.moved = true;
+      movingPort.x = point.x; movingPort.y = point.y;
+      movingPort.dir = this._portDirectionAt(point.x, point.y, portOwner.w, portOwner.h);
+      this.render(); this.onChange();
     } else if (this._drag.type === 'freeconn') {
       var c = this.connections.filter(function (item) { return item.id === this._drag.id; }, this)[0];
       if (!c) return;
@@ -491,8 +593,9 @@
 
   Editor.prototype._drawTempConn = function (w) {
     var a = this.getElement(this._drag.fromEl); if (!a) return;
-    var sym = SYM.byId(a.symbolId);
-    var port = sym.ports.filter(function (p) { return p.id === this._drag.fromPort; })[0];
+    var fromPort = this._drag.fromPort;
+    var port = this.portsFor(a).filter(function (p) { return p.id === fromPort; })[0];
+    if (!port) return;
     var wa = RT.portWorld(a, port);
     // snap to a nearby free port for seamless connection
     var near = this._nearestPort(w, 20);
@@ -517,8 +620,8 @@
     var portEl = e.target && e.target.closest ? e.target.closest('[data-port]') : null;
     if (!portEl) return null;
     var uid = portEl.getAttribute('data-uid'), portId = portEl.getAttribute('data-port');
-    var el = this.getElement(uid), sym = el && SYM.byId(el.symbolId);
-    var port = sym && sym.ports.filter(function (p) { return p.id === portId; })[0];
+    var el = this.getElement(uid);
+    var port = el && this.portsFor(el).filter(function (p) { return p.id === portId; })[0];
     if (!port) return null;
     var pos = RT.portWorld(el, port), w = worldPoint || this._toWorld(e);
     // Ignore a captured pointerup target if the pointer actually ended elsewhere.
@@ -530,8 +633,8 @@
     var best = null, bestD = maxDist;
     var self = this;
     this.elements.forEach(function (el) {
-      var sym = SYM.byId(el.symbolId); if (!sym) return;
-      sym.ports.forEach(function (port) {
+      if (!SYM.byId(el.symbolId)) return;
+      self.portsFor(el).forEach(function (port) {
         if (self._drag && el.uid === self._drag.fromEl && port.id === self._drag.fromPort) return;
         var wp = RT.portWorld(el, port);
         var d = Math.hypot(wp.x - w.x, wp.y - w.y);
@@ -558,6 +661,15 @@
         this.onStatus('Port selected — click another port to connect, or double-click to draw a floating pipe end.');
       }
       this.tempG.innerHTML = '';
+    } else if (this._drag.type === 'port-move') {
+      if (this._drag.moved) {
+        this._undo.push(this._drag.before);
+        if (this._undo.length > 60) this._undo.shift();
+        this._redo = [];
+        this.onChange();
+        this.onStatus('Connector moved; connected pipes follow its new position.');
+      }
+      this.onSelect();
     } else if (this._drag.type === 'freeconn') {
       var c = this.connections.filter(function (item) { return item.id === this._drag.id; }, this)[0];
       if (c && this._drag.moved) {
@@ -592,6 +704,7 @@
   };
 
   Editor.prototype._onDbl = function (e) {
+    if (this.portEditMode) { e.preventDefault(); return; }
     var portEl = e.target.closest ? e.target.closest('[data-port]') : null;
     if (portEl) {
       this._wireDraw = { el: portEl.getAttribute('data-uid'), port: portEl.getAttribute('data-port') };
