@@ -14,7 +14,6 @@
   --canvas-grid: #e3ddca;
   --canvas-grid-major: #c4baa1;
   --diagram-ink: #38362f;
-  --symbol-solid: #38362f;
   --system-process: #d9951e;
   --system-steam: #df6c35;
   --system-cooling-water: #788c87;
@@ -31,7 +30,7 @@
 body[data-theme="cyberpunk"] {
   --bg: #14161b; --panel: #1e2129; --panel-2: #282c36; --ink: #f3e9e7; --muted: #b4a8b0; --line: #41404a;
   --accent: #ff315b; --accent-weak: #42232e; --orange: #ff7955; --danger: #ff4968; --ok: #83b58e;
-  --canvas-paper: #1b1e26; --canvas-grid: #252934; --canvas-grid-major: #35313c; --diagram-ink: #f3e9e7; --symbol-solid: #ff315b;
+  --canvas-paper: #1b1e26; --canvas-grid: #252934; --canvas-grid-major: #35313c; --diagram-ink: #f3e9e7;
   --system-process: #ff785d; --system-steam: #ff4169; --system-cooling-water: #58b9c8;
   --system-instrument-air: #9ca9e2; --system-fuel-gas: #ffa755; --system-electrical: #ffd166; --system-drain: #83aa78;
   --font-ui: "Courier New", monospace; --font-display: Impact, "Arial Black", sans-serif; --font-diagram: "Courier New", monospace;
@@ -66,6 +65,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--orange); }
 :focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
 html, body { height: 100%; margin: 0; }
 body {
+  --symbol-solid: var(--accent);
   font-family: var(--font-ui);
   color: var(--ink);
   background: var(--bg);
