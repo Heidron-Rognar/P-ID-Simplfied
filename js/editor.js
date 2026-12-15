@@ -235,7 +235,22 @@
     this._pushUndo();
     this.connections = this.connections.filter(function (c) { return c.id !== cid; });
     if (this.selectedConnId === cid) this.selectedConnId = null;
-    this.render(); this.onChange();
+    this.render(); this.onChange(); this.onSelect();
+  };
+  Editor.prototype.updateConnection = function (cid, changes) {
+    var c = this.connections.filter(function (item) { return item.id === cid; })[0];
+    if (!c) return false;
+    var angle = changes.angle == null ? null : +changes.angle;
+    if (angle != null && [25, 30, 45, 60, 75, 90].indexOf(angle) < 0) return false;
+    this._pushUndo();
+    if (changes.label != null) c.label = String(changes.label);
+    if (changes.reversed != null) c.reversed = !!changes.reversed;
+    if (angle != null) {
+      c.angle = angle;
+      c.routeOffset = 0;
+    }
+    this.render(); this.onChange(); this.onSelect();
+    return true;
   };
   Editor.prototype.duplicate = function (uid) {
     var el = this.getElement(uid); if (!el) return;
@@ -328,6 +343,10 @@
     this.connections = (data.connections || []).map(function (c) {
       var conn = { id: c.id || ('c' + (this._connUid++)), fromEl: c.fromEl, fromPort: c.fromPort,
                    toEl: c.toEl || null, toPort: c.toPort || null };
+      if (c.label) conn.label = String(c.label);
+      if ([25, 30, 45, 60, 75, 90].indexOf(+c.angle) >= 0) conn.angle = +c.angle;
+      if (Number.isFinite(+c.routeOffset)) conn.routeOffset = +c.routeOffset;
+      if (c.reversed) conn.reversed = true;
       if (c.toEl == null && Number.isFinite(+c.endX) && Number.isFinite(+c.endY)) {
         conn.endX = +c.endX; conn.endY = +c.endY;
       }
@@ -355,10 +374,10 @@
         var portB = self.portsFor(b).filter(function (p) { return p.id === c.toPort; })[0];
         if (!portB) return;
         end = RT.portWorld(b, portB);
-        pts = RT.routePoints(wa, end, wa.dir, end.dir);
+        pts = c.angle ? RT.routePointsAtAngle(wa, end, wa.dir, end.dir, c.angle, c.routeOffset) : RT.routePoints(wa, end, wa.dir, end.dir);
       } else {
         end = { x: c.endX, y: c.endY };
-        pts = RT.routePoints(wa, end, wa.dir, 'W');
+        pts = c.angle ? RT.routePointsAtAngle(wa, end, wa.dir, 'W', c.angle, c.routeOffset) : RT.routePoints(wa, end, wa.dir, 'W');
       }
       var path = document.createElementNS(SVGNS, 'path');
       path.setAttribute('d', RT.pointsToPath(pts));
@@ -366,15 +385,25 @@
       path.setAttribute('stroke', self.selectedConnId === c.id ? '#2563eb' : '#111');
       path.setAttribute('stroke-width', self.selectedConnId === c.id ? '3' : '2');
       path.setAttribute('data-conn', c.id);
-      if (self.flowArrows) path.setAttribute('marker-end', 'url(#pid-arrow)');
-      path.style.cursor = 'pointer';
+      if (self.flowArrows) path.setAttribute(c.reversed ? 'marker-start' : 'marker-end', 'url(#pid-arrow)');
+      path.style.cursor = 'grab';
       self.connsG.appendChild(path);
       // fat invisible hit-area
       var hit = document.createElementNS(SVGNS, 'path');
       hit.setAttribute('d', RT.pointsToPath(pts));
       hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', 'transparent'); hit.setAttribute('stroke-width', '12');
-      hit.setAttribute('data-conn', c.id); hit.style.cursor = 'pointer';
+      hit.setAttribute('data-conn', c.id); hit.style.cursor = 'grab';
       self.connsG.appendChild(hit);
+      if (c.label) {
+        var mid = pts[Math.floor((pts.length - 1) / 2)];
+        var label = document.createElementNS(SVGNS, 'text');
+        label.setAttribute('x', mid.x); label.setAttribute('y', mid.y - 5);
+        label.setAttribute('text-anchor', 'middle'); label.setAttribute('font-size', '11');
+        label.setAttribute('font-family', 'sans-serif'); label.setAttribute('fill', '#1f2937');
+        label.setAttribute('stroke', '#fff'); label.setAttribute('stroke-width', '3'); label.setAttribute('paint-order', 'stroke');
+        label.setAttribute('pointer-events', 'none'); label.textContent = c.label;
+        self.connsG.appendChild(label);
+      }
       if (!c.toEl) {
         var handle = document.createElementNS(SVGNS, 'circle');
         handle.setAttribute('cx', end.x); handle.setAttribute('cy', end.y); handle.setAttribute('r', '6');
@@ -536,7 +565,13 @@
       this.render();
       return;
     }
-    if (connEl) { this.selectConn(connEl.getAttribute('data-conn')); return; }
+    if (connEl) {
+      var connectionId = connEl.getAttribute('data-conn');
+      var connectionBefore = this._snapshot();
+      this.selectConn(connectionId);
+      this._drag = { type: 'conn-move', id: connectionId, start: w, before: connectionBefore, moved: false };
+      return;
+    }
     if (elG) {
       var el = this.getElement(elG.getAttribute('data-uid'));
       if (el) {
@@ -566,6 +601,32 @@
       this._applyView();
     } else if (this._drag.type === 'conn' || this._drag.type === 'wire-draw') {
       this._drawTempConn(w);
+    } else if (this._drag.type === 'conn-move') {
+      var routeConn = this.connections.filter(function (item) { return item.id === this._drag.id; }, this)[0];
+      if (!routeConn) return;
+      if (Math.hypot(w.x - this._drag.start.x, w.y - this._drag.start.y) > 2) this._drag.moved = true;
+      if (!this._drag.moved) return;
+      var routeStartEl = this.getElement(routeConn.fromEl);
+      var routeStartPort = routeStartEl && this.portsFor(routeStartEl).filter(function (p) { return p.id === routeConn.fromPort; })[0];
+      if (!routeStartPort) return;
+      var routeStart = RT.portWorld(routeStartEl, routeStartPort), routeEnd, routeEndDir;
+      if (routeConn.toEl) {
+        var routeEndEl = this.getElement(routeConn.toEl);
+        var routeEndPort = routeEndEl && this.portsFor(routeEndEl).filter(function (p) { return p.id === routeConn.toPort; })[0];
+        if (!routeEndPort) return;
+        routeEnd = RT.portWorld(routeEndEl, routeEndPort); routeEndDir = routeEnd.dir;
+      } else {
+        routeEnd = { x: routeConn.endX, y: routeConn.endY }; routeEndDir = 'W';
+      }
+      var dragAngle = routeConn.angle || 90, theta = dragAngle * Math.PI / 180;
+      var nx = -Math.sin(theta), ny = Math.cos(theta);
+      var sv = RT.DIRS[routeStart.dir] || RT.DIRS.E, ev = RT.DIRS[routeEndDir] || RT.DIRS.E;
+      var sStubX = routeStart.x + sv.x * 24, sStubY = routeStart.y + sv.y * 24;
+      var eStubX = routeEnd.x + ev.x * 24, eStubY = routeEnd.y + ev.y * 24;
+      var baseLane = (sStubX * nx + sStubY * ny + eStubX * nx + eStubY * ny) / 2;
+      routeConn.angle = dragAngle;
+      routeConn.routeOffset = w.x * nx + w.y * ny - baseLane;
+      this.render(); this.onChange();
     } else if (this._drag.type === 'port-move') {
       var portOwner = this.getElement(this._drag.uid); if (!portOwner) return;
       var local = RT.rotatePoint(w.x - portOwner.x, w.y - portOwner.y, portOwner.w, portOwner.h,
@@ -668,6 +729,15 @@
         this._redo = [];
         this.onChange();
         this.onStatus('Connector moved; connected pipes follow its new position.');
+      }
+      this.onSelect();
+    } else if (this._drag.type === 'conn-move') {
+      if (this._drag.moved) {
+        this._undo.push(this._drag.before);
+        if (this._undo.length > 60) this._undo.shift();
+        this._redo = [];
+        this.onChange();
+        this.onStatus('Connection route moved; its endpoints remain attached.');
       }
       this.onSelect();
     } else if (this._drag.type === 'freeconn') {

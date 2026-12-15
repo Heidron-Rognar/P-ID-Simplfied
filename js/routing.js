@@ -69,12 +69,27 @@
     return clean;
   }
 
+  function routePointsAtAngle(start, end, startDir, endDir, angle, offset) {
+    var sv = dirVec(startDir), ev = dirVec(endDir);
+    var sStub = { x: start.x + sv.x * STUB, y: start.y + sv.y * STUB };
+    var eStub = { x: end.x + ev.x * STUB, y: end.y + ev.y * STUB };
+    var theta = (Math.max(1, Math.min(90, +angle || 90))) * Math.PI / 180;
+    var vx = Math.cos(theta), vy = Math.sin(theta), nx = -vy, ny = vx;
+    var qs = sStub.x * nx + sStub.y * ny, qe = eStub.x * nx + eStub.y * ny;
+    var lane = (qs + qe) / 2 + (+offset || 0);
+    var us = sStub.x * vx + sStub.y * vy, ue = eStub.x * vx + eStub.y * vy;
+    var a = { x: us * vx + lane * nx, y: us * vy + lane * ny };
+    var b = { x: ue * vx + lane * nx, y: ue * vy + lane * ny };
+    return simplify([{ x: start.x, y: start.y }, sStub, a, b, eStub, { x: end.x, y: end.y }]);
+  }
+
   function pointsToPath(pts) {
     if (!pts.length) return '';
     return 'M' + pts.map(function (p) { return p.x.toFixed(1) + ' ' + p.y.toFixed(1); }).join(' L');
   }
 
-  var api = { DIRS: DIRS, rotateDir: rotateDir, rotatePoint: rotatePoint, portWorld: portWorld, routePoints: routePoints, pointsToPath: pointsToPath };
+  var api = { DIRS: DIRS, rotateDir: rotateDir, rotatePoint: rotatePoint, portWorld: portWorld,
+    routePoints: routePoints, routePointsAtAngle: routePointsAtAngle, pointsToPath: pointsToPath };
   global.PID_ROUTING = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

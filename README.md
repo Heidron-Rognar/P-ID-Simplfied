@@ -63,7 +63,7 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
   - **Piping → ISO 14617‑2 / ISO 10628‑2**: elbow, tee, reducer, flange, blind, flow arrow, line
     break, orifice plate, spectacle blind.
   The 48 curated symbols still carry legacy standard references; they have not yet been audited against current editions. Use the **standard filter** in the palette to show symbols by source/reference, not as a compliance certification.
-- **Orthogonal (Manhattan) pipe routing** with port stubs, tidy elbows, and editable floating pipe ends that can be connected later (`js/routing.js`, `js/editor.js`).
+- **Editable pipe/arrow connections** — click and drag a route while holding the left mouse button to reposition its path without detaching endpoints; select it to set a name/tag, choose a 25°, 30°, 45°, 60°, 75°, or 90° route angle, reverse its arrowhead, or delete it. Floating endpoints remain draggable and connectable (`js/routing.js`, `js/editor.js`).
 - **Adjustable flow arrows** — toggle them on and use the toolbar size slider to make arrows smaller or larger.
 - **SVG canvas editor** with drag/drop, grid snap, pan/zoom, move, click‑click and drag
   connections, rotate, duplicate, and 60‑level undo/redo (`js/editor.js`).
@@ -77,9 +77,9 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
 
 - **Add:** drag a symbol from the left onto the sheet, or click it then click the sheet
   (Shift‑click to drop several).
-- **Connect:** drag between blue ports, or click one port then another. Double-click a blue port, then click or drag on the sheet to place a floating pipe end; drag that end to a port to connect it.
+- **Connect:** drag between blue ports, or click one port then another. Double-click a blue port, then click or drag on the sheet to place a floating pipe end; drag that end to a port to connect it. Click and drag a connection path to reposition its route.
 - **Move / pan / zoom:** drag a symbol; drag the background to pan; scroll to zoom.
-- **Edit:** select a symbol and set its Tag / Label / Rotation in the right‑hand inspector. Under **Connectors**, choose **Edit connectors** to drag a port, use **+ Add** then click the symbol to create one, or select a connector to change its coordinates/direction or delete it. Connector edits are saved per placed symbol; a connector used by a pipe cannot be deleted until that pipe is removed or reconnected.
+- **Edit:** select a symbol and set its Tag / Label / Rotation in the right‑hand inspector. Under **Connectors**, choose **Edit connectors** to drag a port, use **+ Add** then click the symbol to create one, or select a connector to change its coordinates/direction or delete it. Select a connection to set its tag/name, route angle, or arrow direction. Connector edits are saved per placed symbol; a connector used by a pipe cannot be deleted until that pipe is removed or reconnected.
 - **Keys:** `Del` delete · `R` rotate · `Ctrl+D` duplicate · `Ctrl+Z`/`Ctrl+Y` undo/redo ·
   `arrows` nudge (Shift = 1px) · `+`/`-` zoom · `Esc` cancel.
 

@@ -138,9 +138,20 @@
     var box = $('inspector');
     var el = editor.getElement(editor.selectedId);
     if (editor.selectedConnId) {
-      box.innerHTML = '<h3>Pipe Connection</h3><p class="hint">Selected pipe. Drag its blue floating endpoint to a port to attach it. Press Delete to remove the pipe, or click elsewhere to deselect.</p>' +
-        '<button id="insp-del-conn" class="danger">Delete pipe</button>';
-      $('insp-del-conn').onclick = function () { editor.removeConnection(editor.selectedConnId); };
+      var selectedConn = editor.connections.filter(function (c) { return c.id === editor.selectedConnId; })[0];
+      if (!selectedConn) { box.innerHTML = '<h3>Pipe Connection</h3><p class="hint">This connection is no longer available.</p>'; return; }
+      box.innerHTML = '<h3>Arrow Connection</h3><p class="hint">Click and hold the route to drag it. Its endpoints stay attached. Arrowheads are shown when Flow arrows is enabled.</p>' +
+        '<label>Name / tag <input id="insp-conn-label" value="' + escapeHtml(selectedConn.label || '') + '" placeholder="e.g. Feed water"></label>' +
+        '<label>Route angle <select id="insp-conn-angle">' + [25, 30, 45, 60, 75, 90].map(function (angle) {
+          return '<option value="' + angle + '"' + ((selectedConn.angle || 90) === angle ? ' selected' : '') + '>' + angle + '°</option>';
+        }).join('') + '</select></label>' +
+        '<label class="checkbox-label"><input id="insp-conn-reverse" type="checkbox"' + (selectedConn.reversed ? ' checked' : '') + '> Reverse arrow direction</label>' +
+        '<p class="hint">Reverse changes the marker direction when Flow arrows are on.</p>' +
+        '<button id="insp-del-conn" class="danger">Delete connection</button>';
+      $('insp-conn-label').addEventListener('change', function (e) { editor.updateConnection(selectedConn.id, { label: e.target.value.trim() }); });
+      $('insp-conn-angle').addEventListener('change', function (e) { editor.updateConnection(selectedConn.id, { angle: +e.target.value }); });
+      $('insp-conn-reverse').addEventListener('change', function (e) { editor.updateConnection(selectedConn.id, { reversed: e.target.checked }); });
+      $('insp-del-conn').onclick = function () { editor.removeConnection(selectedConn.id); };
       return;
     }
     if (!el) {

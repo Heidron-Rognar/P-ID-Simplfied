@@ -85,6 +85,11 @@ ok(!portEditor.removePort('test-el', customPort.id) && portEditor.status.indexOf
 portEditor.connections = [];
 ok(portEditor.removePort('test-el', customPort.id) && portEditor.portsFor(portEditor.elements[0]).length === sourcePortCount,
   'unused connector can be deleted');
+portEditor.connections = [{ id: 'conn-test', label: '', angle: 90, reversed: false }];
+ok(portEditor.updateConnection('conn-test', { label: 'Feed', angle: 45, reversed: true }) &&
+  portEditor.connections[0].label === 'Feed' && portEditor.connections[0].angle === 45 && portEditor.connections[0].reversed,
+  'connection name, route angle, and arrow reversal can be set');
+ok(!portEditor.updateConnection('conn-test', { angle: 35 }), 'unsupported route angles are rejected');
 
 /* 3. sample loads and all ports resolve */
 var data = SAMPLE.sampleData();
@@ -120,6 +125,13 @@ ok(Math.round(pt.x) === 40 && Math.round(pt.y) === 0, 'rotatePoint (0,40)@90 in 
 var floatingRoute = RT.routePoints({ x: 0, y: 0 }, { x: 100, y: 50 }, 'E', 'W');
 ok(floatingRoute.length >= 3 && floatingRoute[floatingRoute.length - 1].x === 100 && floatingRoute[floatingRoute.length - 1].y === 50,
   'route from a port to a floating endpoint reaches the free endpoint');
+[25, 30, 45, 60, 75, 90].forEach(function (angle) {
+  var points = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 120, y: 80 }, 'E', 'W', angle, 12);
+  ok(points.length >= 2 && points[0].x === 0 && points[0].y === 0 &&
+    points[points.length - 1].x === 120 && points[points.length - 1].y === 80 &&
+    points.every(function (p) { return Number.isFinite(p.x) && Number.isFinite(p.y); }),
+    'angled connector route stays finite and reaches both ports at ' + angle + ' degrees');
+});
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
