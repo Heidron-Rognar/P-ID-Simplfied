@@ -45,6 +45,7 @@
     this.gridSize = opts.gridSize || 10;
     this.snap = opts.snap !== false;
     this.showGrid = opts.showGrid !== false;
+    this.showPortMarkers = true;
     this.elements = [];
     this.connections = [];
     this.texts = [];
@@ -142,6 +143,10 @@
   };
   Editor.prototype.setFlowArrows = function (enabled) {
     this.flowArrows = !!enabled;
+    this.render();
+  };
+  Editor.prototype.setPortMarkers = function (enabled) {
+    this.showPortMarkers = !!enabled;
     this.render();
   };
   Editor.prototype.setFlowArrowSize = function (size) {
@@ -368,13 +373,16 @@
     var angle = changes.angle == null ? null : +changes.angle;
     if (angle != null && [25, 30, 45, 60, 75, 90].indexOf(angle) < 0) return false;
     if (changes.system && !SYSTEM_MAP[changes.system]) return false;
+    if (changes.arrowMode != null && ['end', 'start', 'both', 'middle', 'none'].indexOf(changes.arrowMode) < 0) return false;
     this._pushUndo();
     if (changes.label != null) c.label = String(changes.label);
     if (changes.reversed != null) c.reversed = !!changes.reversed;
+    if (changes.arrowMode != null) c.arrowMode = changes.arrowMode;
     if (changes.system != null) c.system = changes.system || '';
     if (angle != null) {
       c.angle = angle;
       c.routeOffset = 0;
+      delete c.routeShiftX; delete c.routeShiftY;
     }
     this.render(); this.onChange(); this.onSelect();
     return true;
@@ -494,7 +502,10 @@
       if (SYSTEM_MAP[c.system]) conn.system = c.system;
       if ([25, 30, 45, 60, 75, 90].indexOf(+c.angle) >= 0) conn.angle = +c.angle;
       if (Number.isFinite(+c.routeOffset)) conn.routeOffset = +c.routeOffset;
+      if (Number.isFinite(+c.routeShiftX)) conn.routeShiftX = +c.routeShiftX;
+      if (Number.isFinite(+c.routeShiftY)) conn.routeShiftY = +c.routeShiftY;
       if (c.reversed) conn.reversed = true;
+      if (['end', 'start', 'both', 'middle', 'none'].indexOf(c.arrowMode) >= 0) conn.arrowMode = c.arrowMode;
       if (c.toEl == null && Number.isFinite(+c.endX) && Number.isFinite(+c.endY)) {
         conn.endX = +c.endX; conn.endY = +c.endY;
       }
@@ -523,10 +534,10 @@
         var portB = self.portsFor(b).filter(function (p) { return p.id === c.toPort; })[0];
         if (!portB) return;
         end = RT.portWorld(b, portB);
-        pts = c.angle ? RT.routePointsAtAngle(wa, end, wa.dir, end.dir, c.angle, c.routeOffset) : RT.routePoints(wa, end, wa.dir, end.dir);
+        pts = c.angle || c.routeOffset || c.routeShiftX || c.routeShiftY ? RT.routePointsAtAngle(wa, end, wa.dir, end.dir, c.angle || 90, c.routeOffset, c.routeShiftX, c.routeShiftY) : RT.routePoints(wa, end, wa.dir, end.dir);
       } else {
         end = { x: c.endX, y: c.endY };
-        pts = c.angle ? RT.routePointsAtAngle(wa, end, wa.dir, 'W', c.angle, c.routeOffset) : RT.routePoints(wa, end, wa.dir, 'W');
+        pts = c.angle || c.routeOffset || c.routeShiftX || c.routeShiftY ? RT.routePointsAtAngle(wa, end, wa.dir, 'W', c.angle || 90, c.routeOffset, c.routeShiftX, c.routeShiftY) : RT.routePoints(wa, end, wa.dir, 'W');
       }
       var path = document.createElementNS(SVGNS, 'path');
       path.setAttribute('d', RT.pointsToPath(pts));
@@ -535,16 +546,40 @@
       path.setAttribute('stroke', self.selectedConnId === c.id ? '#2563eb' : connColor);
       path.setAttribute('stroke-width', self.selectedConnId === c.id ? '3' : '2');
       path.setAttribute('data-conn', c.id);
-      if (self.flowArrows) {
-        var markerId = self._arrowMarker(connColor);
-        path.setAttribute(c.reversed ? 'marker-start' : 'marker-end', 'url(#' + markerId + ')');
+      path.setAttribute('pointer-events', 'stroke');
+      var markerId = self.flowArrows ? self._arrowMarker(connColor) : null;
+      var arrowMode = c.arrowMode || 'end';
+      var atStart = arrowMode === 'start' || arrowMode === 'both';
+      var atEnd = arrowMode === 'end' || arrowMode === 'both';
+      if (c.reversed) { var swapArrow = atStart; atStart = atEnd; atEnd = swapArrow; }
+      if (self.flowArrows && markerId && arrowMode !== 'none' && arrowMode !== 'middle') {
+        if (atStart) path.setAttribute('marker-start', 'url(#' + markerId + ')');
+        if (atEnd) path.setAttribute('marker-end', 'url(#' + markerId + ')');
       }
       path.style.cursor = 'grab';
       self.connsG.appendChild(path);
+      if (self.flowArrows && markerId && arrowMode === 'middle' && pts.length > 1) {
+        var lengths = [], totalLength = 0;
+        for (var pi = 1; pi < pts.length; pi++) {
+          var segLength = Math.hypot(pts[pi].x - pts[pi - 1].x, pts[pi].y - pts[pi - 1].y);
+          lengths.push(segLength); totalLength += segLength;
+        }
+        var halfLength = totalLength / 2, segIndex = 0;
+        while (segIndex < lengths.length - 1 && halfLength > lengths[segIndex]) { halfLength -= lengths[segIndex]; segIndex++; }
+        var p0 = pts[segIndex], p1 = pts[segIndex + 1], seg = lengths[segIndex] || 1;
+        var ratio = halfLength / seg, mx = p0.x + (p1.x - p0.x) * ratio, my = p0.y + (p1.y - p0.y) * ratio;
+        var dx = (p1.x - p0.x) / seg, dy = (p1.y - p0.y) / seg;
+        var middleArrow = document.createElementNS(SVGNS, 'path');
+        middleArrow.setAttribute('d', c.reversed ? 'M' + (mx + dx * 8) + ' ' + (my + dy * 8) + ' L' + (mx - dx * 8) + ' ' + (my - dy * 8) : 'M' + (mx - dx * 8) + ' ' + (my - dy * 8) + ' L' + (mx + dx * 8) + ' ' + (my + dy * 8));
+        middleArrow.setAttribute('fill', 'none'); middleArrow.setAttribute('stroke', 'none');
+        middleArrow.setAttribute('marker-end', 'url(#' + markerId + ')'); middleArrow.setAttribute('pointer-events', 'none');
+        self.connsG.appendChild(middleArrow);
+      }
       // fat invisible hit-area
       var hit = document.createElementNS(SVGNS, 'path');
       hit.setAttribute('d', RT.pointsToPath(pts));
-      hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', 'transparent'); hit.setAttribute('stroke-width', '12');
+      hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', '#000'); hit.setAttribute('stroke-opacity', '0.001'); hit.setAttribute('stroke-width', '16');
+      hit.setAttribute('pointer-events', 'stroke');
       hit.setAttribute('data-conn', c.id); hit.style.cursor = 'grab';
       self.connsG.appendChild(hit);
       if (c.label) {
@@ -614,7 +649,7 @@
         c.setAttribute('fill', portSelected ? '#f59e0b' : (self._pendingPort && self._pendingPort.el === el.uid && self._pendingPort.port === port.id ? '#2563eb' : '#fff'));
         c.setAttribute('stroke', '#2563eb'); c.setAttribute('stroke-width', '2');
         c.setAttribute('pointer-events', 'none');
-        c.style.cursor = 'crosshair'; c.classList.add('pid-port');
+        c.style.cursor = 'crosshair'; c.style.display = self.showPortMarkers ? '' : 'none'; c.classList.add('pid-port');
         g.appendChild(c);
       });
       self.elsG.appendChild(g);
@@ -652,6 +687,9 @@
 
   /* ---------- pointer interaction ---------- */
   Editor.prototype._onDown = function (e) {
+    if (e.pointerId != null && this.svg.setPointerCapture) {
+      try { this.svg.setPointerCapture(e.pointerId); } catch (ignore) { /* capture is optional */ }
+    }
     if (e.button === 1) {
       e.preventDefault();
       this._drag = { type: 'pan', startClient: { x: e.clientX, y: e.clientY }, viewX: this.view.x, viewY: this.view.y };
@@ -661,7 +699,7 @@
       e.preventDefault();
       var rightStart = this._toWorld(e);
       this.tempG.innerHTML = '';
-      this._drag = { type: 'marquee', start: rightStart, current: rightStart };
+      this._drag = { type: 'marquee', button: 2, start: rightStart, current: rightStart };
       return;
     }
     if (e.button !== 0) return;
@@ -772,10 +810,14 @@
       return;
     }
     if (connEl) {
+      e.preventDefault();
       var connectionId = connEl.getAttribute('data-conn');
+      var connectionModel = this.connections.filter(function (item) { return item.id === connectionId; })[0];
+      if (!connectionModel) return;
       var connectionBefore = this._snapshot();
       this.selectConn(connectionId);
-      this._drag = { type: 'conn-move', id: connectionId, start: w, before: connectionBefore, moved: false };
+      this._drag = { type: 'conn-move', id: connectionId, start: w, before: connectionBefore,
+        startShiftX: connectionModel.routeShiftX || 0, startShiftY: connectionModel.routeShiftY || 0, moved: false };
       return;
     }
     if (elG) {
@@ -793,8 +835,9 @@
         return;
       }
     }
-    // Plain left-click on the sheet clears selection; pan is reserved for middle mouse.
-    this.clearSelection();
+    // Left-drag on blank sheet box-selects; middle mouse is reserved for panning.
+    this._drag = { type: 'marquee', button: 0, start: w, current: w };
+    this.tempG.innerHTML = '';
   };
 
   Editor.prototype._onMove = function (e) {
@@ -846,28 +889,11 @@
     } else if (this._drag.type === 'conn-move') {
       var routeConn = this.connections.filter(function (item) { return item.id === this._drag.id; }, this)[0];
       if (!routeConn) return;
-      if (Math.hypot(w.x - this._drag.start.x, w.y - this._drag.start.y) > 2) this._drag.moved = true;
+      var routeDx = w.x - this._drag.start.x, routeDy = w.y - this._drag.start.y;
+      if (Math.hypot(routeDx, routeDy) > 2) this._drag.moved = true;
       if (!this._drag.moved) return;
-      var routeStartEl = this.getElement(routeConn.fromEl);
-      var routeStartPort = routeStartEl && this.portsFor(routeStartEl).filter(function (p) { return p.id === routeConn.fromPort; })[0];
-      if (!routeStartPort) return;
-      var routeStart = RT.portWorld(routeStartEl, routeStartPort), routeEnd, routeEndDir;
-      if (routeConn.toEl) {
-        var routeEndEl = this.getElement(routeConn.toEl);
-        var routeEndPort = routeEndEl && this.portsFor(routeEndEl).filter(function (p) { return p.id === routeConn.toPort; })[0];
-        if (!routeEndPort) return;
-        routeEnd = RT.portWorld(routeEndEl, routeEndPort); routeEndDir = routeEnd.dir;
-      } else {
-        routeEnd = { x: routeConn.endX, y: routeConn.endY }; routeEndDir = 'W';
-      }
-      var dragAngle = routeConn.angle || 90, theta = dragAngle * Math.PI / 180;
-      var nx = -Math.sin(theta), ny = Math.cos(theta);
-      var sv = RT.DIRS[routeStart.dir] || RT.DIRS.E, ev = RT.DIRS[routeEndDir] || RT.DIRS.E;
-      var sStubX = routeStart.x + sv.x * 24, sStubY = routeStart.y + sv.y * 24;
-      var eStubX = routeEnd.x + ev.x * 24, eStubY = routeEnd.y + ev.y * 24;
-      var baseLane = (sStubX * nx + sStubY * ny + eStubX * nx + eStubY * ny) / 2;
-      routeConn.angle = dragAngle;
-      routeConn.routeOffset = w.x * nx + w.y * ny - baseLane;
+      routeConn.routeShiftX = this._drag.startShiftX + routeDx;
+      routeConn.routeShiftY = this._drag.startShiftY + routeDy;
       this.render(); this.onChange();
     } else if (this._drag.type === 'port-move') {
       var portOwner = this.getElement(this._drag.uid); if (!portOwner) return;
@@ -962,6 +988,8 @@
         }).map(function (item) { return item.id; });
         this.selectMany(selectedUids, selectedTextIds);
         this.onStatus(selectedUids.length + selectedTextIds.length + ' object(s) selected.');
+      } else if (this._drag.button === 0) {
+        this.clearSelection();
       }
     } else if (this._drag.type === 'text-move') {
       if (this._drag.moved) {

@@ -15,7 +15,34 @@
   var palette = document.getElementById('palette');
   var search = document.getElementById('search');
   var stdFilter = document.getElementById('std-filter');
+  var componentFilter = document.getElementById('component-filter');
   var activeCat = 'All';
+
+  function componentType(symbol) {
+    var category = (symbol.category || '').toLowerCase();
+    var text = [symbol.id, symbol.name, symbol.category, symbol.keywords, symbol.desc].join(' ').toLowerCase();
+    if (category.indexOf('instrument') >= 0 || /measur|meter|gauge|transmitter|indicator|sensor|analy[sz]er|detector|thermometer|manometer|pressure tap|flow meter|level switch/.test(text)) return 'measuring';
+    if (/pump|pomp|centrifugal|positive displacement/.test(text)) return 'pumps';
+    if (/valve|damper|gate valve|check valve|butterfly/.test(text)) return 'valves';
+    if (/heat exchanger|exchanger|cooler|heater|condenser|reboiler|boiler/.test(text)) return 'heat-exchangers';
+    if (/compressor|blower|fan|turbine/.test(text)) return 'compressors';
+    if (/vessel|tank|separator|drum|column|reactor|silo|reservoir|basin|hopper/.test(text)) return 'vessels';
+    if (/piping|pipe|fitting|elbow|tee|reducer|flange|blind|orifice plate|line break/.test(text) || category.indexOf('piping') >= 0) return 'piping';
+    return 'other';
+  }
+
+  function buildComponentFilter() {
+    var current = componentFilter.value || 'All';
+    var options = [
+      ['All', 'All components'], ['pumps', 'Pumps'], ['measuring', 'Measuring devices / instruments'],
+      ['valves', 'Valves'], ['heat-exchangers', 'Heat exchangers'], ['vessels', 'Vessels / tanks'],
+      ['compressors', 'Compressors / fans'], ['piping', 'Piping / fittings'], ['other', 'Other components']
+    ];
+    componentFilter.innerHTML = options.map(function (option) {
+      return '<option value="' + option[0] + '"' + (option[0] === current ? ' selected' : '') + '>' + option[1] + '</option>';
+    }).join('');
+  }
+  componentFilter.addEventListener('change', function () { buildPalette(); });
 
   function buildStdFilter() {
     var cur = stdFilter.value || 'All';
@@ -45,6 +72,7 @@
     SYM.SYMBOLS.forEach(function (s) {
       if (activeCat !== 'All' && s.category !== activeCat) return;
       if (stdFilter.value !== 'All' && s.standard !== stdFilter.value) return;
+      if (componentFilter.value !== 'All' && componentType(s) !== componentFilter.value) return;
       if (q && (s.name + ' ' + s.id + ' ' + (s.reg || '') + ' ' + (s.isoGroup || '') + ' ' + s.category + ' ' + s.standard).toLowerCase().indexOf(q) < 0) return;
       var item = document.createElement('div');
       item.className = 'palette-item';
@@ -73,6 +101,7 @@
   }
   search.addEventListener('input', buildPalette);
   buildStdFilter();
+  buildComponentFilter();
   buildPalette();
 
   /* ---------- toolbar ---------- */
@@ -126,6 +155,7 @@
     e.target.value = '';
   });
   $('chk-snap').addEventListener('change', function (e) { editor.snap = e.target.checked; });
+  $('chk-ports').addEventListener('change', function (e) { editor.setPortMarkers(e.target.checked); });
   $('chk-grid').addEventListener('change', function (e) { editor.showGrid = e.target.checked; editor.render(); });
   $('chk-arrow').addEventListener('change', function (e) {
     editor.setFlowArrows(e.target.checked);
@@ -147,6 +177,10 @@
       if (!selectedConn) { box.innerHTML = '<h3>Pipe Connection</h3><p class="hint">This connection is no longer available.</p>'; return; }
       box.innerHTML = '<h3>Arrow Connection</h3><p class="hint">Click and hold the route to drag it. Its endpoints stay attached. Arrowheads are shown when Flow arrows is enabled.</p>' +
         '<label>Name / tag <input id="insp-conn-label" value="' + escapeHtml(selectedConn.label || '') + '" placeholder="e.g. Feed water"></label>' +
+        '<label>Arrow placement <select id="insp-conn-arrow">' +
+          [['end', 'Arrow at end'], ['start', 'Arrow at start'], ['both', 'Arrows at both ends'], ['middle', 'Arrow in the middle'], ['none', 'No arrow']].map(function (option) {
+            return '<option value="' + option[0] + '"' + ((selectedConn.arrowMode || 'end') === option[0] ? ' selected' : '') + '>' + option[1] + '</option>';
+          }).join('') + '</select></label>' +
         '<label>Route angle <select id="insp-conn-angle">' + [25, 30, 45, 60, 75, 90].map(function (angle) {
           return '<option value="' + angle + '"' + ((selectedConn.angle || 90) === angle ? ' selected' : '') + '>' + angle + '°</option>';
         }).join('') + '</select></label>' +
@@ -155,6 +189,7 @@
         '<p class="hint">Reverse changes the marker direction when Flow arrows are on.</p>' +
         '<button id="insp-del-conn" class="danger">Delete connection</button>';
       $('insp-conn-label').addEventListener('change', function (e) { editor.updateConnection(selectedConn.id, { label: e.target.value.trim() }); });
+      $('insp-conn-arrow').addEventListener('change', function (e) { editor.updateConnection(selectedConn.id, { arrowMode: e.target.value }); });
       $('insp-conn-angle').addEventListener('change', function (e) { editor.updateConnection(selectedConn.id, { angle: +e.target.value }); });
       $('insp-conn-system').addEventListener('change', function (e) { editor.setConnectionSystem(selectedConn.id, e.target.value); });
       $('insp-conn-reverse').addEventListener('change', function (e) { editor.updateConnection(selectedConn.id, { reversed: e.target.checked }); });
@@ -186,7 +221,7 @@
       return;
     }
     if (!el) {
-      box.innerHTML = '<h3>Inspector</h3><p class="hint">Select a symbol or text to edit it. Right-drag to box-select; middle-drag to pan.</p>';
+      box.innerHTML = '<h3>Inspector</h3><p class="hint">Select a symbol or text to edit it. Left-drag blank paper or right-drag anywhere to box-select; middle-drag to pan.</p>';
       return;
     }
     var sym = SYM.byId(el.symbolId);
@@ -292,8 +327,7 @@
     }
   });
 
-  // Start with the sample so the sheet is never empty on first open.
-  editor.loadJSON(SAMPLE.sampleData());
-  setStatus('Welcome — add symbols or text; right-drag to select and middle-drag to pan. Double-click a port for a floating pipe end.');
+  // Start with a clean sheet; the sample remains available from the toolbar.
+  setStatus('Blank sheet — add symbols or text. Left-drag blank paper to select; middle-drag to pan.');
   updateStatus();
 })();

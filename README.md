@@ -27,8 +27,7 @@ This is a static site, so it can be hosted directly on Cloudflare Pages with no 
 
 No API keys or application secrets are needed. The included `_headers` file sets basic browser security headers and conservative caching for the page and its static assets. To publish, the repository must be pushed to your GitHub account and connected to a Cloudflare account; this project cannot create that account or publish from here.
 
-The app opens with a sample **feed → pump → flow‑control → heater → separator** loop so you can
-see it working immediately. Press **▶ Sample** any time to reload it.
+The app opens to a blank sheet so you can start a new drawing immediately. Press the sample button any time to load the **feed → pump → flow-control → heater → separator** example.
 
 ## Target platforms
 
@@ -63,13 +62,12 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
   - **Piping → ISO 14617‑2 / ISO 10628‑2**: elbow, tee, reducer, flange, blind, flow arrow, line
     break, orifice plate, spectacle blind.
   The 48 curated symbols still carry legacy standard references; they have not yet been audited against current editions. Use the **standard filter** in the palette to show symbols by source/reference, not as a compliance certification.
-- **Editable pipe/arrow connections** — click and drag a route while holding the left mouse button to reposition its path without detaching endpoints; select it to set a name/tag, choose a 25°, 30°, 45°, 60°, 75°, or 90° route angle, reverse its arrowhead, or delete it. Floating endpoints remain draggable and connectable (`js/routing.js`, `js/editor.js`).
+- **Editable pipe/arrow connections** — click and drag a route while holding the left mouse button to reposition its path without detaching endpoints; select it to set a name/tag, choose where arrowheads appear (start, end, both, middle, or none), choose a 25°, 30°, 45°, 60°, 75°, or 90° route angle, reverse arrow direction, or delete it. Floating endpoints remain draggable and connectable (`js/routing.js`, `js/editor.js`).
 - **Adjustable flow arrows** — toggle them on and use the toolbar size slider to make arrows smaller or larger.
 - **SVG canvas editor** with drag/drop, grid snap, pan/zoom, move, click‑click and drag
-  connections, text annotations, right-drag box selection, middle-button panning, rotate, duplicate, and 60‑level undo/redo (`js/editor.js`).
+  connections, text annotations, left/right-drag box selection, middle-button panning, rotate, duplicate, and 60‑level undo/redo (`js/editor.js`).
 - **System color coding** for equipment and connections (Process, Steam, Cooling water, Instrument air, Fuel gas, Electrical, Drain/Waste); set a system in the inspector and matching equipment/lines use its color. Connections inherit a shared system from their equipment endpoints unless explicitly assigned another system.
-- **UI shell** — palette with search + standard filter, toolbar, inspector, status bar, file
-  I/O, PNG/SVG export (`index.html`, `css/style.css`, `js/app.js`).
+- **UI shell** — palette with search, standard filter, and component-type filter (pumps, measuring devices, valves, vessels, exchangers, and piping), plus toolbar, inspector, status bar, file I/O, and PNG/SVG export (`index.html`, `css/style.css`, `js/app.js`).
 - **Calculations seam** — `js/calc.js` exposes `PID_CALC` (pipe velocity, Reynolds number,
   orifice Δp) as a framework‑agnostic module; this is the hook for the future
   "calculations" feature (line sizing, relief load, control‑valve Cv, …).
@@ -79,7 +77,7 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
 - **Add:** drag a symbol from the left onto the sheet, or click it then click the sheet
   (Shift‑click to drop several). Press the toolbar **T** tool, then click the sheet to add editable text.
 - **Connect:** drag between blue ports, or click one port then another. Double-click a blue port, then click or drag on the sheet to place a floating pipe end; drag that end to a port to connect it. Click and drag a connection path to reposition its route.
-- **Move / pan / zoom:** drag a symbol or selected group; hold the middle mouse button and drag to pan; scroll to zoom. Right-drag on the sheet to box-select symbols and text.
+- **Move / pan / zoom:** drag a symbol or selected group; hold the middle mouse button and drag to pan; scroll to zoom. Drag on blank paper (or right-drag anywhere) to box-select symbols and text. Use the `○` view toggle to hide/show connector circles without disabling their connection hit areas.
 - **Edit:** select a symbol and set its Tag / Label / Rotation in the right‑hand inspector. Under **Connectors**, choose **Edit connectors** to drag a port, use **+ Add** then click the symbol to create one, or select a connector to change its coordinates/direction or delete it. Select a connection to set its tag/name, route angle, or arrow direction. Connector edits are saved per placed symbol; a connector used by a pipe cannot be deleted until that pipe is removed or reconnected.
 - **Keys:** `Del` delete · `R` rotate · `Ctrl+D` duplicate · `Ctrl+Z`/`Ctrl+Y` undo/redo ·
   `arrows` nudge (Shift = 1px) · `+`/`-` zoom · `Esc` cancel.

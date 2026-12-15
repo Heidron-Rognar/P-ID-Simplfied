@@ -87,10 +87,11 @@ portEditor.connections = [];
 ok(portEditor.removePort('test-el', customPort.id) && portEditor.portsFor(portEditor.elements[0]).length === sourcePortCount,
   'unused connector can be deleted');
 portEditor.connections = [{ id: 'conn-test', label: '', angle: 90, reversed: false }];
-ok(portEditor.updateConnection('conn-test', { label: 'Feed', angle: 45, reversed: true }) &&
-  portEditor.connections[0].label === 'Feed' && portEditor.connections[0].angle === 45 && portEditor.connections[0].reversed,
-  'connection name, route angle, and arrow reversal can be set');
+ok(portEditor.updateConnection('conn-test', { label: 'Feed', angle: 45, reversed: true, arrowMode: 'middle' }) &&
+  portEditor.connections[0].label === 'Feed' && portEditor.connections[0].angle === 45 && portEditor.connections[0].reversed && portEditor.connections[0].arrowMode === 'middle',
+  'connection name, route angle, arrow placement, and reversal can be set');
 ok(!portEditor.updateConnection('conn-test', { angle: 35 }), 'unsupported route angles are rejected');
+ok(!portEditor.updateConnection('conn-test', { arrowMode: 'random' }), 'unsupported arrow placement modes are rejected');
 portEditor.setElementsSystem(['test-el'], 'steam');
 portEditor.setConnectionSystem('conn-test', 'steam');
 ok(portEditor.elements[0].system === 'steam' && portEditor.connections[0].system === 'steam' && portEditor.systemColor('steam') === '#dc2626',
@@ -110,15 +111,48 @@ portEditor.updateText(newText.id, { text: 'Pump room', fontSize: 22, color: '#12
 var savedDrawing = JSON.parse(JSON.stringify(portEditor.toJSON()));
 ok(savedDrawing.texts[0].text === 'Pump room' && savedDrawing.texts[0].fontSize === 22 &&
   savedDrawing.elements[0].system === 'steam' && savedDrawing.connections[0].system === 'steam' &&
-  savedDrawing.connections[0].label === 'Feed' && savedDrawing.connections[0].angle === 45 && savedDrawing.connections[0].reversed,
+  savedDrawing.connections[0].label === 'Feed' && savedDrawing.connections[0].angle === 45 && savedDrawing.connections[0].reversed && savedDrawing.connections[0].arrowMode === 'middle',
   'text, system colors, and editable connection settings persist in drawing JSON');
+var selectionHarness = Object.create(Editor.prototype);
+selectionHarness.elements = [{ uid: 'box-el', x: 20, y: 20, w: 40, h: 40 }];
+selectionHarness.texts = []; selectionHarness.tempG = { innerHTML: '' }; selectionHarness.render = function () {};
+selectionHarness._toWorld = function (e) { return { x: e.wx, y: e.wy }; };
+selectionHarness.selectMany = function (uids, textIds) { this.boxSelection = { uids: uids, textIds: textIds }; };
+selectionHarness.onStatus = function () {};
+selectionHarness._onDown({ button: 2, wx: 10, wy: 10, preventDefault: function () {} });
+selectionHarness._onUp({ wx: 70, wy: 70 });
+ok(selectionHarness.boxSelection && selectionHarness.boxSelection.uids[0] === 'box-el',
+  'right-drag marquee selects enclosed equipment');
+selectionHarness._onDown({ button: 0, wx: 10, wy: 10, clientX: 10, clientY: 10, shiftKey: false,
+  target: { closest: function () { return null; } } });
+ok(selectionHarness._drag && selectionHarness._drag.type === 'marquee', 'left-drag on blank paper starts a selection box');
+selectionHarness._onUp({ wx: 70, wy: 70 });
+ok(selectionHarness.boxSelection && selectionHarness.boxSelection.uids[0] === 'box-el',
+  'left-drag selection box selects enclosed equipment');
+
+var dragHarness = Object.create(Editor.prototype);
+dragHarness.svg = { setPointerCapture: function () {} };
+dragHarness.elements = []; dragHarness.texts = []; dragHarness.connections = [{ id: 'drag-conn' }];
+dragHarness._uid = 1; dragHarness._connUid = 2; dragHarness._textUid = 1; dragHarness._undo = []; dragHarness._redo = [];
+dragHarness.view = { x: 0, y: 0, zoom: 1 }; dragHarness.tempG = { innerHTML: '' };
+dragHarness._toWorld = function (e) { return { x: e.wx, y: e.wy }; };
+dragHarness.render = function () {}; dragHarness.onChange = function () {}; dragHarness.onSelect = function () {}; dragHarness.onStatus = function () {};
+dragHarness.selectConn = function (id) { this.selectedConnId = id; };
+var connectionTarget = { getAttribute: function () { return 'drag-conn'; } };
+dragHarness._onDown({ button: 0, pointerId: 1, wx: 20, wy: 30, preventDefault: function () {},
+  target: { closest: function (selector) { return selector === '[data-conn]' ? connectionTarget : null; } } });
+dragHarness._onMove({ wx: 47, wy: 61 });
+dragHarness._onUp({ wx: 47, wy: 61 });
+ok(dragHarness.connections[0].routeShiftX === 27 && dragHarness.connections[0].routeShiftY === 31,
+  'left-click dragging an existing connection moves its route in both axes');
+
 var loader = Object.create(Editor.prototype);
 loader.elements = []; loader.connections = []; loader.texts = []; loader._uid = 1; loader._connUid = 1; loader._textUid = 1;
 loader.render = function () {}; loader.onChange = function () {}; loader.onSelect = function () {};
 loader._pushUndo = function () {}; loader.fit = function () {};
 loader.loadJSON(savedDrawing);
 ok(loader.texts[0].text === 'Pump room' && loader.elements[0].system === 'steam' &&
-  loader.connections[0].angle === 45 && loader.connections[0].reversed,
+  loader.connections[0].angle === 45 && loader.connections[0].reversed && loader.connections[0].arrowMode === 'middle',
   'saved annotations and system/connection options restore when opening a drawing');
 
 /* 3. sample loads and all ports resolve */
@@ -162,6 +196,13 @@ ok(floatingRoute.length >= 3 && floatingRoute[floatingRoute.length - 1].x === 10
     points.every(function (p) { return Number.isFinite(p.x) && Number.isFinite(p.y); }),
     'angled connector route stays finite and reaches both ports at ' + angle + ' degrees');
 });
+var baseDragRoute = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 120, y: 80 }, 'E', 'W', 45, 0);
+var shiftedDragRoute = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 120, y: 80 }, 'E', 'W', 45, 0, 15, -20);
+ok(shiftedDragRoute[0].x === 0 && shiftedDragRoute[0].y === 0 &&
+  shiftedDragRoute[shiftedDragRoute.length - 1].x === 120 && shiftedDragRoute[shiftedDragRoute.length - 1].y === 80 &&
+  Math.abs((shiftedDragRoute[2].x - baseDragRoute[2].x) - 15) < 0.01 &&
+  Math.abs((shiftedDragRoute[2].y - baseDragRoute[2].y) + 20) < 0.01,
+  'manual route shifts move the line body while keeping both endpoints attached');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

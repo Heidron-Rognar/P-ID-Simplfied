@@ -33,6 +33,7 @@
   </nav>
   <div class="view-opts" aria-label="View options">
     <label title="Toggle grid snapping"><input type="checkbox" id="chk-snap" checked aria-label="Snap">⌖</label>
+    <label title="Show or hide connector circles"><input type="checkbox" id="chk-ports" checked aria-label="Connector circles">○</label>
     <label title="Toggle grid"><input type="checkbox" id="chk-grid" checked aria-label="Grid">▦</label>
     <label title="Toggle flow arrows"><input type="checkbox" id="chk-arrow" aria-label="Flow arrows">➤</label>
     <label class="arrow-size" title="Flow arrow size"><span aria-hidden="true">↗</span><input type="range" id="arrow-size" min="2" max="10" step="0.5" value="4" aria-label="Flow arrow size"></label>
@@ -45,6 +46,7 @@
       <h2>Symbol Library</h2>
       <input id="search" type="search" placeholder="Search symbols…" aria-label="Search symbols">
       <select id="std-filter" aria-label="Filter by standard" title="Filter by drawing standard"></select>
+      <select id="component-filter" aria-label="Filter by component type" title="Filter by component type"></select>
     </div>
     <div id="palette"></div>
     <p class="palette-foot">ISA-style basic symbols. Drag onto the sheet or click to place.</p>
@@ -68,7 +70,7 @@
       <ul>
         <li><strong>Add:</strong> drag/click a symbol to place it, or use the toolbar T tool to place editable text.</li>
         <li><strong>Connect:</strong> drag between blue ports, or click one port then another. Double-click a blue port, then click or drag on the sheet to place a floating pipe end; drag that end to a port to connect it. Click and hold a connection route to move it.</li>
-        <li><strong>Move:</strong> drag a symbol or right-drag a selection box; middle mouse drag pans. Scroll to zoom.</li>
+        <li><strong>Move:</strong> drag a symbol; drag blank paper (or right-drag anywhere) to box-select. Middle mouse drag pans; scroll to zoom.</li>
         <li><strong>Edit:</strong> select a symbol to edit its tag/label/rotation. Use the inspector’s Connectors tools to add, move, change, or delete its ports.</li>
         <li><strong>Keys:</strong> Del delete · R rotate · Ctrl+D duplicate · Ctrl+Z/Y undo/redo · arrows nudge · Esc cancel.</li>
       </ul>
