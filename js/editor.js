@@ -39,6 +39,15 @@
       .replace(/(fill\s*:\s*)(#fff(?:fff)?|white)(?=\s*(?:;|$))/gi, '$1' + pale);
   }
 
+  function parsePathPoints(path) {
+    var values = String(path || '').match(/-?(?:\d+\.?\d*|\.\d+)/g) || [];
+    var points = [];
+    for (var i = 0; i + 1 < values.length; i += 2) {
+      points.push({ x: +values[i], y: +values[i + 1] });
+    }
+    return points;
+  }
+
   function Editor(svgEl, opts) {
     opts = opts || {};
     this.svg = svgEl;
@@ -371,7 +380,7 @@
     var c = this.connections.filter(function (item) { return item.id === cid; })[0];
     if (!c) return false;
     var angle = changes.angle == null ? null : +changes.angle;
-    if (angle != null && [25, 30, 45, 60, 75, 90].indexOf(angle) < 0) return false;
+    if (angle != null && [0, 25, 30, 45, 60, 75, 90].indexOf(angle) < 0) return false;
     if (changes.system && !SYSTEM_MAP[changes.system]) return false;
     if (changes.arrowMode != null && ['end', 'start', 'both', 'middle', 'none'].indexOf(changes.arrowMode) < 0) return false;
     this._pushUndo();
@@ -500,7 +509,7 @@
                    toEl: c.toEl || null, toPort: c.toPort || null };
       if (c.label) conn.label = String(c.label);
       if (SYSTEM_MAP[c.system]) conn.system = c.system;
-      if ([25, 30, 45, 60, 75, 90].indexOf(+c.angle) >= 0) conn.angle = +c.angle;
+      if ([0, 25, 30, 45, 60, 75, 90].indexOf(+c.angle) >= 0) conn.angle = +c.angle;
       if (Number.isFinite(+c.routeOffset)) conn.routeOffset = +c.routeOffset;
       if (Number.isFinite(+c.routeShiftX)) conn.routeShiftX = +c.routeShiftX;
       if (Number.isFinite(+c.routeShiftY)) conn.routeShiftY = +c.routeShiftY;
@@ -534,10 +543,12 @@
         var portB = self.portsFor(b).filter(function (p) { return p.id === c.toPort; })[0];
         if (!portB) return;
         end = RT.portWorld(b, portB);
-        pts = c.angle || c.routeOffset || c.routeShiftX || c.routeShiftY ? RT.routePointsAtAngle(wa, end, wa.dir, end.dir, c.angle || 90, c.routeOffset, c.routeShiftX, c.routeShiftY) : RT.routePoints(wa, end, wa.dir, end.dir);
+        var hasRouteOverride = c.angle != null || c.routeOffset != null || c.routeShiftX != null || c.routeShiftY != null;
+        pts = hasRouteOverride ? RT.routePointsAtAngle(wa, end, wa.dir, end.dir, c.angle == null ? 90 : c.angle, c.routeOffset, c.routeShiftX, c.routeShiftY) : RT.routePoints(wa, end, wa.dir, end.dir);
       } else {
         end = { x: c.endX, y: c.endY };
-        pts = c.angle || c.routeOffset || c.routeShiftX || c.routeShiftY ? RT.routePointsAtAngle(wa, end, wa.dir, 'W', c.angle || 90, c.routeOffset, c.routeShiftX, c.routeShiftY) : RT.routePoints(wa, end, wa.dir, 'W');
+        var hasRouteOverride = c.angle != null || c.routeOffset != null || c.routeShiftX != null || c.routeShiftY != null;
+        pts = hasRouteOverride ? RT.routePointsAtAngle(wa, end, wa.dir, 'W', c.angle == null ? 90 : c.angle, c.routeOffset, c.routeShiftX, c.routeShiftY) : RT.routePoints(wa, end, wa.dir, 'W');
       }
       var path = document.createElementNS(SVGNS, 'path');
       path.setAttribute('d', RT.pointsToPath(pts));
@@ -687,6 +698,48 @@
   };
 
   /* ---------- pointer interaction ---------- */
+  Editor.prototype._routeDragInfo = function (conn, pathData, worldPoint) {
+    var points = parsePathPoints(pathData), best = null;
+    if (points.length < 2) return null;
+    for (var i = 0; i < points.length - 1; i++) {
+      var a = points[i], b = points[i + 1], dx = b.x - a.x, dy = b.y - a.y;
+      var lengthSq = dx * dx + dy * dy;
+      if (lengthSq < 1) continue;
+      var horizontal = Math.abs(dx) >= Math.abs(dy);
+      var t = Math.max(0, Math.min(1, ((worldPoint.x - a.x) * dx + (worldPoint.y - a.y) * dy) / lengthSq));
+      var px = a.x + t * dx, py = a.y + t * dy;
+      var distance = Math.hypot(worldPoint.x - px, worldPoint.y - py);
+      if (!best || distance < best.distance) best = { horizontal: horizontal, coord: horizontal ? (a.y + b.y) / 2 : (a.x + b.x) / 2, distance: distance };
+    }
+    if (!best) return null;
+    var from = this.getElement(conn.fromEl);
+    var fromPort = from && this.portsFor(from).filter(function (p) { return p.id === conn.fromPort; })[0];
+    if (!fromPort) return null;
+    var start = RT.portWorld(from, fromPort), end, endDir = 'W';
+    if (conn.toEl) {
+      var to = this.getElement(conn.toEl);
+      var toPort = to && this.portsFor(to).filter(function (p) { return p.id === conn.toPort; })[0];
+      if (!toPort) return null;
+      end = RT.portWorld(to, toPort); endDir = end.dir;
+    } else end = { x: conn.endX, y: conn.endY };
+
+    var angle = best.horizontal ? 0 : 90;
+    var base = RT.routePointsAtAngle(start, end, start.dir, endDir, angle, 0, 0, 0);
+    var laneCoord = null, laneLength = -1;
+    for (var j = 1; j < base.length - 2; j++) {
+      var p0 = base[j], p1 = base[j + 1];
+      var segmentLength = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      var laneMatches = best.horizontal ? Math.abs(p1.y - p0.y) < 0.5 : Math.abs(p1.x - p0.x) < 0.5;
+      if (laneMatches && segmentLength > laneLength) {
+        laneLength = segmentLength;
+        laneCoord = best.horizontal ? (p0.y + p1.y) / 2 : (p0.x + p1.x) / 2;
+      }
+    }
+    if (laneCoord == null) laneCoord = best.coord;
+    return { angle: angle, axis: best.horizontal ? 'y' : 'x',
+      offset: best.horizontal ? best.coord - laneCoord : laneCoord - best.coord };
+  };
+
   Editor.prototype._onDown = function (e) {
     if (e.pointerId != null && this.svg.setPointerCapture) {
       try { this.svg.setPointerCapture(e.pointerId); } catch (ignore) { /* capture is optional */ }
@@ -816,22 +869,28 @@
       var connectionModel = this.connections.filter(function (item) { return item.id === connectionId; })[0];
       if (!connectionModel) return;
       var connectionBefore = this._snapshot();
+      var routeDrag = this._routeDragInfo(connectionModel, connEl.getAttribute('d'), w) ||
+        { angle: 90, axis: 'x', offset: connectionModel.routeOffset || 0 };
       this.selectConn(connectionId);
       this._drag = { type: 'conn-move', id: connectionId, start: w, before: connectionBefore,
-        startShiftX: connectionModel.routeShiftX || 0, startShiftY: connectionModel.routeShiftY || 0, moved: false };
+        angle: routeDrag.angle, axis: routeDrag.axis, startOffset: routeDrag.offset, moved: false };
+      e.preventDefault();
       return;
     }
     if (elG) {
       var el = this.getElement(elG.getAttribute('data-uid'));
       if (el) {
+        e.preventDefault();
         if (this.selectedIds.length + this.selectedTextIds.length > 1 && this.selectedIds.indexOf(el.uid) >= 0) {
           var originals = this.selectedIds.map(function (uid) { var selected = this.getElement(uid); return selected && { uid: uid, x: selected.x, y: selected.y }; }, this).filter(Boolean);
           var textOriginals = this.selectedTextIds.map(function (id) { var selectedText = this.getText(id); return selectedText && { id: id, x: selectedText.x, y: selectedText.y }; }, this).filter(Boolean);
           this._drag = { type: 'move-many', uids: this.selectedIds.slice(), textIds: this.selectedTextIds.slice(), originals: originals, textOriginals: textOriginals, start: w, before: this._snapshot(), moved: false };
         } else {
           var beforeMove = this._snapshot();
-          this.select(el.uid);
+          this.selectedId = el.uid; this.selectedIds = [el.uid]; this.selectedConnId = null; this.selectedPort = null;
+          this.selectedTextId = null; this.selectedTextIds = [];
           this._drag = { type: 'move', uid: el.uid, start: w, origX: el.x, origY: el.y, before: beforeMove, moved: false };
+          this.render(); this.onSelect();
         }
         return;
       }
@@ -890,11 +949,13 @@
     } else if (this._drag.type === 'conn-move') {
       var routeConn = this.connections.filter(function (item) { return item.id === this._drag.id; }, this)[0];
       if (!routeConn) return;
-      var routeDx = w.x - this._drag.start.x, routeDy = w.y - this._drag.start.y;
-      if (Math.hypot(routeDx, routeDy) > 2) this._drag.moved = true;
+      var routeDelta = this._drag.axis === 'y' ? w.y - this._drag.start.y : w.x - this._drag.start.x;
+      if (this.snap) routeDelta = Math.round(routeDelta / this.gridSize) * this.gridSize;
+      if (Math.abs(routeDelta) > 2) this._drag.moved = true;
       if (!this._drag.moved) return;
-      routeConn.routeShiftX = this._drag.startShiftX + routeDx;
-      routeConn.routeShiftY = this._drag.startShiftY + routeDy;
+      routeConn.angle = this._drag.angle;
+      routeConn.routeOffset = this._drag.startOffset + (this._drag.axis === 'y' ? routeDelta : -routeDelta);
+      delete routeConn.routeShiftX; delete routeConn.routeShiftY;
       this.render(); this.onChange();
     } else if (this._drag.type === 'port-move') {
       var portOwner = this.getElement(this._drag.uid); if (!portOwner) return;
@@ -1038,7 +1099,7 @@
         if (this._undo.length > 60) this._undo.shift();
         this._redo = [];
         this.onChange();
-        this.onStatus('Connection route moved; its endpoints remain attached.');
+        this.onStatus('Orthogonal route segment moved; its endpoints remain attached.');
       }
       this.onSelect();
     } else if (this._drag.type === 'freeconn') {

@@ -108,6 +108,8 @@ var newText = portEditor.addText(120, 90);
 ok(newText.id === 'txt1' && newText.text === 'Text', 'text tool creates selectable text annotations');
 portEditor.updateText(newText.id, { text: 'Pump room', fontSize: 22, color: '#123456' });
 var savedDrawing = JSON.parse(JSON.stringify(portEditor.toJSON()));
+ok(portEditor.updateConnection('conn-test', { angle: 0 }) && portEditor.connections[0].angle === 0,
+  'a horizontal zero-degree route angle is accepted');
 ok(savedDrawing.texts[0].text === 'Pump room' && savedDrawing.texts[0].fontSize === 22 &&
   savedDrawing.elements[0].system === 'steam' && savedDrawing.connections[0].system === 'steam' &&
   savedDrawing.connections[0].label === 'Feed' && savedDrawing.connections[0].angle === 45 && savedDrawing.connections[0].reversed && savedDrawing.connections[0].arrowMode === 'middle',
@@ -129,6 +131,22 @@ selectionHarness._onUp({ wx: 70, wy: 70 });
 ok(selectionHarness.boxSelection && selectionHarness.boxSelection.uids[0] === 'box-el',
   'left-drag selection box selects enclosed equipment');
 
+var moveHarness = Object.create(Editor.prototype);
+moveHarness.svg = { setPointerCapture: function () {} };
+moveHarness.elements = [{ uid: 'move-el', symbolId: 'gate-valve', x: 100, y: 120, w: 80, h: 80 }];
+moveHarness.texts = []; moveHarness.connections = []; moveHarness.selectedIds = []; moveHarness.selectedTextIds = [];
+moveHarness._undo = []; moveHarness._redo = []; moveHarness._uid = 2; moveHarness._connUid = 1; moveHarness._textUid = 1;
+moveHarness.snap = false; moveHarness._toWorld = function (e) { return { x: e.wx, y: e.wy }; };
+moveHarness._snapshot = function () { return 'before move'; };
+moveHarness.render = function () {}; moveHarness.onChange = function () {}; moveHarness.onSelect = function () {};
+var elementTarget = { getAttribute: function () { return 'move-el'; } };
+moveHarness._onDown({ button: 0, pointerId: 2, wx: 130, wy: 150, preventDefault: function () {},
+  target: { closest: function (selector) { return selector === '[data-uid]' ? elementTarget : null; } } });
+moveHarness._onMove({ wx: 150, wy: 180 });
+moveHarness._onUp({ wx: 150, wy: 180 });
+ok(moveHarness.elements[0].x === 120 && moveHarness.elements[0].y === 150,
+  'pressing and dragging an element body moves it while keeping the drag latched');
+
 var dragHarness = Object.create(Editor.prototype);
 dragHarness.svg = { setPointerCapture: function () {} };
 dragHarness.elements = []; dragHarness.texts = []; dragHarness.connections = [{ id: 'drag-conn' }];
@@ -137,13 +155,15 @@ dragHarness.view = { x: 0, y: 0, zoom: 1 }; dragHarness.tempG = { innerHTML: '' 
 dragHarness._toWorld = function (e) { return { x: e.wx, y: e.wy }; };
 dragHarness.render = function () {}; dragHarness.onChange = function () {}; dragHarness.onSelect = function () {}; dragHarness.onStatus = function () {};
 dragHarness.selectConn = function (id) { this.selectedConnId = id; };
-var connectionTarget = { getAttribute: function () { return 'drag-conn'; } };
+dragHarness._routeDragInfo = function () { return { angle: 0, axis: 'y', offset: 10 }; };
+var connectionTarget = { getAttribute: function (name) { return name === 'd' ? 'M20 30 L100 30' : 'drag-conn'; } };
 dragHarness._onDown({ button: 0, pointerId: 1, wx: 20, wy: 30, preventDefault: function () {},
   target: { closest: function (selector) { return selector === '[data-conn]' ? connectionTarget : null; } } });
 dragHarness._onMove({ wx: 47, wy: 61 });
 dragHarness._onUp({ wx: 47, wy: 61 });
-ok(dragHarness.connections[0].routeShiftX === 27 && dragHarness.connections[0].routeShiftY === 31,
-  'left-click dragging an existing connection moves its route in both axes');
+ok(dragHarness.connections[0].angle === 0 && dragHarness.connections[0].routeOffset === 41 &&
+  dragHarness.connections[0].routeShiftX === undefined && dragHarness.connections[0].routeShiftY === undefined,
+  'dragging a horizontal route segment changes only its vertical lane offset');
 
 var loader = Object.create(Editor.prototype);
 loader.elements = []; loader.connections = []; loader.texts = []; loader._uid = 1; loader._connUid = 1; loader._textUid = 1;
@@ -162,13 +182,46 @@ ok(Math.round(pt.x) === 40 && Math.round(pt.y) === 0, 'rotatePoint (0,40)@90 in 
 var floatingRoute = RT.routePoints({ x: 0, y: 0 }, { x: 100, y: 50 }, 'E', 'W');
 ok(floatingRoute.length >= 3 && floatingRoute[floatingRoute.length - 1].x === 100 && floatingRoute[floatingRoute.length - 1].y === 50,
   'route from a port to a floating endpoint reaches the free endpoint');
-[25, 30, 45, 60, 75, 90].forEach(function (angle) {
+[0, 25, 30, 45, 60, 75, 90].forEach(function (angle) {
   var points = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 120, y: 80 }, 'E', 'W', angle, 12);
   ok(points.length >= 2 && points[0].x === 0 && points[0].y === 0 &&
     points[points.length - 1].x === 120 && points[points.length - 1].y === 80 &&
     points.every(function (p) { return Number.isFinite(p.x) && Number.isFinite(p.y); }),
     'angled connector route stays finite and reaches both ports at ' + angle + ' degrees');
 });
+[0, 90].forEach(function (angle) {
+  var axisRoute = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 120, y: 80 }, 'E', 'W', angle, 18);
+  ok(axisRoute.slice(1).every(function (point, i) {
+    var prev = axisRoute[i];
+    return Math.abs(point.x - prev.x) < 0.01 || Math.abs(point.y - prev.y) < 0.01;
+  }), 'cardinal route angle ' + angle + ' keeps every leg horizontal or vertical');
+});
+var routeEditor = Object.create(Editor.prototype);
+routeEditor.elements = [
+  { uid: 'route-a', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80 },
+  { uid: 'route-b', symbolId: 'gate-valve', x: 200, y: 100, w: 80, h: 80 }
+];
+var routeModel = { fromEl: 'route-a', fromPort: 'out', toEl: 'route-b', toPort: 'in' };
+var routeStart = RT.portWorld(routeEditor.elements[0], SYM.byId('gate-valve').ports[1]);
+var routeEnd = RT.portWorld(routeEditor.elements[1], SYM.byId('gate-valve').ports[0]);
+var routePath = RT.pointsToPath(RT.routePoints(routeStart, routeEnd, routeStart.dir, routeEnd.dir));
+var horizontalDrag = routeEditor._routeDragInfo(routeModel, routePath, { x: 130, y: 40 });
+var verticalDrag = routeEditor._routeDragInfo(routeModel, routePath, { x: 176, y: 90 });
+ok(horizontalDrag && horizontalDrag.axis === 'y' && horizontalDrag.angle === 0 &&
+  verticalDrag && verticalDrag.axis === 'x' && verticalDrag.angle === 90,
+  'route segment hit-testing identifies horizontal and vertical segments independently');
+var movedHorizontal = RT.routePointsAtAngle(routeStart, routeEnd, routeStart.dir, routeEnd.dir, horizontalDrag.angle, horizontalDrag.offset + 20);
+var movedVertical = RT.routePointsAtAngle(routeStart, routeEnd, routeStart.dir, routeEnd.dir, verticalDrag.angle, verticalDrag.offset - 20);
+function isOrthogonal(points) {
+  return points.slice(1).every(function (point, i) {
+    var previous = points[i];
+    return Math.abs(point.x - previous.x) < 0.01 || Math.abs(point.y - previous.y) < 0.01;
+  });
+}
+ok(isOrthogonal(movedHorizontal) && isOrthogonal(movedVertical) &&
+  movedHorizontal[0].x === routeStart.x && movedHorizontal[0].y === routeStart.y &&
+  movedVertical[movedVertical.length - 1].x === routeEnd.x && movedVertical[movedVertical.length - 1].y === routeEnd.y,
+  'segment dragging moves routes perpendicularly without diagonal kinks or detached endpoints');
 var baseDragRoute = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 120, y: 80 }, 'E', 'W', 45, 0);
 var shiftedDragRoute = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 120, y: 80 }, 'E', 'W', 45, 0, 15, -20);
 ok(shiftedDragRoute[0].x === 0 && shiftedDragRoute[0].y === 0 &&
