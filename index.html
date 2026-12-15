@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>P&ID Simplified — Piping &amp; Instrumentation Diagram Editor</title>
-<link rel="stylesheet" href="css/style.css?v=20261215-hover-ports">
+<link rel="stylesheet" href="css/style.css?v=20261215-sheet-scale-selector">
 </head>
 <body>
 <header class="topbar">
@@ -33,6 +33,7 @@
     <button id="btn-export-png" title="Export as PNG" aria-label="Export PNG">▧</button>
   </nav>
   <div class="view-opts" aria-label="View options">
+    <label class="scale-control" title="Change on-screen scale; drawing geometry and dimensions stay unchanged"><span>Scale</span><select id="scale-select" aria-label="Drawing view scale"><option value="50" selected>1:50</option><option value="100">1:100</option><option value="500">1:500</option><option value="1000">1:1000</option></select></label>
     <label title="Toggle grid snapping"><input type="checkbox" id="chk-snap" checked aria-label="Snap">⌖</label>
     <label title="Show connector nodes when hovering or selecting a component"><input type="checkbox" id="chk-ports" checked aria-label="Show connector nodes on hover or selection">○</label>
     <label title="Toggle grid"><input type="checkbox" id="chk-grid" checked aria-label="Grid">▦</label>
@@ -74,6 +75,7 @@
         <li><strong>Add:</strong> drag/click a symbol to place it, or use the toolbar T tool to place editable text.</li>
         <li><strong>Connect:</strong> hover or select a component to reveal its blue ports. Drag between ports, or click one port then another. Double-click a port to start a floating pipe; drag its free end onto a port to connect. Click and drag a route segment to move it horizontally or vertically.</li>
         <li><strong>Dimensions / sizes:</strong> use ↔ and click two points; the dimension is placed automatically and prompts for a value in mm. The first dimension sets a global drawing scale, later values use it by default, and dimensions can be dragged or double-clicked to edit their value. Pipe connections highlight blue on hover and can be selected along their body as endpoints. Endpoints also snap to nearby ports and symbol edges. Use DN to assign a nominal size such as DN50 to a pipe.</li>
+        <li><strong>Scale:</strong> choose 1:50, 1:100, 1:500, or 1:1000 (default 1:50). This changes on-screen zoom only; geometry and dimension values stay unchanged.</li>
         <li><strong>Move:</strong> drag a symbol; drag blank paper (or right-drag anywhere) to box-select. Middle mouse drag pans; scroll to zoom.</li>
         <li><strong>Edit:</strong> select a symbol to edit its tag/label/rotation. Use the inspector’s Connectors tools to add, move, change, or delete its ports.</li>
         <li><strong>Keys:</strong> Del delete · R rotate · Ctrl+D duplicate · Ctrl+Z/Y undo/redo · arrows nudge · Esc cancel.</li>
@@ -87,8 +89,8 @@
 <script src="js/equinor-symbols.js"></script>
 <script src="js/iso10628-symbols.js"></script>
 <script src="js/routing.js?v=20261215-dimensions-dn"></script>
-<script src="js/editor.js?v=20261215-scale-first-dimensions"></script>
+<script src="js/editor.js?v=20261215-view-scale-presets"></script>
 <script src="js/calc.js"></script>
-<script src="js/app.js?v=20261215-scale-first-dimensions"></script>
+<script src="js/app.js?v=20261215-view-scale-presets"></script>
 </body>
 </html>
