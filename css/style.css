@@ -80,17 +80,12 @@ body {
 .panel-head input[type=search] {
   width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; font-size: 13px;
 }
+.filter-label { display: block; margin-top: 8px; color: var(--muted); font-size: 10px; font-weight: 600; }
 .panel-head select {
   width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; font-size: 12px;
   background: var(--panel-2); color: var(--ink); margin-top: 7px; cursor: pointer;
 }
 #palette { flex: 1 1 auto; overflow-y: auto; padding: 10px; }
-.cat-bar { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
-.cat-btn {
-  font-size: 11px; padding: 4px 9px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--line); background: var(--panel-2); color: var(--muted);
-}
-.cat-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 .palette-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .palette-item {

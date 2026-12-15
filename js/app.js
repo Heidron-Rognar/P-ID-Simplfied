@@ -1,10 +1,8 @@
-/* App shell — palette, toolbar, inspector, status bar, file I/O.
- * Wires PID_SYMBOLS + PID_EDITOR + PID_SAMPLE together.
- */
+/* App shell — palette, toolbar, inspector, status bar, file I/O. */
 (function () {
   'use strict';
 
-  var SYM = window.PID_SYMBOLS, SAMPLE = window.PID_SAMPLE;
+  var SYM = window.PID_SYMBOLS;
   var editor = new window.PID_EDITOR(document.getElementById('canvas'), {
     onChange: updateStatus,
     onSelect: renderInspector,
@@ -16,7 +14,6 @@
   var search = document.getElementById('search');
   var stdFilter = document.getElementById('std-filter');
   var componentFilter = document.getElementById('component-filter');
-  var activeCat = 'All';
 
   function componentType(symbol) {
     var category = (symbol.category || '').toLowerCase();
@@ -39,8 +36,9 @@
       ['compressors', 'Compressors / fans'], ['piping', 'Piping / fittings'], ['other', 'Other components']
     ];
     componentFilter.innerHTML = options.map(function (option) {
-      return '<option value="' + option[0] + '"' + (option[0] === current ? ' selected' : '') + '>' + option[1] + '</option>';
+      return '<option value="' + option[0] + '">' + option[1] + '</option>';
     }).join('');
+    componentFilter.value = options.some(function (option) { return option[0] === current; }) ? current : 'All';
   }
   componentFilter.addEventListener('change', function () { buildPalette(); });
 
@@ -55,22 +53,10 @@
 
   function buildPalette() {
     palette.innerHTML = '';
-    var cats = ['All'].concat(SYM.categories());
-    var catBar = document.createElement('div');
-    catBar.className = 'cat-bar';
-    cats.forEach(function (c) {
-      var b = document.createElement('button');
-      b.textContent = c; b.className = 'cat-btn' + (c === activeCat ? ' active' : '');
-      b.onclick = function () { activeCat = c; buildPalette(); };
-      catBar.appendChild(b);
-    });
-    palette.appendChild(catBar);
-
     var q = (search.value || '').toLowerCase();
     var grid = document.createElement('div');
     grid.className = 'palette-grid';
     SYM.SYMBOLS.forEach(function (s) {
-      if (activeCat !== 'All' && s.category !== activeCat) return;
       if (stdFilter.value !== 'All' && s.standard !== stdFilter.value) return;
       if (componentFilter.value !== 'All' && componentType(s) !== componentFilter.value) return;
       if (q && (s.name + ' ' + s.id + ' ' + (s.reg || '') + ' ' + (s.isoGroup || '') + ' ' + s.category + ' ' + s.standard).toLowerCase().indexOf(q) < 0) return;
@@ -127,7 +113,6 @@
   $('btn-zoom-in').onclick = function () { editor.zoomBy(1.25); };
   $('btn-zoom-out').onclick = function () { editor.zoomBy(0.8); };
   $('btn-fit').onclick = function () { editor.fit(); };
-  $('btn-sample').onclick = function () { editor.loadJSON(SAMPLE.sampleData()); setStatus('Sample P&ID loaded — drag between blue ports, or double-click a port to start a floating pipe.'); };
   $('btn-clear').onclick = function () { if (confirm('Clear the whole sheet?')) editor.clearAll(); };
   $('btn-export-svg').onclick = function () { download('pid-drawing.svg', editor.exportSVG(), 'image/svg+xml'); };
   $('btn-export-png').onclick = function () {
@@ -327,7 +312,7 @@
     }
   });
 
-  // Start with a clean sheet; the sample remains available from the toolbar.
+  // Start with a clean sheet; drawings are opened explicitly by the user.
   setStatus('Blank sheet — add symbols or text. Left-drag blank paper to select; middle-drag to pan.');
   updateStatus();
 })();

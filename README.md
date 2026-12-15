@@ -27,7 +27,7 @@ This is a static site, so it can be hosted directly on Cloudflare Pages with no 
 
 No API keys or application secrets are needed. The included `_headers` file sets basic browser security headers and conservative caching for the page and its static assets. To publish, the repository must be pushed to your GitHub account and connected to a Cloudflare account; this project cannot create that account or publish from here.
 
-The app opens to a blank sheet so you can start a new drawing immediately. Press the sample button any time to load the **feed → pump → flow-control → heater → separator** example.
+The app always opens to a blank sheet. No example drawing is loaded or included; open a saved JSON drawing explicitly when you want to continue existing work.
 
 ## Target platforms
 
@@ -93,12 +93,10 @@ Drawings are plain JSON:
   "texts": [{ "id": "txt1", "x": 120, "y": 100, "text": "Process Area", "fontSize": 16, "color": "#1f2937" }] }
 ```
 
-`examples/sample-feed-loop.json` is a ready‑to‑open drawing.
-
 ## Tests
 
 ```bash
-node tests/test-logic.js   # logic, imported-symbol, sample, and routing checks
+node tests/test-logic.js   # logic, imported-symbol, and routing checks
 python3 tools/convert_mxgraph_shapes.py  # regenerate js/legacy-symbols.js from the source XML
 python3 tools/convert_equinor_symbols.py  # regenerate js/equinor-symbols.js from the pinned JSON
 python3 tools/convert_pfdstudio_iso.py   # regenerate js/iso10628-symbols.js from the CC BY-SA source
@@ -121,9 +119,7 @@ tools/convert_equinor_symbols.py regenerates the Equinor import
 tools/convert_pfdstudio_iso.py regenerates the ISO symbol import
 js/routing.js      orthogonal pipe routing (PID_ROUTING)
 js/editor.js       SVG canvas editor (PID_EDITOR)
-js/sample.js       demo drawing (PID_SAMPLE)
 js/calc.js         engineering-calc seam for future features (PID_CALC)
 js/app.js          palette / toolbar / inspector wiring (browser shell)
 tests/test-logic.js  headless data/routing/standards tests
-examples/           sample drawings
 ```

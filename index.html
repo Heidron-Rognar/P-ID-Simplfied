@@ -22,7 +22,6 @@
     <button id="btn-zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
     <button id="btn-fit" title="Fit sheet to view" aria-label="Fit to view">⤢</button>
     <span class="sep"></span>
-    <button id="btn-sample" title="Load sample drawing" aria-label="Load sample">▶</button>
     <button id="btn-clear" title="Clear drawing" aria-label="Clear drawing">×</button>
     <span class="sep"></span>
     <button id="btn-save" title="Save drawing as JSON" aria-label="Save JSON">⇩</button>
@@ -45,8 +44,10 @@
     <div class="panel-head">
       <h2>Symbol Library</h2>
       <input id="search" type="search" placeholder="Search symbols…" aria-label="Search symbols">
+      <label class="filter-label" for="std-filter">Standard</label>
       <select id="std-filter" aria-label="Filter by standard" title="Filter by drawing standard"></select>
-      <select id="component-filter" aria-label="Filter by component type" title="Filter by component type"></select>
+      <label class="filter-label" for="component-filter">Component type</label>
+      <select id="component-filter" aria-label="Filter by component type" title="Filter by component type"><option value="All">All components</option></select>
     </div>
     <div id="palette"></div>
     <p class="palette-foot">ISA-style basic symbols. Drag onto the sheet or click to place.</p>
@@ -84,7 +85,6 @@
 <script src="js/iso10628-symbols.js"></script>
 <script src="js/routing.js"></script>
 <script src="js/editor.js"></script>
-<script src="js/sample.js"></script>
 <script src="js/calc.js"></script>
 <script src="js/app.js"></script>
 </body>
