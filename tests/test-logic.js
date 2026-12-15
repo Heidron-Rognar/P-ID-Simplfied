@@ -110,6 +110,13 @@ ok(darkThemeMarkup.indexOf('fill="#f3e9e7"') >= 0 && darkThemeMarkup.indexOf('fi
 var cyberpunkFillMarkup = Editor.colorizeMarkup('<path fill="#111"/><path style="fill:#111111"/>', '#f3e9e7', '#1b1e26', '#ff315b');
 ok(cyberpunkFillMarkup.indexOf('fill="#ff315b"') >= 0 && cyberpunkFillMarkup.indexOf('fill:#ff315b') >= 0,
   'Cyberpunk Red gives solid symbol fills the theme red accent');
+var gradientFillMarkup = Editor.colorizeMarkup('<path fill="#111"/>', '#172440', '#f0e6cf', 'url(#pid-theme-solid-gradient)');
+ok(gradientFillMarkup.indexOf('fill="url(#pid-theme-solid-gradient)"') >= 0,
+  'filled symbol faces can use a theme gradient paint');
+var scopedThemeGradient = Editor.scopeSvgMarkupIds('<defs><linearGradient id="local-fill"/></defs><path fill="url(#local-fill)"/><path fill="url(#pid-theme-solid-gradient)"/>', 'el1-');
+ok(scopedThemeGradient.indexOf('id="el1-local-fill"') >= 0 && scopedThemeGradient.indexOf('url(#el1-local-fill)') >= 0 &&
+  scopedThemeGradient.indexOf('url(#pid-theme-solid-gradient)') >= 0,
+  'scoped imported symbol ids retain references to the shared theme gradient');
 portEditor.connections[0].system = '';
 portEditor.connections[0].fromEl = 'test-el';
 portEditor.connections[0].toEl = 'el2';

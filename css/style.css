@@ -63,6 +63,7 @@ body[data-theme="vhs1986"] {
   --bg: #18233c; --panel: #202d4a; --panel-2: #2a3857; --ink: #f1e5c7; --muted: #c0b89f; --line: #3d4b69;
   --accent: #155ee9; --accent-weak: #294879; --orange: #08b8d8; --danger: #c84b45; --ok: #5b9b80;
   --canvas-paper: #f0e6cf; --canvas-grid: #e6dcc7; --canvas-grid-major: #cbbb9d; --diagram-ink: #172440;
+  --symbol-solid-secondary: #08b8d8;
   --system-process: #155ee9; --system-steam: #08b8d8; --system-cooling-water: #238ab7;
   --system-instrument-air: #557ea5; --system-fuel-gas: #d66c45; --system-electrical: #2871e5; --system-drain: #6e8062;
   --font-ui: "Arial Narrow", "Helvetica Neue", Arial, sans-serif; --font-display: Impact, "Arial Black", sans-serif; --font-diagram: "Arial Narrow", Arial, sans-serif;

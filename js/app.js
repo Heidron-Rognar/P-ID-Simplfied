@@ -11,7 +11,7 @@
   var themeNames = ['cassette', 'cyberpunk', 'amber', 'green', 'retro', 'vhs1986'];
   var storedTheme = null;
   try { storedTheme = localStorage.getItem('pid-theme'); } catch (ignore) { /* storage is optional */ }
-  if (themeNames.indexOf(storedTheme) >= 0) editor.setTheme(storedTheme);
+  editor.setTheme(themeNames.indexOf(storedTheme) >= 0 ? storedTheme : 'cassette');
   $('theme-select').value = editor.themeName;
 
   /* ---------- palette ---------- */
@@ -63,6 +63,7 @@
     var themeInk = themeStyles.getPropertyValue('--diagram-ink').trim() || themeStyles.getPropertyValue('--ink').trim() || '#38362f';
     var themePaper = themeStyles.getPropertyValue('--canvas-paper').trim() || '#f7f3e7';
     var themeSolid = themeStyles.getPropertyValue('--symbol-solid').trim() || themeInk;
+    var themeSolidSecondary = themeStyles.getPropertyValue('--symbol-solid-secondary').trim() || themeSolid;
     var grid = document.createElement('div');
     grid.className = 'palette-grid';
     SYM.SYMBOLS.forEach(function (s) {
@@ -73,9 +74,13 @@
       item.className = 'palette-item';
       item.draggable = true;
       item.title = s.name + ' — ' + s.desc + '\nDrag onto the sheet, or click to place.';
-      var themedSymbol = window.PID_EDITOR.colorizeMarkup(s.svg, themeInk, themePaper, themeSolid);
+      var paletteGradientId = 'pid-palette-solid-' + s.id.replace(/[^A-Za-z0-9_-]/g, '-');
+      var themedSymbol = window.PID_EDITOR.colorizeMarkup(s.svg, themeInk, themePaper, 'url(#' + paletteGradientId + ')');
       item.innerHTML =
-        '<svg viewBox="0 0 ' + s.w + ' ' + s.h + '" width="52" height="52" aria-hidden="true">' + themedSymbol + '</svg>' +
+        '<svg viewBox="0 0 ' + s.w + ' ' + s.h + '" width="52" height="52" aria-hidden="true">' +
+          '<defs><linearGradient id="' + paletteGradientId + '" x1="0%" y1="0%" x2="0%" y2="100%">' +
+            '<stop offset="0%" stop-color="' + themeSolidSecondary + '"/><stop offset="100%" stop-color="' + themeSolid + '"/>' +
+          '</linearGradient></defs>' + themedSymbol + '</svg>' +
         '<span>' + s.name + '</span>';
       item.addEventListener('dragstart', function (e) {
         e.dataTransfer.setData('application/x-pid-symbol', s.id);
