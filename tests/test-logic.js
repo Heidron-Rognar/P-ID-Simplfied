@@ -3,6 +3,9 @@
  */
 'use strict';
 var SYM = require('../js/symbols.js');
+var importedSymbols = require('../js/legacy-symbols.js');
+var equinorSymbols = require('../js/equinor-symbols.js');
+var iso10628Symbols = require('../js/iso10628-symbols.js');
 var RT = require('../js/routing.js');
 var SAMPLE = require('../js/sample.js');
 
@@ -21,6 +24,25 @@ var everyWellFormed = SYM.SYMBOLS.every(function (s) {
 ok(everyWellFormed, 'every symbol has id/name/svg/standard/w/h/ports');
 var dupIds = SYM.SYMBOLS.map(function (s) { return s.id; }).filter(function (id, i, a) { return a.indexOf(id) !== i; });
 ok(dupIds.length === 0, 'symbol ids are unique (' + dupIds.join(',') + ')');
+ok(importedSymbols.length === 87, 'all 87 imported mxGraph shapes are loaded');
+ok(importedSymbols.every(function (s) { return s.id.indexOf('legacy-') === 0 && s.standard.indexOf('not specified') >= 0; }),
+  'imported symbols are distinctly identified and do not claim a verified standard');
+ok(importedSymbols.every(function (s) { return s.ports.length > 0 && s.ports.every(function (p) { return p.id && p.dir; }); }),
+  'imported symbols have usable connection ports');
+ok(equinorSymbols.length === 55, 'all 55 Equinor symbols are loaded');
+ok(equinorSymbols.every(function (s) { return s.sourceRepository && s.sourceId && s.svg.indexOf('<svg') === 0; }),
+  'Equinor symbols retain source attribution and inline SVG');
+ok(equinorSymbols.every(function (s) { return s.ports.every(function (p) { return p.id && ['N', 'E', 'S', 'W'].indexOf(p.dir) >= 0; }); }),
+  'Equinor connector directions map to the editor port directions');
+ok(iso10628Symbols.length === 295, 'all 295 PFD Studio ISO 10628-2 symbols are loaded');
+ok(Array.isArray(globalThis.PID_ISO_GROUPS) && globalThis.PID_ISO_GROUPS.length === 29,
+  'the 29 source ISO symbol groups are preserved');
+ok(typeof globalThis.PID_ISO_DEFS === 'string' && globalThis.PID_ISO_DEFS.length > 0,
+  'shared SVG marker and pattern definitions are loaded');
+ok(iso10628Symbols.every(function (s) { return s.reg && s.isoGroup && s.sourceCommit && s.standard.indexOf('CC BY-SA 4.0') >= 0; }),
+  'ISO symbols retain registration/group metadata and source/license attribution');
+ok(iso10628Symbols.every(function (s) { return s.ports.every(function (p) { return ['N', 'E', 'S', 'W'].indexOf(p.dir) >= 0; }); }),
+  'ISO symbol ports map to the editor direction model');
 
 // ports must lie inside the symbol box (so they render on the symbol)
 var badPort = SYM.SYMBOLS.filter(function (s) {
@@ -65,6 +87,9 @@ var r = RT.rotateDir('E', 90);
 ok(r === 'S', 'rotateDir E by 90 -> S (got ' + r + ')');
 var pt = RT.rotatePoint(0, 40, 80, 80, 90);
 ok(Math.round(pt.x) === 40 && Math.round(pt.y) === 0, 'rotatePoint (0,40)@90 in 80x80 -> (40,0) (got ' + pt.x + ',' + pt.y + ')');
+var floatingRoute = RT.routePoints({ x: 0, y: 0 }, { x: 100, y: 50 }, 'E', 'W');
+ok(floatingRoute.length >= 3 && floatingRoute[floatingRoute.length - 1].x === 100 && floatingRoute[floatingRoute.length - 1].y === 50,
+  'route from a port to a floating endpoint reaches the free endpoint');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

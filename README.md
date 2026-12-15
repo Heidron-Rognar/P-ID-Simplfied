@@ -16,6 +16,17 @@ python3 -m http.server 8000 --bind 0.0.0.0
 
 Or just open `index.html` in a modern browser (Chrome/Edge/Firefox/Safari).
 
+## Publish on Cloudflare Pages
+
+This is a static site, so it can be hosted directly on Cloudflare Pages with no build tool or server:
+
+1. Push this repository to GitHub, then in the Cloudflare dashboard open **Workers & Pages → Create application → Pages → Connect to Git** and select the repository.
+2. Set **Framework preset** to **None**, leave **Build command** blank, and set **Build output directory** to `.` (the repository root). Leave the root directory blank.
+3. Deploy. Cloudflare provides a public `*.pages.dev` URL. Pushes to the configured production branch update that URL; other branches can get preview URLs if branch previews are enabled.
+4. To use a custom domain, open the Pages project’s **Custom domains** tab and add a domain managed by Cloudflare.
+
+No API keys or application secrets are needed. The included `_headers` file sets basic browser security headers and conservative caching for the page and its static assets. To publish, the repository must be pushed to your GitHub account and connected to a Cloudflare account; this project cannot create that account or publish from here.
+
 The app opens with a sample **feed → pump → flow‑control → heater → separator** loop so you can
 see it working immediately. Press **▶ Sample** any time to reload it.
 
@@ -39,8 +50,8 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
 
 ## What's included
 
-- **48 standards-based symbols** across 5 categories — Valves, Equipment, Instruments,
-  Piping, Annotations — every symbol tagged with the standard it follows (`js/symbols.js`):
+- **48 curated symbols** across 5 categories — Valves, Equipment, Instruments, Piping, and Annotations (`js/symbols.js`), plus **87 legacy mxGraph shapes**, **55 Equinor symbols**, and **295 symbols from the PFD Studio ISO 10628-2:2012 collection** (`js/legacy-symbols.js`, `js/equinor-symbols.js`, `js/iso10628-symbols.js`). Imported collections remain distinct and should be checked against the applicable licensed standard before contractual use.
+- The Equinor source JSON and MIT license are in `assets/equinor-engineering-symbols/`. The PFD Studio ISO symbol source is pinned in `assets/pfd-studio/`; its symbols and adaptations are separately licensed **CC BY-SA 4.0** with attribution in `assets/pfd-studio/ATTRIBUTION.md`. The rest of the application remains under its own license.
   - **Equipment → ISO 10628‑2** (graphical symbols for process plants): pumps/compressors as
     circles with impeller marks, vessels/tanks as capsules with elliptical heads, shell‑&‑tube
     and plate heat exchangers, separator, reactor, distillation column, motor, turbine, etc.
@@ -51,9 +62,9 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
     flow/level meters, actuators, steam traps).
   - **Piping → ISO 14617‑2 / ISO 10628‑2**: elbow, tee, reducer, flange, blind, flow arrow, line
     break, orifice plate, spectacle blind.
-  Use the **standard filter** in the palette to show only symbols for a chosen code.
-- **Orthogonal (Manhattan) pipe routing** with port stubs and a single tidy elbow
-  (`js/routing.js`).
+  The 48 curated symbols still carry legacy standard references; they have not yet been audited against current editions. Use the **standard filter** in the palette to show symbols by source/reference, not as a compliance certification.
+- **Orthogonal (Manhattan) pipe routing** with port stubs, tidy elbows, and editable floating pipe ends that can be connected later (`js/routing.js`, `js/editor.js`).
+- **Adjustable flow arrows** — toggle them on and use the toolbar size slider to make arrows smaller or larger.
 - **SVG canvas editor** with drag/drop, grid snap, pan/zoom, move, click‑click and drag
   connections, rotate, duplicate, and 60‑level undo/redo (`js/editor.js`).
 - **UI shell** — palette with search + standard filter, toolbar, inspector, status bar, file
@@ -66,7 +77,7 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
 
 - **Add:** drag a symbol from the left onto the sheet, or click it then click the sheet
   (Shift‑click to drop several).
-- **Connect:** drag from a blue port to another port — pipes route orthogonally and snap to ports.
+- **Connect:** drag between blue ports, or click one port then another. Double-click a blue port, then click or drag on the sheet to place a floating pipe end; drag that end to a port to connect it.
 - **Move / pan / zoom:** drag a symbol; drag the background to pan; scroll to zoom.
 - **Edit:** select a symbol and set its Tag / Label / Rotation in the right‑hand inspector.
 - **Keys:** `Del` delete · `R` rotate · `Ctrl+D` duplicate · `Ctrl+Z`/`Ctrl+Y` undo/redo ·
@@ -87,7 +98,10 @@ Drawings are plain JSON:
 ## Tests
 
 ```bash
-node tests/test-logic.js   # 68 assertions: symbol library, sample integrity, routing
+node tests/test-logic.js   # logic, imported-symbol, sample, and routing checks
+python3 tools/convert_mxgraph_shapes.py  # regenerate js/legacy-symbols.js from the source XML
+python3 tools/convert_equinor_symbols.py  # regenerate js/equinor-symbols.js from the pinned JSON
+python3 tools/convert_pfdstudio_iso.py   # regenerate js/iso10628-symbols.js from the CC BY-SA source
 ```
 
 ## Project layout
@@ -95,7 +109,16 @@ node tests/test-logic.js   # 68 assertions: symbol library, sample integrity, ro
 ```
 index.html        app shell
 css/style.css      styling
-js/symbols.js      standards-based symbol library (PID_SYMBOLS)
+js/symbols.js      curated symbol library (PID_SYMBOLS)
+js/legacy-symbols.js generated SVG/ports for imported mxGraph stencils
+js/equinor-symbols.js generated SVG/ports from the Equinor library
+js/iso10628-symbols.js generated ISO 10628-2 symbol collection (CC BY-SA 4.0)
+assets/drawio-shapes/ source XML shape libraries from the user-provided files
+assets/equinor-engineering-symbols/ pinned JSON + MIT license from Equinor
+assets/pfd-studio/ pinned PFD Studio source + CC BY-SA attribution
+tools/convert_mxgraph_shapes.py regenerates the Draw.io stencil import
+tools/convert_equinor_symbols.py regenerates the Equinor import
+tools/convert_pfdstudio_iso.py regenerates the ISO symbol import
 js/routing.js      orthogonal pipe routing (PID_ROUTING)
 js/editor.js       SVG canvas editor (PID_EDITOR)
 js/sample.js       demo drawing (PID_SAMPLE)

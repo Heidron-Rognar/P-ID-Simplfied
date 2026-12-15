@@ -25,9 +25,13 @@
     this._redo = [];
     this._drag = null;        // {type:'move'|'pan'|'conn', ...}
     this._pendingPort = null; // click-click connection mode
+    this._wireDraw = null;    // double-clicked port awaiting a free pipe endpoint
     this._placement = null;   // symbolId awaiting click-to-place
+    this.flowArrows = false;
+    this.flowArrowSize = 4;
     this.onChange = opts.onChange || function () {};
     this.onSelect = opts.onSelect || function () {};
+    this.onStatus = opts.onStatus || function () {};
     this._build();
     this.render();
   }
@@ -42,7 +46,7 @@
           '<path d="M10 0 H0 V10" fill="none" stroke="#d7dde6" stroke-width="0.5"/></pattern>' +
         '<pattern id="pid-grid-major" width="50" height="50" patternUnits="userSpaceOnUse">' +
           '<path d="M50 0 H0 V50" fill="none" stroke="#b9c3d4" stroke-width="0.7"/></pattern>' +
-        '<marker id="pid-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
+        '<marker id="pid-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" markerUnits="userSpaceOnUse" orient="auto-start-reverse">' +
           '<path d="M0 0 L10 5 L0 10 z" fill="#111"/></marker>' +
       '</defs>' +
       '<g id="pid-viewport">' +
@@ -57,6 +61,7 @@
     this.tempG = svg.querySelector('#pid-temp');
     this.gridRect = svg.querySelector('#pid-gridrect');
     this.gridMajor = svg.querySelector('#pid-gridmajor');
+    if (global.PID_ISO_DEFS) svg.querySelector('defs').insertAdjacentHTML('beforeend', global.PID_ISO_DEFS);
     this._bind();
   };
 
@@ -94,6 +99,19 @@
     this.gridRect.style.display = this.showGrid ? '' : 'none';
     this.gridMajor.style.display = this.showGrid ? '' : 'none';
   };
+  Editor.prototype.setFlowArrows = function (enabled) {
+    this.flowArrows = !!enabled;
+    this.render();
+  };
+  Editor.prototype.setFlowArrowSize = function (size) {
+    this.flowArrowSize = Math.max(2, Math.min(10, +size || 4));
+    var marker = this.svg.querySelector('#pid-arrow');
+    if (marker) {
+      marker.setAttribute('markerWidth', this.flowArrowSize);
+      marker.setAttribute('markerHeight', this.flowArrowSize);
+    }
+    this.render();
+  };
   Editor.prototype.setZoom = function (z, cx, cy) {
     z = Math.min(4, Math.max(0.2, z));
     if (cx == null) { var r = this.svg.getBoundingClientRect(); cx = r.width / 2; cy = r.height / 2; }
@@ -108,6 +126,12 @@
     this.elements.forEach(function (el) {
       minX = Math.min(minX, el.x); minY = Math.min(minY, el.y);
       maxX = Math.max(maxX, el.x + el.w); maxY = Math.max(maxY, el.y + el.h);
+    });
+    this.connections.forEach(function (c) {
+      if (!c.toEl && Number.isFinite(+c.endX) && Number.isFinite(+c.endY)) {
+        minX = Math.min(minX, +c.endX); minY = Math.min(minY, +c.endY);
+        maxX = Math.max(maxX, +c.endX); maxY = Math.max(maxY, +c.endY);
+      }
     });
     var r = this.svg.getBoundingClientRect(), pad = 60;
     var z = Math.min((r.width - pad * 2) / (maxX - minX || 1), (r.height - pad * 2) / (maxY - minY || 1), 2);
@@ -165,6 +189,16 @@
     this.connections.push({ id: 'c' + (this._connUid++), fromEl: fromEl, fromPort: fromPort, toEl: toEl, toPort: toPort });
     this.render(); this.onChange();
   };
+  Editor.prototype.addFloatingConnection = function (fromEl, fromPort, x, y) {
+    this._pushUndo();
+    var p = this._snapPt({ x: x, y: y });
+    var c = { id: 'c' + (this._connUid++), fromEl: fromEl, fromPort: fromPort,
+              toEl: null, toPort: null, endX: p.x, endY: p.y };
+    this.connections.push(c);
+    this._pendingPort = null; this._wireDraw = null;
+    this.render(); this.onChange();
+    return c;
+  };
   Editor.prototype.select = function (uid) {
     this.selectedId = uid; this.selectedConnId = null;
     this.render(); this.onSelect();
@@ -174,7 +208,7 @@
     this.render(); this.onSelect();
   };
   Editor.prototype.clearSelection = function () {
-    this.selectedId = null; this.selectedConnId = null; this._pendingPort = null;
+    this.selectedId = null; this.selectedConnId = null; this._pendingPort = null; this._wireDraw = null;
     this.render(); this.onSelect();
   };
   Editor.prototype.clearAll = function () {
@@ -223,8 +257,13 @@
                w: sym ? sym.w : (e.w || 80), h: sym ? sym.h : (e.h || 80) };
     });
     this.connections = (data.connections || []).map(function (c) {
-      return { id: c.id || ('c' + (this._connUid++)), fromEl: c.fromEl, fromPort: c.fromPort, toEl: c.toEl, toPort: c.toPort };
-    });
+      var conn = { id: c.id || ('c' + (this._connUid++)), fromEl: c.fromEl, fromPort: c.fromPort,
+                   toEl: c.toEl || null, toPort: c.toPort || null };
+      if (c.toEl == null && Number.isFinite(+c.endX) && Number.isFinite(+c.endY)) {
+        conn.endX = +c.endX; conn.endY = +c.endY;
+      }
+      return conn;
+    }, this);
     this._uid = Math.max(this._uid, this.elements.length + 1);
     this.clearSelection(); this.fit();
   };
@@ -236,20 +275,31 @@
     // connections
     this.connsG.innerHTML = '';
     this.connections.forEach(function (c) {
-      var a = self.getElement(c.fromEl), b = self.getElement(c.toEl);
-      if (!a || !b) return;
-      var pa = SYM.byId(a.symbolId), pb = SYM.byId(b.symbolId);
+      var a = self.getElement(c.fromEl);
+      if (!a) return;
+      var pa = SYM.byId(a.symbolId);
       var portA = pa.ports.filter(function (p) { return p.id === c.fromPort; })[0];
-      var portB = pb.ports.filter(function (p) { return p.id === c.toPort; })[0];
-      if (!portA || !portB) return;
-      var wa = RT.portWorld(a, portA), wb = RT.portWorld(b, portB);
-      var pts = RT.routePoints(wa, wb, wa.dir, wb.dir);
+      if (!portA) return;
+      var wa = RT.portWorld(a, portA), end, pts;
+      if (c.toEl) {
+        var b = self.getElement(c.toEl);
+        if (!b) return;
+        var pb = SYM.byId(b.symbolId);
+        var portB = pb.ports.filter(function (p) { return p.id === c.toPort; })[0];
+        if (!portB) return;
+        end = RT.portWorld(b, portB);
+        pts = RT.routePoints(wa, end, wa.dir, end.dir);
+      } else {
+        end = { x: c.endX, y: c.endY };
+        pts = RT.routePoints(wa, end, wa.dir, 'W');
+      }
       var path = document.createElementNS(SVGNS, 'path');
       path.setAttribute('d', RT.pointsToPath(pts));
       path.setAttribute('fill', 'none');
       path.setAttribute('stroke', self.selectedConnId === c.id ? '#2563eb' : '#111');
       path.setAttribute('stroke-width', self.selectedConnId === c.id ? '3' : '2');
       path.setAttribute('data-conn', c.id);
+      if (self.flowArrows) path.setAttribute('marker-end', 'url(#pid-arrow)');
       path.style.cursor = 'pointer';
       self.connsG.appendChild(path);
       // fat invisible hit-area
@@ -258,6 +308,14 @@
       hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', 'transparent'); hit.setAttribute('stroke-width', '12');
       hit.setAttribute('data-conn', c.id); hit.style.cursor = 'pointer';
       self.connsG.appendChild(hit);
+      if (!c.toEl) {
+        var handle = document.createElementNS(SVGNS, 'circle');
+        handle.setAttribute('cx', end.x); handle.setAttribute('cy', end.y); handle.setAttribute('r', '6');
+        handle.setAttribute('fill', '#fff'); handle.setAttribute('stroke', '#2563eb'); handle.setAttribute('stroke-width', '2');
+        handle.setAttribute('data-freeconn', c.id); handle.setAttribute('class', 'pid-free-end');
+        handle.setAttribute('aria-label', 'Drag to connect pipe end'); handle.style.cursor = 'grab';
+        self.connsG.appendChild(handle);
+      }
     });
     // elements
     this.elsG.innerHTML = '';
@@ -268,7 +326,16 @@
       g.setAttribute('data-uid', el.uid);
       g.style.cursor = 'move';
       var inner = document.createElementNS(SVGNS, 'g');
-      inner.innerHTML = sym.svg;
+      var symbolMarkup = sym.svg;
+      if (sym.scopeSvgIds) {
+        // Imported libraries can define SVG ids (for example clip paths). Scope
+        // them per placed element so duplicates cannot cross-reference each other.
+        var idPrefix = el.uid + '-';
+        symbolMarkup = symbolMarkup
+          .replace(/\bid=(["'])([^"']+)\1/g, function (_, quote, id) { return 'id=' + quote + idPrefix + id + quote; })
+          .replace(/url\(#([^)]+)\)/g, function (_, id) { return 'url(#' + idPrefix + id + ')'; });
+      }
+      inner.innerHTML = symbolMarkup;
       g.appendChild(inner);
       // selection box
       if (self.selectedId === el.uid) {
@@ -280,15 +347,24 @@
         rect.setAttribute('pointer-events', 'none');
         g.appendChild(rect);
       }
-      // ports
+      // Ports get a larger invisible hit target so a near-miss on the symbol body
+      // still selects the exact connector instead of moving the whole element.
       sym.ports.forEach(function (port) {
+        var hit = document.createElementNS(SVGNS, 'circle');
+        hit.setAttribute('cx', port.x); hit.setAttribute('cy', port.y); hit.setAttribute('r', 11);
+        hit.setAttribute('fill', 'transparent'); hit.setAttribute('stroke', 'transparent');
+        hit.setAttribute('pointer-events', 'all');
+        hit.setAttribute('data-port', port.id); hit.setAttribute('data-uid', el.uid);
+        hit.setAttribute('aria-label', 'Connect at ' + port.id + ' port');
+        hit.style.cursor = 'crosshair'; hit.classList.add('pid-port-hit');
+        g.appendChild(hit);
+
         var c = document.createElementNS(SVGNS, 'circle');
         c.setAttribute('cx', port.x); c.setAttribute('cy', port.y); c.setAttribute('r', 5);
         c.setAttribute('fill', self._pendingPort && self._pendingPort.el === el.uid && self._pendingPort.port === port.id ? '#2563eb' : '#fff');
         c.setAttribute('stroke', '#2563eb'); c.setAttribute('stroke-width', '2');
-        c.setAttribute('data-port', port.id); c.setAttribute('data-uid', el.uid);
-        c.style.cursor = 'crosshair';
-        c.classList.add('pid-port');
+        c.setAttribute('pointer-events', 'none');
+        c.style.cursor = 'crosshair'; c.classList.add('pid-port');
         g.appendChild(c);
       });
       self.elsG.appendChild(g);
@@ -308,6 +384,7 @@
   /* ---------- pointer interaction ---------- */
   Editor.prototype._onDown = function (e) {
     if (e.button === 2) return;
+    var freeConnEl = e.target.closest ? e.target.closest('[data-freeconn]') : null;
     var portEl = e.target.closest ? e.target.closest('[data-port]') : null;
     var connEl = e.target.closest ? e.target.closest('[data-conn]') : null;
     var elG = e.target.closest ? e.target.closest('[data-uid]') : null;
@@ -320,11 +397,46 @@
       if (!e.shiftKey) this._placement = null;
       return;
     }
-    // port: start / complete a connection
+    // Drag a floating endpoint to reposition it or snap it onto a port.
+    if (freeConnEl) {
+      var cid = freeConnEl.getAttribute('data-freeconn');
+      var floating = this.connections.filter(function (c) { return c.id === cid; })[0];
+      if (!floating) return;
+      var before = this._snapshot();
+      this.selectConn(cid);
+      this._drag = { type: 'freeconn', id: cid, fromEl: floating.fromEl, fromPort: floating.fromPort,
+                     start: w, origX: floating.endX, origY: floating.endY, before: before, moved: false };
+      return;
+    }
+    // A double-clicked port starts a line that can end on empty sheet or another port.
+    if (this._wireDraw) {
+      if (portEl) {
+        var targetUid = portEl.getAttribute('data-uid'), targetPid = portEl.getAttribute('data-port');
+        if (this._wireDraw.el !== targetUid || this._wireDraw.port !== targetPid) {
+          this.addConnection(this._wireDraw.el, this._wireDraw.port, targetUid, targetPid);
+        }
+        this._wireDraw = null; this._pendingPort = null; this.tempG.innerHTML = '';
+        this.render(); this.onStatus('Connection completed.');
+        return;
+      }
+      this._drag = { type: 'wire-draw', fromEl: this._wireDraw.el, fromPort: this._wireDraw.port, start: w };
+      this._drawTempConn(w);
+      return;
+    }
+    // port: start / complete a regular connection
     if (portEl) {
       var uid = portEl.getAttribute('data-uid'), pid = portEl.getAttribute('data-port');
       if (this._pendingPort) {
-        if (this._pendingPort.el === uid && this._pendingPort.port === pid) { this._pendingPort = null; this.render(); return; }
+        if (this._pendingPort.el === uid && this._pendingPort.port === pid) {
+          // Let the browser deliver dblclick before redrawing (which would detach its target).
+          var self = this, samePort = { el: uid, port: pid };
+          setTimeout(function () {
+            if (!self._wireDraw && self._pendingPort && self._pendingPort.el === samePort.el && self._pendingPort.port === samePort.port) {
+              self._pendingPort = null; self.render();
+            }
+          }, 300);
+          return;
+        }
         this.addConnection(this._pendingPort.el, this._pendingPort.port, uid, pid);
         this._pendingPort = null; this.render();
         return;
@@ -362,8 +474,18 @@
       this.view.x = this._drag.viewX + (e.clientX - this._drag.startClient.x);
       this.view.y = this._drag.viewY + (e.clientY - this._drag.startClient.y);
       this._applyView();
-    } else if (this._drag.type === 'conn') {
+    } else if (this._drag.type === 'conn' || this._drag.type === 'wire-draw') {
       this._drawTempConn(w);
+    } else if (this._drag.type === 'freeconn') {
+      var c = this.connections.filter(function (item) { return item.id === this._drag.id; }, this)[0];
+      if (!c) return;
+      var dx = w.x - this._drag.start.x, dy = w.y - this._drag.start.y;
+      if (Math.abs(dx) + Math.abs(dy) > 1) this._drag.moved = true;
+      var p = this._snapPt({ x: this._drag.origX + dx, y: this._drag.origY + dy });
+      var near = this._nearestPort(p, 20);
+      this._drag.snapTarget = near;
+      c.endX = near ? near.pos.x : p.x; c.endY = near ? near.pos.y : p.y;
+      this.render();
     }
   };
 
@@ -391,6 +513,19 @@
     }
   };
 
+  Editor.prototype._portFromEvent = function (e, worldPoint) {
+    var portEl = e.target && e.target.closest ? e.target.closest('[data-port]') : null;
+    if (!portEl) return null;
+    var uid = portEl.getAttribute('data-uid'), portId = portEl.getAttribute('data-port');
+    var el = this.getElement(uid), sym = el && SYM.byId(el.symbolId);
+    var port = sym && sym.ports.filter(function (p) { return p.id === portId; })[0];
+    if (!port) return null;
+    var pos = RT.portWorld(el, port), w = worldPoint || this._toWorld(e);
+    // Ignore a captured pointerup target if the pointer actually ended elsewhere.
+    if (Math.hypot(pos.x - w.x, pos.y - w.y) > 14) return null;
+    return { el: uid, port: portId, pos: pos, dir: pos.dir };
+  };
+
   Editor.prototype._nearestPort = function (w, maxDist) {
     var best = null, bestD = maxDist;
     var self = this;
@@ -408,15 +543,39 @@
 
   Editor.prototype._onUp = function (e) {
     if (!this._drag) return;
-    if (this._drag.type === 'conn') {
+    if (this._drag.type === 'conn' || this._drag.type === 'wire-draw') {
       var w = this._toWorld(e);
-      var near = this._nearestPort(w, 20);
+      var near = this._portFromEvent(e, w) || this._nearestPort(w, 20);
       if (near) {
         this.addConnection(this._drag.fromEl, this._drag.fromPort, near.el, near.port);
-        this._pendingPort = null;
+        this._pendingPort = null; this._wireDraw = null;
+      } else if (this._drag.type === 'wire-draw' ||
+                 Math.hypot(w.x - this._drag.start.x, w.y - this._drag.start.y) > 5) {
+        this.addFloatingConnection(this._drag.fromEl, this._drag.fromPort, w.x, w.y);
+        this.onStatus('Floating pipe end created — drag its blue endpoint to a port to connect it.');
+      } else {
+        // A simple click on a port keeps click-click connection mode available.
+        this.onStatus('Port selected — click another port to connect, or double-click to draw a floating pipe end.');
       }
-      // else: keep pendingPort so user can click the target port (click-click mode)
       this.tempG.innerHTML = '';
+    } else if (this._drag.type === 'freeconn') {
+      var c = this.connections.filter(function (item) { return item.id === this._drag.id; }, this)[0];
+      if (c && this._drag.moved) {
+        var rawEndWorld = this._toWorld(e);
+        var endWorld = this._snapPt(rawEndWorld);
+        var nearEnd = this._portFromEvent(e, rawEndWorld) || this._nearestPort(endWorld, 20);
+        if (nearEnd) {
+          c.toEl = nearEnd.el; c.toPort = nearEnd.port;
+          delete c.endX; delete c.endY;
+        } else {
+          c.endX = endWorld.x; c.endY = endWorld.y;
+        }
+        this._undo.push(this._drag.before);
+        if (this._undo.length > 60) this._undo.shift();
+        this._redo = [];
+        this.onChange();
+        this.onStatus(nearEnd ? 'Floating pipe connected.' : 'Floating pipe endpoint moved.');
+      }
     } else if (this._drag.type === 'move' && this._drag.moved) {
       this._pushUndo();
     }
@@ -433,6 +592,16 @@
   };
 
   Editor.prototype._onDbl = function (e) {
+    var portEl = e.target.closest ? e.target.closest('[data-port]') : null;
+    if (portEl) {
+      this._wireDraw = { el: portEl.getAttribute('data-uid'), port: portEl.getAttribute('data-port') };
+      this._pendingPort = { el: this._wireDraw.el, port: this._wireDraw.port };
+      this._drag = null; this.tempG.innerHTML = '';
+      this.render();
+      this.onStatus('Pipe drawing: click or drag on the sheet to place a floating end, or click another port to connect. Press Esc to cancel.');
+      e.preventDefault();
+      return;
+    }
     var elG = e.target.closest ? e.target.closest('[data-uid]') : null;
     if (elG) this.select(elG.getAttribute('data-uid'));
   };

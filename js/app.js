@@ -7,7 +7,8 @@
   var SYM = window.PID_SYMBOLS, SAMPLE = window.PID_SAMPLE;
   var editor = new window.PID_EDITOR(document.getElementById('canvas'), {
     onChange: updateStatus,
-    onSelect: renderInspector
+    onSelect: renderInspector,
+    onStatus: setStatus
   });
 
   /* ---------- palette ---------- */
@@ -44,7 +45,7 @@
     SYM.SYMBOLS.forEach(function (s) {
       if (activeCat !== 'All' && s.category !== activeCat) return;
       if (stdFilter.value !== 'All' && s.standard !== stdFilter.value) return;
-      if (q && (s.name + ' ' + s.id + ' ' + s.category + ' ' + s.standard).toLowerCase().indexOf(q) < 0) return;
+      if (q && (s.name + ' ' + s.id + ' ' + (s.reg || '') + ' ' + (s.isoGroup || '') + ' ' + s.category + ' ' + s.standard).toLowerCase().indexOf(q) < 0) return;
       var item = document.createElement('div');
       item.className = 'palette-item';
       item.draggable = true;
@@ -94,7 +95,7 @@
   $('btn-zoom-in').onclick = function () { editor.zoomBy(1.25); };
   $('btn-zoom-out').onclick = function () { editor.zoomBy(0.8); };
   $('btn-fit').onclick = function () { editor.fit(); };
-  $('btn-sample').onclick = function () { editor.loadJSON(SAMPLE.sampleData()); setStatus('Sample P&ID loaded — drag symbols, drag between blue ports to connect pipes.'); };
+  $('btn-sample').onclick = function () { editor.loadJSON(SAMPLE.sampleData()); setStatus('Sample P&ID loaded — drag between blue ports, or double-click a port to start a floating pipe.'); };
   $('btn-clear').onclick = function () { if (confirm('Clear the whole sheet?')) editor.clearAll(); };
   $('btn-export-svg').onclick = function () { download('pid-drawing.svg', editor.exportSVG(), 'image/svg+xml'); };
   $('btn-export-png').onclick = function () {
@@ -124,9 +125,12 @@
   $('chk-snap').addEventListener('change', function (e) { editor.snap = e.target.checked; });
   $('chk-grid').addEventListener('change', function (e) { editor.showGrid = e.target.checked; editor.render(); });
   $('chk-arrow').addEventListener('change', function (e) {
-    editor.svg.querySelectorAll('#pid-conns path').forEach(function (p) {
-      if (e.target.checked) p.setAttribute('marker-end', 'url(#pid-arrow)'); else p.removeAttribute('marker-end');
-    });
+    editor.setFlowArrows(e.target.checked);
+  });
+  $('arrow-size').addEventListener('input', function (e) {
+    $('arrow-size-value').value = e.target.value;
+    $('arrow-size-value').textContent = e.target.value;
+    editor.setFlowArrowSize(e.target.value);
   });
 
   /* ---------- inspector ---------- */
@@ -134,7 +138,7 @@
     var box = $('inspector');
     var el = editor.getElement(editor.selectedId);
     if (editor.selectedConnId) {
-      box.innerHTML = '<h3>Pipe Connection</h3><p class="hint">Selected pipe. Press Delete to remove it, or click elsewhere to deselect.</p>' +
+      box.innerHTML = '<h3>Pipe Connection</h3><p class="hint">Selected pipe. Drag its blue floating endpoint to a port to attach it. Press Delete to remove the pipe, or click elsewhere to deselect.</p>' +
         '<button id="insp-del-conn" class="danger">Delete pipe</button>';
       $('insp-del-conn').onclick = function () { editor.removeConnection(editor.selectedConnId); };
       return;
@@ -181,7 +185,7 @@
   document.addEventListener('keydown', function (e) {
     var tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
-    if (e.key === 'Escape') { editor._placement = null; editor.clearSelection(); document.querySelectorAll('.palette-item').forEach(function (n) { n.classList.remove('placing'); }); }
+    if (e.key === 'Escape') { editor._placement = null; editor._wireDraw = null; editor._drag = null; editor.tempG.innerHTML = ''; editor.clearSelection(); document.querySelectorAll('.palette-item').forEach(function (n) { n.classList.remove('placing'); }); setStatus('Action cancelled.'); }
     else if ((e.key === 'Delete' || e.key === 'Backspace')) {
       if (editor.selectedId) editor.removeElement(editor.selectedId);
       else if (editor.selectedConnId) editor.removeConnection(editor.selectedConnId);
@@ -206,6 +210,6 @@
 
   // Start with the sample so the sheet is never empty on first open.
   editor.loadJSON(SAMPLE.sampleData());
-  setStatus('Welcome — drag symbols from the left, connect blue ports to draw pipes. Try the sample loop.');
+  setStatus('Welcome — drag symbols from the left; double-click a blue port to start a floating pipe end. Try the sample loop.');
   updateStatus();
 })();
