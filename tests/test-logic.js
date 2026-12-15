@@ -104,6 +104,9 @@ ok(coloredMarkup.indexOf('stroke="#dc2626"') >= 0 && coloredMarkup.indexOf('fill
 var cassetteMarkup = Editor.colorizeMarkup('<path stroke="#111" fill="#fff"/>', '#38362f', '#f7f3e7');
 ok(cassetteMarkup.indexOf('stroke="#38362f"') >= 0 && cassetteMarkup.indexOf('fill="#f7f3e7"') >= 0,
   'default symbol artwork can be recolored with the warm paper-and-charcoal theme');
+var darkThemeMarkup = Editor.colorizeMarkup('<path fill="#000000" style="fill:#000000;stroke:#000000"/>', '#f3e9e7');
+ok(darkThemeMarkup.indexOf('fill="#f3e9e7"') >= 0 && darkThemeMarkup.indexOf('fill:#f3e9e7') >= 0,
+  'dark-canvas themes recolor black-filled symbol shapes for contrast');
 portEditor.connections[0].system = '';
 portEditor.connections[0].fromEl = 'test-el';
 portEditor.connections[0].toEl = 'el2';

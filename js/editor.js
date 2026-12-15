@@ -48,8 +48,10 @@
     return markup
       .replace(/\bstroke=(['\"])(?!none|transparent)(.*?)\1/gi, function (_, quote) { return 'stroke=' + quote + color + quote; })
       .replace(/\bfill=(['\"])(#fff(?:fff)?|white)\1/gi, function (_, quote) { return 'fill=' + quote + pale + quote; })
+      .replace(/\bfill=(['\"])(#000(?:000)?|black)\1/gi, function (_, quote) { return 'fill=' + quote + color + quote; })
       .replace(/(stroke\s*:\s*)(?!none|transparent)[^;\"']+/gi, '$1' + color)
-      .replace(/(fill\s*:\s*)(#fff(?:fff)?|white)(?=\s*(?:;|$))/gi, '$1' + pale);
+      .replace(/(fill\s*:\s*)(#fff(?:fff)?|white)(?=\s*(?:;|$))/gi, '$1' + pale)
+      .replace(/(fill\s*:\s*)(#000(?:000)?|black)(?=\s*(?:;|$))/gi, '$1' + color);
   }
 
   function parsePathPoints(path) {
