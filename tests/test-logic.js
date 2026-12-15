@@ -130,6 +130,22 @@ selectionHarness._onUp({ wx: 70, wy: 70 });
 ok(selectionHarness.boxSelection && selectionHarness.boxSelection.uids[0] === 'box-el',
   'left-drag selection box selects enclosed equipment');
 
+var dragHarness = Object.create(Editor.prototype);
+dragHarness.svg = { setPointerCapture: function () {} };
+dragHarness.elements = []; dragHarness.texts = []; dragHarness.connections = [{ id: 'drag-conn' }];
+dragHarness._uid = 1; dragHarness._connUid = 2; dragHarness._textUid = 1; dragHarness._undo = []; dragHarness._redo = [];
+dragHarness.view = { x: 0, y: 0, zoom: 1 }; dragHarness.tempG = { innerHTML: '' };
+dragHarness._toWorld = function (e) { return { x: e.wx, y: e.wy }; };
+dragHarness.render = function () {}; dragHarness.onChange = function () {}; dragHarness.onSelect = function () {}; dragHarness.onStatus = function () {};
+dragHarness.selectConn = function (id) { this.selectedConnId = id; };
+var connectionTarget = { getAttribute: function () { return 'drag-conn'; } };
+dragHarness._onDown({ button: 0, pointerId: 1, wx: 20, wy: 30, preventDefault: function () {},
+  target: { closest: function (selector) { return selector === '[data-conn]' ? connectionTarget : null; } } });
+dragHarness._onMove({ wx: 47, wy: 61 });
+dragHarness._onUp({ wx: 47, wy: 61 });
+ok(dragHarness.connections[0].routeShiftX === 27 && dragHarness.connections[0].routeShiftY === 31,
+  'left-click dragging an existing connection moves its route in both axes');
+
 var loader = Object.create(Editor.prototype);
 loader.elements = []; loader.connections = []; loader.texts = []; loader._uid = 1; loader._connUid = 1; loader._textUid = 1;
 loader.render = function () {}; loader.onChange = function () {}; loader.onSelect = function () {};
@@ -180,6 +196,13 @@ ok(floatingRoute.length >= 3 && floatingRoute[floatingRoute.length - 1].x === 10
     points.every(function (p) { return Number.isFinite(p.x) && Number.isFinite(p.y); }),
     'angled connector route stays finite and reaches both ports at ' + angle + ' degrees');
 });
+var baseDragRoute = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 120, y: 80 }, 'E', 'W', 45, 0);
+var shiftedDragRoute = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 120, y: 80 }, 'E', 'W', 45, 0, 15, -20);
+ok(shiftedDragRoute[0].x === 0 && shiftedDragRoute[0].y === 0 &&
+  shiftedDragRoute[shiftedDragRoute.length - 1].x === 120 && shiftedDragRoute[shiftedDragRoute.length - 1].y === 80 &&
+  Math.abs((shiftedDragRoute[2].x - baseDragRoute[2].x) - 15) < 0.01 &&
+  Math.abs((shiftedDragRoute[2].y - baseDragRoute[2].y) + 20) < 0.01,
+  'manual route shifts move the line body while keeping both endpoints attached');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

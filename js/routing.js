@@ -69,7 +69,7 @@
     return clean;
   }
 
-  function routePointsAtAngle(start, end, startDir, endDir, angle, offset) {
+  function routePointsAtAngle(start, end, startDir, endDir, angle, offset, shiftX, shiftY) {
     var sv = dirVec(startDir), ev = dirVec(endDir);
     var sStub = { x: start.x + sv.x * STUB, y: start.y + sv.y * STUB };
     var eStub = { x: end.x + ev.x * STUB, y: end.y + ev.y * STUB };
@@ -78,8 +78,9 @@
     var qs = sStub.x * nx + sStub.y * ny, qe = eStub.x * nx + eStub.y * ny;
     var lane = (qs + qe) / 2 + (+offset || 0);
     var us = sStub.x * vx + sStub.y * vy, ue = eStub.x * vx + eStub.y * vy;
-    var a = { x: us * vx + lane * nx, y: us * vy + lane * ny };
-    var b = { x: ue * vx + lane * nx, y: ue * vy + lane * ny };
+    var sx = +shiftX || 0, sy = +shiftY || 0;
+    var a = { x: us * vx + lane * nx + sx, y: us * vy + lane * ny + sy };
+    var b = { x: ue * vx + lane * nx + sx, y: ue * vy + lane * ny + sy };
     return simplify([{ x: start.x, y: start.y }, sStub, a, b, eStub, { x: end.x, y: end.y }]);
   }
 
