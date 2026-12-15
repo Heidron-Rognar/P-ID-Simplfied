@@ -195,11 +195,12 @@ viewScaleHarness._pushUndo = function () {}; viewScaleHarness._applyView = funct
 ok(viewScaleHarness.setSheetScale(100) && viewScaleHarness.sheetScale === 100 && viewScaleHarness.view.zoom === 0.5 && viewScaleHarness.scaleMmPerUnit === 50,
   'switching from 1:50 to 1:100 halves on-screen zoom without changing measurement scale');
 var pipeDimension = portEditor.addDimension(pipeAnchor, { x: pipeAnchor.x + 100, y: pipeAnchor.y, anchor: null }, 0, -30, 500, 'horizontal');
+portEditor.elements[0].labelOffsetX = 22; portEditor.elements[0].labelOffsetY = -14;
 var savedDrawing = JSON.parse(JSON.stringify(portEditor.toJSON()));
 ok(portEditor.updateConnection('conn-test', { angle: 0 }) && portEditor.connections[0].angle === 0,
   'a horizontal zero-degree route angle is accepted');
 ok(savedDrawing.texts[0].text === 'Pump room' && savedDrawing.texts[0].fontSize === 22 &&
-  savedDrawing.elements[0].system === 'steam' && savedDrawing.connections[0].system === 'steam' &&
+  savedDrawing.elements[0].system === 'steam' && savedDrawing.elements[0].labelOffsetX === 22 && savedDrawing.elements[0].labelOffsetY === -14 && savedDrawing.connections[0].system === 'steam' &&
   savedDrawing.connections[0].label === 'Feed' && savedDrawing.connections[0].sizeDN === 'DN50' && savedDrawing.connections[0].angle === 45 && savedDrawing.connections[0].reversed && savedDrawing.connections[0].arrowMode === 'middle' &&
   savedDrawing.dimensions[0].valueMm === 125 && savedDrawing.dimensions[0].anchor1.portId === 'in' &&
   savedDrawing.dimensions[1].anchor1.type === 'connection' && savedDrawing.dimensions[1].orientation === 'horizontal',
@@ -236,6 +237,21 @@ moveHarness._onMove({ wx: 150, wy: 180 });
 moveHarness._onUp({ wx: 150, wy: 180 });
 ok(moveHarness.elements[0].x === 120 && moveHarness.elements[0].y === 150,
   'pressing and dragging an element body moves it while keeping the drag latched');
+var labelDragHarness = Object.create(Editor.prototype);
+labelDragHarness.svg = { setPointerCapture: function () {} };
+labelDragHarness.elements = [{ uid: 'label-el', x: 100, y: 100, w: 80, h: 80, label: 'Pump', tag: '', labelOffsetX: 0, labelOffsetY: 0 }];
+labelDragHarness.texts = []; labelDragHarness.connections = []; labelDragHarness.dimensions = [];
+labelDragHarness._undo = []; labelDragHarness._redo = []; labelDragHarness._toWorld = function (e) { return { x: e.wx, y: e.wy }; };
+labelDragHarness._snapshot = function () { return 'label before'; }; labelDragHarness.snap = false; labelDragHarness.gridSize = 10;
+labelDragHarness.select = function (id) { this.selectedId = id; };
+labelDragHarness.render = function () {}; labelDragHarness.onChange = function () {}; labelDragHarness.onSelect = function () {}; labelDragHarness.onStatus = function () {};
+var componentLabelTarget = { getAttribute: function () { return 'label-el'; } };
+labelDragHarness._onDown({ button: 0, pointerId: 3, wx: 140, wy: 196, preventDefault: function () {},
+  target: { closest: function (selector) { return selector === '[data-component-label]' ? componentLabelTarget : null; } } });
+labelDragHarness._onMove({ wx: 165, wy: 216 });
+labelDragHarness._onUp({ wx: 165, wy: 216 });
+ok(labelDragHarness.elements[0].labelOffsetX === 25 && labelDragHarness.elements[0].labelOffsetY === 20 && labelDragHarness._undo.length === 1,
+  'component name/tag labels can be dragged independently with undo support');
 
 var dragHarness = Object.create(Editor.prototype);
 dragHarness.svg = { setPointerCapture: function () {} };
@@ -262,7 +278,7 @@ loader._pushUndo = function () {}; loader.fit = function () {};
 loader.loadJSON(savedDrawing);
 ok(loader.texts[0].text === 'Pump room' && loader.elements[0].system === 'steam' &&
   loader.connections[0].angle === 45 && loader.connections[0].reversed && loader.connections[0].arrowMode === 'middle' &&
-  loader.connections[0].sizeDN === 'DN50' && loader.dimensions[0].valueMm === 125 &&
+  loader.connections[0].sizeDN === 'DN50' && loader.elements[0].labelOffsetX === 22 && loader.elements[0].labelOffsetY === -14 && loader.dimensions[0].valueMm === 125 &&
   loader.dimensions[1].anchor1.type === 'connection' && loader.dimensions[1].orientation === 'horizontal',
   'saved annotations, orthogonal dimensions, connection anchors, DN tags, and connection options restore when opening a drawing');
 loader.elements[0].x = 12;
