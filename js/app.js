@@ -8,6 +8,11 @@
     onSelect: renderInspector,
     onStatus: setStatus
   });
+  var themeNames = ['cassette', 'cyberpunk', 'amber', 'green', 'retro'];
+  var storedTheme = null;
+  try { storedTheme = localStorage.getItem('pid-theme'); } catch (ignore) { /* storage is optional */ }
+  if (themeNames.indexOf(storedTheme) >= 0) editor.setTheme(storedTheme);
+  $('theme-select').value = editor.themeName;
 
   /* ---------- palette ---------- */
   var palette = document.getElementById('palette');
@@ -54,6 +59,9 @@
   function buildPalette() {
     palette.innerHTML = '';
     var q = (search.value || '').toLowerCase();
+    var themeStyles = window.getComputedStyle(document.body);
+    var themeInk = themeStyles.getPropertyValue('--ink').trim() || '#38362f';
+    var themePaper = themeStyles.getPropertyValue('--canvas-paper').trim() || '#f7f3e7';
     var grid = document.createElement('div');
     grid.className = 'palette-grid';
     SYM.SYMBOLS.forEach(function (s) {
@@ -64,8 +72,9 @@
       item.className = 'palette-item';
       item.draggable = true;
       item.title = s.name + ' — ' + s.desc + '\nDrag onto the sheet, or click to place.';
+      var themedSymbol = window.PID_EDITOR.colorizeMarkup(s.svg, themeInk, themePaper);
       item.innerHTML =
-        '<svg viewBox="0 0 ' + s.w + ' ' + s.h + '" width="52" height="52" aria-hidden="true">' + s.svg + '</svg>' +
+        '<svg viewBox="0 0 ' + s.w + ' ' + s.h + '" width="52" height="52" aria-hidden="true">' + themedSymbol + '</svg>' +
         '<span>' + s.name + '</span>';
       item.addEventListener('dragstart', function (e) {
         e.dataTransfer.setData('application/x-pid-symbol', s.id);
@@ -90,6 +99,28 @@
   buildStdFilter();
   buildComponentFilter();
   buildPalette();
+
+  var settingsWrap = document.querySelector('.settings-control');
+  var settingsMenu = $('settings-menu');
+  function closeSettingsMenu() {
+    settingsMenu.hidden = true;
+    $('btn-settings').setAttribute('aria-expanded', 'false');
+  }
+  $('btn-settings').addEventListener('click', function () {
+    settingsMenu.hidden = !settingsMenu.hidden;
+    $('btn-settings').setAttribute('aria-expanded', String(!settingsMenu.hidden));
+  });
+  document.addEventListener('pointerdown', function (e) {
+    if (!settingsWrap.contains(e.target)) closeSettingsMenu();
+  });
+  $('theme-select').addEventListener('change', function (e) {
+    if (editor.setTheme(e.target.value)) {
+      try { localStorage.setItem('pid-theme', editor.themeName); } catch (ignore) { /* storage is optional */ }
+      buildPalette();
+      renderInspector();
+      setStatus('Theme changed to ' + e.target.options[e.target.selectedIndex].text + '.');
+    }
+  });
 
   /* ---------- toolbar ---------- */
   function $(id) { return document.getElementById(id); }
@@ -129,8 +160,9 @@
     if (editor.setSheetScale(+e.target.value)) setStatus('On-screen drawing scale changed to 1:' + editor.sheetScale + '; dimension values and geometry are unchanged.');
   });
   $('btn-clear').onclick = function () { if (confirm('Clear the whole sheet?')) editor.clearAll(); };
-  $('btn-export-svg').onclick = function () { download('pid-drawing.svg', editor.exportSVG(), 'image/svg+xml'); };
+  $('btn-export-svg').onclick = function () { closeSettingsMenu(); download('pid-drawing.svg', editor.exportSVG(), 'image/svg+xml'); };
   $('btn-export-png').onclick = function () {
+    closeSettingsMenu();
     var svgText = editor.exportSVG();
     var img = new Image();
     img.onload = function () {
@@ -144,8 +176,13 @@
     };
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText);
   };
-  $('btn-save').onclick = function () { download('pid-drawing.json', JSON.stringify(editor.toJSON(), null, 2), 'application/json'); };
-  $('btn-load').onclick = function () { $('file-load').click(); };
+  $('btn-export-pdf').onclick = function () {
+    closeSettingsMenu();
+    setStatus('In the print dialog, choose “Save as PDF” to export the sheet.');
+    window.print();
+  };
+  $('btn-save').onclick = function () { closeSettingsMenu(); download('pid-drawing.json', JSON.stringify(editor.toJSON(), null, 2), 'application/json'); };
+  $('btn-load').onclick = function () { closeSettingsMenu(); $('file-load').click(); };
   $('file-load').addEventListener('change', function (e) {
     var f = e.target.files[0]; if (!f) return;
     f.text().then(function (txt) {
@@ -171,6 +208,10 @@
   }
   function renderInspector() {
     var box = $('inspector');
+    var hasSelection = !!(editor.selectedId || editor.selectedConnId || editor.selectedTextId || editor.selectedDimensionId ||
+      editor.selectedIds.length || editor.selectedTextIds.length);
+    document.body.classList.toggle('has-selection', hasSelection);
+    if (!hasSelection) { box.innerHTML = ''; return; }
     var el = editor.getElement(editor.selectedId);
     if (editor.selectedConnId) {
       var selectedConn = editor.connections.filter(function (c) { return c.id === editor.selectedConnId; })[0];
@@ -235,7 +276,7 @@
       if (!textItem) return;
       box.innerHTML = '<h3>Text</h3><label>Text content<textarea id="insp-text-content" rows="4">' + escapeHtml(textItem.text) + '</textarea></label>' +
         '<label>Font size <input id="insp-text-size" type="number" min="8" max="96" value="' + textItem.fontSize + '"></label>' +
-        '<label>Text color <input id="insp-text-color" type="color" value="' + (textItem.color || '#1f2937') + '"></label>' +
+        '<label>Text color <input id="insp-text-color" type="color" value="' + (textItem.color || '#38362f') + '"></label>' +
         '<button id="insp-delete-text" class="danger">Delete text</button>';
       $('insp-text-content').addEventListener('change', function (e) { editor.updateText(textItem.id, { text: e.target.value }); });
       $('insp-text-size').addEventListener('change', function (e) { editor.updateText(textItem.id, { fontSize: +e.target.value }); });
@@ -289,7 +330,7 @@
     $('insp-port-mode').onclick = function () {
       editor.portEditMode = !editor.portEditMode; editor.addPortMode = false;
       editor.render(); renderInspector();
-      setStatus(editor.portEditMode ? 'Connector editing enabled: drag a blue connector to move it.' : 'Connector editing finished.');
+      setStatus(editor.portEditMode ? 'Connector editing enabled: drag a highlighted connector to move it.' : 'Connector editing finished.');
     };
     $('insp-port-add').onclick = function () {
       editor.portEditMode = true; editor.addPortMode = true;
@@ -334,6 +375,7 @@
   });
 
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !settingsMenu.hidden) { closeSettingsMenu(); e.preventDefault(); return; }
     var tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
     if (e.key === 'Escape') { editor._placement = null; editor._textPlacement = false; editor._dimensionPlacement = null; editor._dimensionHoverConnId = null; editor._dnPlacement = false; editor._wireDraw = null; editor._drag = null; editor.tempG.innerHTML = ''; editor.clearSelection(); document.querySelectorAll('.palette-item').forEach(function (n) { n.classList.remove('placing'); }); setStatus('Action cancelled.'); }
@@ -357,6 +399,7 @@
   });
 
   // Start with a clean sheet; drawings are opened explicitly by the user.
+  renderInspector();
   setStatus('Blank sheet — add symbols or text. Left-drag blank paper to select; middle-drag to pan.');
   updateStatus();
 })();

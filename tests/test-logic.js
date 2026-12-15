@@ -96,11 +96,14 @@ ok(portEditor.updateConnection('conn-test', { sizeDN: '50' }) && portEditor.conn
 ok(!portEditor.updateConnection('conn-test', { sizeDN: 'DN0' }), 'zero or malformed DN sizes are rejected');
 portEditor.setElementsSystem(['test-el'], 'steam');
 portEditor.setConnectionSystem('conn-test', 'steam');
-ok(portEditor.elements[0].system === 'steam' && portEditor.connections[0].system === 'steam' && portEditor.systemColor('steam') === '#dc2626',
+ok(portEditor.elements[0].system === 'steam' && portEditor.connections[0].system === 'steam' && portEditor.systemColor('steam') === '#df6c35',
   'system assignment applies a consistent color to equipment and connections');
 var coloredMarkup = Editor.colorizeMarkup('<path stroke="#111" fill="#fff"/>', '#dc2626');
 ok(coloredMarkup.indexOf('stroke="#dc2626"') >= 0 && coloredMarkup.indexOf('fill="#fbe5e5"') >= 0,
   'system equipment styling colors outlines and lightly tints white fills');
+var cassetteMarkup = Editor.colorizeMarkup('<path stroke="#111" fill="#fff"/>', '#38362f', '#f7f3e7');
+ok(cassetteMarkup.indexOf('stroke="#38362f"') >= 0 && cassetteMarkup.indexOf('fill="#f7f3e7"') >= 0,
+  'default symbol artwork can be recolored with the warm paper-and-charcoal theme');
 portEditor.connections[0].system = '';
 portEditor.connections[0].fromEl = 'test-el';
 portEditor.connections[0].toEl = 'el2';
