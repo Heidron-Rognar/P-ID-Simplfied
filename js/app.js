@@ -60,7 +60,7 @@
     palette.innerHTML = '';
     var q = (search.value || '').toLowerCase();
     var themeStyles = window.getComputedStyle(document.body);
-    var themeInk = themeStyles.getPropertyValue('--ink').trim() || '#38362f';
+    var themeInk = themeStyles.getPropertyValue('--diagram-ink').trim() || themeStyles.getPropertyValue('--ink').trim() || '#38362f';
     var themePaper = themeStyles.getPropertyValue('--canvas-paper').trim() || '#f7f3e7';
     var grid = document.createElement('div');
     grid.className = 'palette-grid';
