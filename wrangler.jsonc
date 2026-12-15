@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "p-id-simplfied",
+  "compatibility_date": "2026-12-15",
+  "assets": {
+    "directory": "."
+  },
+  "previews": {}
+}
