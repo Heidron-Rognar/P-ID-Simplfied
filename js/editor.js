@@ -339,7 +339,17 @@
       if (!best || distance < best.distance) best = { x: point.x, y: point.y, distance: distance,
         anchor: { type: 'connection', connId: connectionId, segment: i, t: t } };
     }
-    return best ? { x: best.x, y: best.y, anchor: best.anchor } : null;
+    return best ? { x: best.x, y: best.y, distance: best.distance, anchor: best.anchor } : null;
+  };
+  Editor.prototype._nearestDimensionConnection = function (world, maxDistance) {
+    var best = null, self = this;
+    this.connections.forEach(function (connection) {
+      var candidate = self._dimensionConnectionAnchorAt(connection.id, world);
+      if (candidate && candidate.distance <= maxDistance && (!best || candidate.distance < best.distance)) {
+        best = { id: connection.id, point: candidate, distance: candidate.distance };
+      }
+    });
+    return best;
   };
   Editor.prototype._dimensionAnchorAt = function (world, connectionId) {
     if (connectionId) {
@@ -808,7 +818,8 @@
       // fat invisible hit-area
       var hit = document.createElementNS(SVGNS, 'path');
       hit.setAttribute('d', RT.pointsToPath(pts));
-      hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', '#000'); hit.setAttribute('stroke-opacity', '0.001'); hit.setAttribute('stroke-width', '16');
+      hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', '#000'); hit.setAttribute('stroke-opacity', '0.001');
+      hit.setAttribute('stroke-width', self._dimensionPlacement && self._dimensionPlacement.stage < 2 ? '24' : '16');
       hit.setAttribute('pointer-events', 'stroke');
       hit.setAttribute('data-conn', c.id); hit.style.cursor = 'grab';
       self.connsG.appendChild(hit);
@@ -954,6 +965,8 @@
   Editor.prototype._dimensionClick = function (world, connectionId) {
     var placement = this._dimensionPlacement;
     if (!placement) return;
+    var nearbyConnection = !connectionId && this._nearestDimensionConnection(world, 18);
+    connectionId = connectionId || (nearbyConnection && nearbyConnection.id);
     if (placement.stage === 0) {
       placement.first = this._dimensionAnchorAt(world, connectionId); placement.stage = 1;
       this.onStatus('Dimension: choose the second point. Hover a pipe to highlight it blue, then click it or another point.');
@@ -1077,7 +1090,19 @@
       }
       this._dnPlacement = false; this.onStatus('DN size tag tool finished.'); return;
     }
-    if (dimEl) { this.selectDimension(dimEl.getAttribute('data-dim-id')); return; }
+    if (dimEl) {
+      var dimensionId = dimEl.getAttribute('data-dim-id'), dimension = this.getDimension(dimensionId);
+      if (dimension) {
+        var dimensionBefore = this._snapshot();
+        var dimensionA = this._resolveDimensionPoint(dimension, 1), dimensionB = this._resolveDimensionPoint(dimension, 2);
+        var dimensionOrientation = dimension.orientation || (Math.abs(dimensionB.x - dimensionA.x) >= Math.abs(dimensionB.y - dimensionA.y) ? 'horizontal' : 'vertical');
+        this.selectDimension(dimensionId);
+        this._drag = { type: 'dimension-move', id: dimensionId, start: w,
+          origOffsetX: dimension.offsetX || 0, origOffsetY: dimension.offsetY || 0,
+          orientation: dimensionOrientation, before: dimensionBefore, moved: false };
+      }
+      return;
+    }
 
     // click-to-place mode
     if (this._placement) {
@@ -1219,6 +1244,10 @@
     if (this._dimensionPlacement && this._dimensionPlacement.stage < 2) {
       var hoverTarget = e.target && e.target.closest ? e.target.closest('[data-conn]') : null;
       var hoveredId = hoverTarget ? hoverTarget.getAttribute('data-conn') : null;
+      if (!hoveredId) {
+        var nearbyConnection = this._nearestDimensionConnection(this._toWorld(e), 18);
+        hoveredId = nearbyConnection ? nearbyConnection.id : null;
+      }
       if (hoveredId !== this._dimensionHoverConnId) {
         this._dimensionHoverConnId = hoveredId;
         this.render();
@@ -1226,7 +1255,21 @@
     }
     if (!this._drag) return;
     var w = this._toWorld(e);
-    if (this._drag.type === 'marquee') {
+    if (this._drag.type === 'dimension-move') {
+      var movingDimension = this.getDimension(this._drag.id); if (!movingDimension) return;
+      var dimensionDelta = this._drag.orientation === 'horizontal' ? w.y - this._drag.start.y : w.x - this._drag.start.x;
+      if (this.snap) dimensionDelta = Math.round(dimensionDelta / this.gridSize) * this.gridSize;
+      if (Math.abs(dimensionDelta) > 1) this._drag.moved = true;
+      movingDimension.orientation = this._drag.orientation;
+      if (this._drag.orientation === 'horizontal') {
+        movingDimension.offsetX = this._drag.origOffsetX;
+        movingDimension.offsetY = this._drag.origOffsetY + dimensionDelta;
+      } else {
+        movingDimension.offsetX = this._drag.origOffsetX + dimensionDelta;
+        movingDimension.offsetY = this._drag.origOffsetY;
+      }
+      this.render(); this.onChange();
+    } else if (this._drag.type === 'marquee') {
       this._drag.current = w;
       var x = Math.min(this._drag.start.x, w.x), y = Math.min(this._drag.start.y, w.y);
       this.tempG.innerHTML = '';
@@ -1360,7 +1403,16 @@
 
   Editor.prototype._onUp = function (e) {
     if (!this._drag) return;
-    if (this._drag.type === 'marquee') {
+    if (this._drag.type === 'dimension-move') {
+      if (this._drag.moved) {
+        this._undo.push(this._drag.before);
+        if (this._undo.length > 60) this._undo.shift();
+        this._redo = [];
+        this.onChange();
+        this.onStatus('Dimension moved.');
+      }
+      this.onSelect();
+    } else if (this._drag.type === 'marquee') {
       var endPoint = this._toWorld(e), startPoint = this._drag.start;
       var left = Math.min(startPoint.x, endPoint.x), right = Math.max(startPoint.x, endPoint.x);
       var top = Math.min(startPoint.y, endPoint.y), bottom = Math.max(startPoint.y, endPoint.y);
