@@ -261,7 +261,7 @@
     return true;
   };
   Editor.prototype.setTheme = function (themeName) {
-    if (['cassette', 'cyberpunk', 'amber', 'green', 'retro'].indexOf(themeName) < 0) return false;
+    if (['cassette', 'cyberpunk', 'amber', 'green', 'retro', 'vhs1986'].indexOf(themeName) < 0) return false;
     this.themeName = themeName;
     if (global.document && global.document.body) global.document.body.setAttribute('data-theme', themeName);
     syncThemePalette();
