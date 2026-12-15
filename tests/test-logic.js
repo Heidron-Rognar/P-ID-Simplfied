@@ -59,7 +59,7 @@ ok(/ISA-5\.1/.test(std), 'library references ANSI-ISA-5.1');
 /* 2. per-instance connector editing */
 var portEditor = Object.create(Editor.prototype);
 portEditor.elements = [{ uid: 'test-el', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0 }];
-portEditor.connections = [];
+portEditor.connections = []; portEditor.dimensions = []; portEditor._dimensionUid = 1; portEditor.selectedDimensionId = null;
 portEditor.selectedId = null; portEditor.selectedConnId = null; portEditor.selectedPort = null;
 portEditor.snap = false; portEditor.gridSize = 10;
 portEditor.undoCount = 0; portEditor.status = ''; portEditor.texts = []; portEditor._textUid = 1;
@@ -91,6 +91,9 @@ ok(portEditor.updateConnection('conn-test', { label: 'Feed', angle: 45, reversed
   'connection name, route angle, arrow placement, and reversal can be set');
 ok(!portEditor.updateConnection('conn-test', { angle: 35 }), 'unsupported route angles are rejected');
 ok(!portEditor.updateConnection('conn-test', { arrowMode: 'random' }), 'unsupported arrow placement modes are rejected');
+ok(portEditor.updateConnection('conn-test', { sizeDN: '50' }) && portEditor.connections[0].sizeDN === 'DN50',
+  'pipe size tags normalize to DN notation');
+ok(!portEditor.updateConnection('conn-test', { sizeDN: 'DN0' }), 'zero or malformed DN sizes are rejected');
 portEditor.setElementsSystem(['test-el'], 'steam');
 portEditor.setConnectionSystem('conn-test', 'steam');
 ok(portEditor.elements[0].system === 'steam' && portEditor.connections[0].system === 'steam' && portEditor.systemColor('steam') === '#dc2626',
@@ -107,13 +110,21 @@ portEditor.connections[0].system = 'steam';
 var newText = portEditor.addText(120, 90);
 ok(newText.id === 'txt1' && newText.text === 'Text', 'text tool creates selectable text annotations');
 portEditor.updateText(newText.id, { text: 'Pump room', fontSize: 22, color: '#123456' });
+var snappedPort = portEditor._dimensionAnchorAt({ x: 2, y: 39 });
+var snappedEdge = portEditor._dimensionAnchorAt({ x: 30, y: 1 });
+ok(snappedPort.anchor && snappedPort.anchor.type === 'port' && snappedEdge.anchor && snappedEdge.anchor.type === 'edge',
+  'dimension anchors snap to nearby ports and component edges');
+var dimension = portEditor.addDimension({ x: 0, y: 40, anchor: { type: 'port', uid: 'test-el', portId: 'in' } },
+  { x: 140, y: 40, anchor: null }, 0, -20, 125);
+ok(dimension && dimension.id === 'dim1' && dimension.valueMm === 125, 'dimension tool model stores manual millimetre values');
 var savedDrawing = JSON.parse(JSON.stringify(portEditor.toJSON()));
 ok(portEditor.updateConnection('conn-test', { angle: 0 }) && portEditor.connections[0].angle === 0,
   'a horizontal zero-degree route angle is accepted');
 ok(savedDrawing.texts[0].text === 'Pump room' && savedDrawing.texts[0].fontSize === 22 &&
   savedDrawing.elements[0].system === 'steam' && savedDrawing.connections[0].system === 'steam' &&
-  savedDrawing.connections[0].label === 'Feed' && savedDrawing.connections[0].angle === 45 && savedDrawing.connections[0].reversed && savedDrawing.connections[0].arrowMode === 'middle',
-  'text, system colors, and editable connection settings persist in drawing JSON');
+  savedDrawing.connections[0].label === 'Feed' && savedDrawing.connections[0].sizeDN === 'DN50' && savedDrawing.connections[0].angle === 45 && savedDrawing.connections[0].reversed && savedDrawing.connections[0].arrowMode === 'middle' &&
+  savedDrawing.dimensions[0].valueMm === 125 && savedDrawing.dimensions[0].anchor1.portId === 'in',
+  'text, DN tags, dimensions, anchors, system colors, and connection settings persist in drawing JSON');
 var selectionHarness = Object.create(Editor.prototype);
 selectionHarness.elements = [{ uid: 'box-el', x: 20, y: 20, w: 40, h: 40 }];
 selectionHarness.texts = []; selectionHarness.tempG = { innerHTML: '' }; selectionHarness.render = function () {};
@@ -171,8 +182,13 @@ loader.render = function () {}; loader.onChange = function () {}; loader.onSelec
 loader._pushUndo = function () {}; loader.fit = function () {};
 loader.loadJSON(savedDrawing);
 ok(loader.texts[0].text === 'Pump room' && loader.elements[0].system === 'steam' &&
-  loader.connections[0].angle === 45 && loader.connections[0].reversed && loader.connections[0].arrowMode === 'middle',
-  'saved annotations and system/connection options restore when opening a drawing');
+  loader.connections[0].angle === 45 && loader.connections[0].reversed && loader.connections[0].arrowMode === 'middle' &&
+  loader.connections[0].sizeDN === 'DN50' && loader.dimensions[0].valueMm === 125,
+  'saved annotations, dimensions, DN tags, and connection options restore when opening a drawing');
+loader.elements[0].x = 12;
+var movedDimAnchor = loader._resolveDimensionPoint(loader.dimensions[0], 1);
+ok(movedDimAnchor.x === 12 && movedDimAnchor.y === 40,
+  'dimension endpoints snapped to ports follow their component when it moves');
 
 /* 3. rotation of a port direction/east-outlet */
 var r = RT.rotateDir('E', 90);

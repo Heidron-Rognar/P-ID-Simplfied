@@ -79,6 +79,7 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
 - **Add:** drag a symbol from the left onto the sheet, or click it then click the sheet
   (Shift‑click to drop several). Press the toolbar **T** tool, then click the sheet to add editable text.
 - **Connect:** hover or select a component to reveal its blue ports, then drag between ports or click one port followed by another. Double-click a port, then click or drag on the sheet to place a floating pipe end; drag that end to another port to connect it. Drag a connection segment perpendicular to itself to reposition that segment while keeping the route orthogonal and endpoints attached.
+- **Dimensions / sizes:** use `↔` to click two measurement points, click a third point to place the dimension line, then enter the value in **mm**. Endpoints snap to nearby ports or symbol edges. Use `DN` to assign a nominal size such as `DN50` to a pipe connection.
 - **Move / pan / zoom:** drag a symbol or selected group; hold the middle mouse button and drag to pan; scroll to zoom. Drag on blank paper (or right-drag anywhere) to box-select symbols and text. Connector nodes appear when a component is hovered or selected; the `○` view toggle can disable them while keeping connection hit areas active.
 - **Edit:** select a symbol and set its Tag / Label / Rotation in the right‑hand inspector. Under **Connectors**, choose **Edit connectors** to drag a port, use **+ Add** then click the symbol to create one, or select a connector to change its coordinates/direction or delete it. Select a connection to set its tag/name, route angle, or arrow direction. Connector edits are saved per placed symbol; a connector used by a pipe cannot be deleted until that pipe is removed or reconnected.
 - **Keys:** `Del` delete · `R` rotate · `Ctrl+D` duplicate · `Ctrl+Z`/`Ctrl+Y` undo/redo ·
@@ -91,7 +92,8 @@ Drawings are plain JSON:
 ```json
 { "app": "P-ID-Simplfied", "version": 1,
   "elements":  [{ "uid": "el1", "symbolId": "centrifugal-pump", "x": 260, "y": 200, "rotation": 0, "tag": "P-101", "label": "Feed Pump", "system": "process" }],
-  "connections": [{ "id": "c1", "fromEl": "el1", "fromPort": "discharge", "toEl": "el2", "toPort": "in", "system": "process", "angle": 45, "reversed": false, "label": "Feed" }],
+  "connections": [{ "id": "c1", "fromEl": "el1", "fromPort": "discharge", "toEl": "el2", "toPort": "in", "system": "process", "sizeDN": "DN50", "angle": 45, "reversed": false, "label": "Feed" }],
+  "dimensions": [{ "id": "dim1", "x1": 120, "y1": 100, "x2": 320, "y2": 100, "offsetX": 0, "offsetY": -24, "valueMm": 2000 }],
   "texts": [{ "id": "txt1", "x": 120, "y": 100, "text": "Process Area", "fontSize": 16, "color": "#1f2937" }] }
 ```
 

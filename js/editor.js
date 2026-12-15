@@ -47,6 +47,38 @@
     }
     return points;
   }
+  function polylineMidpoint(points) {
+    var lengths = [], total = 0;
+    for (var i = 1; i < points.length; i++) {
+      var length = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+      lengths.push(length); total += length;
+    }
+    var half = total / 2;
+    for (var j = 0; j < lengths.length; j++) {
+      if (half <= lengths[j] || j === lengths.length - 1) {
+        var ratio = lengths[j] ? half / lengths[j] : 0;
+        return { x: points[j].x + (points[j + 1].x - points[j].x) * ratio,
+          y: points[j].y + (points[j + 1].y - points[j].y) * ratio };
+      }
+      half -= lengths[j];
+    }
+    return points[0] || { x: 0, y: 0 };
+  }
+
+  function normalizeDN(value) {
+    var raw = String(value == null ? '' : value).trim().toUpperCase().replace(/^DN\s*/, '');
+    if (!raw) return '';
+    if (!/^\d+$/.test(raw) || +raw < 1) return null;
+    return 'DN' + String(parseInt(raw, 10));
+  }
+  function sanitizeDimensionAnchor(anchor) {
+    if (!anchor || typeof anchor !== 'object' || typeof anchor.uid !== 'string') return null;
+    if (anchor.type === 'port' && typeof anchor.portId === 'string') return { type: 'port', uid: anchor.uid, portId: anchor.portId };
+    if (anchor.type === 'edge' && Number.isInteger(+anchor.edge) && +anchor.edge >= 0 && +anchor.edge <= 3 && Number.isFinite(+anchor.t)) {
+      return { type: 'edge', uid: anchor.uid, edge: +anchor.edge, t: Math.max(0, Math.min(1, +anchor.t)) };
+    }
+    return null;
+  }
 
   function Editor(svgEl, opts) {
     opts = opts || {};
@@ -58,6 +90,11 @@
     this.elements = [];
     this.connections = [];
     this.texts = [];
+    this.dimensions = [];
+    this.selectedDimensionId = null;
+    this._dimensionUid = 1;
+    this._dimensionPlacement = null;
+    this._dnPlacement = false;
     this.selectedId = null;
     this.selectedIds = [];
     this.selectedConnId = null;
@@ -103,11 +140,12 @@
         '<rect id="pid-bg" x="-4000" y="-4000" width="8000" height="8000" fill="#fff"/>' +
         '<rect id="pid-gridrect" x="-4000" y="-4000" width="8000" height="8000" fill="url(#pid-grid)"/>' +
         '<rect id="pid-gridmajor" x="-4000" y="-4000" width="8000" height="8000" fill="url(#pid-grid-major)"/>' +
-        '<g id="pid-conns"></g><g id="pid-els"></g><g id="pid-temp"></g>' +
+        '<g id="pid-conns"></g><g id="pid-els"></g><g id="pid-dims"></g><g id="pid-temp"></g>' +
       '</g>';
     this.viewport = svg.querySelector('#pid-viewport');
     this.elsG = svg.querySelector('#pid-els');
     this.connsG = svg.querySelector('#pid-conns');
+    this.dimsG = svg.querySelector('#pid-dims');
     this.tempG = svg.querySelector('#pid-temp');
     this.gridRect = svg.querySelector('#pid-gridrect');
     this.gridMajor = svg.querySelector('#pid-gridmajor');
@@ -197,8 +235,8 @@
   };
   Editor.prototype.zoomBy = function (f) { this.setZoom(this.view.zoom * f); };
   Editor.prototype.fit = function () {
-    if (!this.elements.length && !this.texts.length) { this.view = { x: 40, y: 40, zoom: 1 }; this._applyView(); return; }
-    var minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+    if (!this.elements.length && !this.texts.length && !this.dimensions.length) { this.view = { x: 40, y: 40, zoom: 1 }; this._applyView(); return; }
+    var minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9, self = this;
     this.elements.forEach(function (el) {
       minX = Math.min(minX, el.x); minY = Math.min(minY, el.y);
       maxX = Math.max(maxX, el.x + el.w); maxY = Math.max(maxY, el.y + el.h);
@@ -207,6 +245,13 @@
       var size = item.fontSize || 16, width = Math.max(size, String(item.text || '').length * size * 0.62);
       minX = Math.min(minX, item.x); minY = Math.min(minY, item.y - size);
       maxX = Math.max(maxX, item.x + width); maxY = Math.max(maxY, item.y + size * 0.25);
+    });
+    this.dimensions.forEach(function (dimension) {
+      var a = self._resolveDimensionPoint(dimension, 1), b = self._resolveDimensionPoint(dimension, 2);
+      minX = Math.min(minX, a.x, b.x, a.x + dimension.offsetX, b.x + dimension.offsetX);
+      minY = Math.min(minY, a.y, b.y, a.y + dimension.offsetY, b.y + dimension.offsetY);
+      maxX = Math.max(maxX, a.x, b.x, a.x + dimension.offsetX, b.x + dimension.offsetX);
+      maxY = Math.max(maxY, a.y, b.y, a.y + dimension.offsetY, b.y + dimension.offsetY);
     });
     this.connections.forEach(function (c) {
       if (!c.toEl && Number.isFinite(+c.endX) && Number.isFinite(+c.endY)) {
@@ -234,6 +279,96 @@
     this.select(el.uid);
     this.render(); this.onChange();
     return el;
+  };
+  Editor.prototype.getDimension = function (id) {
+    for (var i = 0; i < this.dimensions.length; i++) if (this.dimensions[i].id === id) return this.dimensions[i];
+    return null;
+  };
+  Editor.prototype._dimensionCorners = function (el) {
+    var self = this;
+    return [[0, 0], [el.w, 0], [el.w, el.h], [0, el.h]].map(function (point) {
+      var rotated = RT.rotatePoint(point[0], point[1], el.w, el.h, el.rotation || 0);
+      return { x: el.x + rotated.x, y: el.y + rotated.y };
+    });
+  };
+  Editor.prototype._dimensionAnchorAt = function (world) {
+    var bestPort = null, bestPortDistance = 14, self = this;
+    this.elements.forEach(function (el) {
+      self.portsFor(el).forEach(function (port) {
+        var pos = RT.portWorld(el, port), distance = Math.hypot(world.x - pos.x, world.y - pos.y);
+        if (distance <= bestPortDistance) {
+          bestPortDistance = distance;
+          bestPort = { x: pos.x, y: pos.y, anchor: { type: 'port', uid: el.uid, portId: port.id } };
+        }
+      });
+    });
+    if (bestPort) return bestPort;
+
+    var bestEdge = null, bestEdgeDistance = 14;
+    this.elements.forEach(function (el) {
+      var corners = self._dimensionCorners(el);
+      for (var i = 0; i < corners.length; i++) {
+        var a = corners[i], b = corners[(i + 1) % corners.length];
+        var dx = b.x - a.x, dy = b.y - a.y, lengthSq = dx * dx + dy * dy;
+        var t = lengthSq ? Math.max(0, Math.min(1, ((world.x - a.x) * dx + (world.y - a.y) * dy) / lengthSq)) : 0;
+        var point = { x: a.x + t * dx, y: a.y + t * dy };
+        var distance = Math.hypot(world.x - point.x, world.y - point.y);
+        if (distance <= bestEdgeDistance) {
+          bestEdgeDistance = distance;
+          bestEdge = { x: point.x, y: point.y, anchor: { type: 'edge', uid: el.uid, edge: i, t: t } };
+        }
+      }
+    });
+    if (bestEdge) return bestEdge;
+    var snapped = this._snapPt(world);
+    return { x: snapped.x, y: snapped.y, anchor: null };
+  };
+  Editor.prototype._resolveDimensionPoint = function (dimension, end) {
+    var xKey = end === 1 ? 'x1' : 'x2', yKey = end === 1 ? 'y1' : 'y2';
+    var anchor = dimension[end === 1 ? 'anchor1' : 'anchor2'];
+    if (!anchor || !anchor.uid) return { x: dimension[xKey], y: dimension[yKey] };
+    var el = this.getElement(anchor.uid); if (!el) return { x: dimension[xKey], y: dimension[yKey] };
+    if (anchor.type === 'port') {
+      var port = this.portsFor(el).filter(function (item) { return item.id === anchor.portId; })[0];
+      if (port) return RT.portWorld(el, port);
+    } else if (anchor.type === 'edge') {
+      var corners = this._dimensionCorners(el), a = corners[anchor.edge], b = corners[(anchor.edge + 1) % corners.length];
+      if (a && b) return { x: a.x + (b.x - a.x) * anchor.t, y: a.y + (b.y - a.y) * anchor.t };
+    }
+    return { x: dimension[xKey], y: dimension[yKey] };
+  };
+  Editor.prototype.addDimension = function (anchor1, anchor2, offsetX, offsetY, valueMm) {
+    var value = +valueMm;
+    if (!anchor1 || !anchor2 || !Number.isFinite(value) || value <= 0 || Math.hypot(anchor2.x - anchor1.x, anchor2.y - anchor1.y) < 1) return null;
+    this._pushUndo();
+    var dimension = { id: 'dim' + (this._dimensionUid++), x1: anchor1.x, y1: anchor1.y, x2: anchor2.x, y2: anchor2.y,
+      offsetX: +offsetX || 0, offsetY: +offsetY || 0, valueMm: value };
+    if (anchor1.anchor) dimension.anchor1 = anchor1.anchor;
+    if (anchor2.anchor) dimension.anchor2 = anchor2.anchor;
+    this.dimensions.push(dimension);
+    this.selectDimension(dimension.id);
+    this.render(); this.onChange();
+    return dimension;
+  };
+  Editor.prototype.updateDimension = function (id, changes) {
+    var dimension = this.getDimension(id); if (!dimension) return false;
+    var value = +changes.valueMm;
+    if (!Number.isFinite(value) || value <= 0) return false;
+    this._pushUndo(); dimension.valueMm = value;
+    this.render(); this.onChange(); this.onSelect();
+    return true;
+  };
+  Editor.prototype.removeDimension = function (id) {
+    this._pushUndo();
+    this.dimensions = this.dimensions.filter(function (dimension) { return dimension.id !== id; });
+    if (this.selectedDimensionId === id) this.selectedDimensionId = null;
+    this.render(); this.onChange(); this.onSelect();
+  };
+  Editor.prototype.selectDimension = function (id) {
+    this.selectedDimensionId = id;
+    this.selectedId = null; this.selectedIds = []; this.selectedConnId = null; this.selectedPort = null;
+    this.selectedTextId = null; this.selectedTextIds = []; this._pendingPort = null; this._wireDraw = null;
+    this.render(); this.onSelect();
   };
   Editor.prototype.addText = function (x, y) {
     this._pushUndo();
@@ -266,6 +401,7 @@
   };
   Editor.prototype.removeSelection = function () {
     if (this.selectedPort) return this.removePort(this.selectedPort.el, this.selectedPort.port);
+    if (this.selectedDimensionId) { this.removeDimension(this.selectedDimensionId); return true; }
     if (this.selectedConnId) { this.removeConnection(this.selectedConnId); return true; }
     var uids = this.selectedIds.slice(), textIds = this.selectedTextIds.slice();
     if (!uids.length && this.selectedId) uids = [this.selectedId];
@@ -357,7 +493,7 @@
     return true;
   };
   Editor.prototype.selectPort = function (uid, portId) {
-    this.selectedId = uid; this.selectedIds = [uid]; this.selectedConnId = null; this.selectedPort = { el: uid, port: portId };
+    this.selectedId = uid; this.selectedIds = [uid]; this.selectedConnId = null; this.selectedPort = { el: uid, port: portId }; this.selectedDimensionId = null;
     this.selectedTextId = null; this.selectedTextIds = [];
     this.render(); this.onSelect();
   };
@@ -383,11 +519,14 @@
     if (angle != null && [0, 25, 30, 45, 60, 75, 90].indexOf(angle) < 0) return false;
     if (changes.system && !SYSTEM_MAP[changes.system]) return false;
     if (changes.arrowMode != null && ['end', 'start', 'both', 'middle', 'none'].indexOf(changes.arrowMode) < 0) return false;
+    var sizeDN = changes.sizeDN == null ? null : normalizeDN(changes.sizeDN);
+    if (sizeDN === null && changes.sizeDN != null) return false;
     this._pushUndo();
     if (changes.label != null) c.label = String(changes.label);
     if (changes.reversed != null) c.reversed = !!changes.reversed;
     if (changes.arrowMode != null) c.arrowMode = changes.arrowMode;
     if (changes.system != null) c.system = changes.system || '';
+    if (sizeDN != null) { if (sizeDN) c.sizeDN = sizeDN; else delete c.sizeDN; }
     if (angle != null) {
       c.angle = angle;
       c.routeOffset = 0;
@@ -426,40 +565,41 @@
     return c;
   };
   Editor.prototype.select = function (uid) {
-    this.selectedId = uid; this.selectedIds = [uid]; this.selectedConnId = null; this.selectedPort = null;
+    this.selectedId = uid; this.selectedIds = [uid]; this.selectedConnId = null; this.selectedPort = null; this.selectedDimensionId = null;
     this.selectedTextId = null; this.selectedTextIds = [];
     this.render(); this.onSelect();
   };
   Editor.prototype.selectMany = function (uids, textIds) {
     this.selectedIds = uids.slice(); this.selectedId = uids.length === 1 ? uids[0] : null;
     this.selectedTextIds = (textIds || []).slice(); this.selectedTextId = this.selectedTextIds.length === 1 && !uids.length ? this.selectedTextIds[0] : null;
-    this.selectedConnId = null; this.selectedPort = null; this._pendingPort = null; this._wireDraw = null;
+    this.selectedConnId = null; this.selectedPort = null; this.selectedDimensionId = null; this._pendingPort = null; this._wireDraw = null;
     this.render(); this.onSelect();
   };
   Editor.prototype.selectText = function (id) {
     this.selectedTextId = id; this.selectedTextIds = [id]; this.selectedId = null; this.selectedIds = [];
-    this.selectedConnId = null; this.selectedPort = null;
+    this.selectedConnId = null; this.selectedPort = null; this.selectedDimensionId = null;
     this.render(); this.onSelect();
   };
   Editor.prototype.selectConn = function (cid) {
     this.selectedConnId = cid; this.selectedId = null; this.selectedIds = []; this.selectedPort = null;
-    this.selectedTextId = null; this.selectedTextIds = [];
+    this.selectedTextId = null; this.selectedTextIds = []; this.selectedDimensionId = null;
     this.render(); this.onSelect();
   };
   Editor.prototype.clearSelection = function () {
     this.selectedId = null; this.selectedIds = []; this.selectedConnId = null; this.selectedPort = null;
-    this.selectedTextId = null; this.selectedTextIds = []; this._pendingPort = null; this._wireDraw = null;
+    this.selectedTextId = null; this.selectedTextIds = []; this.selectedDimensionId = null; this._pendingPort = null; this._wireDraw = null;
     this.render(); this.onSelect();
   };
   Editor.prototype.clearAll = function () {
     this._pushUndo();
-    this.elements = []; this.connections = []; this.texts = []; this.clearSelection();
+    this.elements = []; this.connections = []; this.texts = []; this.dimensions = []; this.clearSelection();
     this.render(); this.onChange();
   };
 
   /* ---------- undo / redo ---------- */
   Editor.prototype._snapshot = function () {
-    return JSON.stringify({ elements: this.elements, connections: this.connections, texts: this.texts, uid: this._uid, connUid: this._connUid, textUid: this._textUid });
+    return JSON.stringify({ elements: this.elements, connections: this.connections, texts: this.texts, dimensions: this.dimensions || [],
+      uid: this._uid, connUid: this._connUid, textUid: this._textUid, dimensionUid: this._dimensionUid || 1 });
   };
   Editor.prototype._pushUndo = function () {
     this._undo.push(this._snapshot());
@@ -468,9 +608,9 @@
   };
   Editor.prototype._restore = function (json) {
     var s = JSON.parse(json);
-    this.elements = s.elements; this.connections = s.connections; this.texts = s.texts || [];
-    this._uid = s.uid; this._connUid = s.connUid; this._textUid = s.textUid || 1;
-    this.selectedId = null; this.selectedIds = []; this.selectedConnId = null; this.selectedTextId = null; this.selectedTextIds = []; this.selectedPort = null;
+    this.elements = s.elements; this.connections = s.connections; this.texts = s.texts || []; this.dimensions = s.dimensions || [];
+    this._uid = s.uid; this._connUid = s.connUid; this._textUid = s.textUid || 1; this._dimensionUid = s.dimensionUid || 1;
+    this.selectedId = null; this.selectedIds = []; this.selectedConnId = null; this.selectedTextId = null; this.selectedTextIds = []; this.selectedPort = null; this.selectedDimensionId = null;
     this.render(); this.onChange(); this.onSelect();
   };
   Editor.prototype.undo = function () {
@@ -486,10 +626,11 @@
 
   /* ---------- serialisation ---------- */
   Editor.prototype.toJSON = function () {
-    return { app: 'P-ID-Simplfied', version: 1, elements: this.elements, connections: this.connections, texts: this.texts };
+    return { app: 'P-ID-Simplfied', version: 1, elements: this.elements, connections: this.connections, texts: this.texts, dimensions: this.dimensions || [] };
   };
   Editor.prototype.loadJSON = function (data) {
     this._pushUndo();
+    this._dimensionUid = this._dimensionUid || 1;
     this.elements = (data.elements || []).map(function (e) {
       var sym = SYM.byId(e.symbolId);
       var el = { uid: e.uid || ('el' + (this._uid++)), symbolId: e.symbolId, x: e.x, y: e.y,
@@ -504,10 +645,24 @@
         text: String(item.text || ''), fontSize: Math.max(8, Math.min(96, +item.fontSize || 16)),
         color: /^#[0-9a-f]{6}$/i.test(item.color || '') ? item.color : '#1f2937' };
     }, this);
+    this.dimensions = (data.dimensions || []).map(function (d) {
+      var dimension = { id: d.id || ('dim' + (this._dimensionUid++)), x1: +d.x1 || 0, y1: +d.y1 || 0,
+        x2: +d.x2 || 0, y2: +d.y2 || 0, offsetX: +d.offsetX || 0, offsetY: +d.offsetY || 0,
+        valueMm: Number.isFinite(+d.valueMm) && +d.valueMm > 0 ? +d.valueMm : 0 };
+      var anchor1 = sanitizeDimensionAnchor(d.anchor1), anchor2 = sanitizeDimensionAnchor(d.anchor2);
+      if (anchor1) dimension.anchor1 = anchor1;
+      if (anchor2) dimension.anchor2 = anchor2;
+      return dimension;
+    }, this);
+    this._dimensionUid = Math.max(this._dimensionUid, this.dimensions.reduce(function (next, d) {
+      var n = parseInt(String(d.id).replace(/^dim/, ''), 10); return Number.isFinite(n) ? Math.max(next, n + 1) : next;
+    }, 1));
     this.connections = (data.connections || []).map(function (c) {
       var conn = { id: c.id || ('c' + (this._connUid++)), fromEl: c.fromEl, fromPort: c.fromPort,
                    toEl: c.toEl || null, toPort: c.toPort || null };
       if (c.label) conn.label = String(c.label);
+      var sizeDN = normalizeDN(c.sizeDN);
+      if (sizeDN) conn.sizeDN = sizeDN;
       if (SYSTEM_MAP[c.system]) conn.system = c.system;
       if ([0, 25, 30, 45, 60, 75, 90].indexOf(+c.angle) >= 0) conn.angle = +c.angle;
       if (Number.isFinite(+c.routeOffset)) conn.routeOffset = +c.routeOffset;
@@ -593,14 +748,15 @@
       hit.setAttribute('pointer-events', 'stroke');
       hit.setAttribute('data-conn', c.id); hit.style.cursor = 'grab';
       self.connsG.appendChild(hit);
-      if (c.label) {
-        var mid = pts[Math.floor((pts.length - 1) / 2)];
+      var pipeText = [c.sizeDN, c.label].filter(Boolean).join(' · ');
+      if (pipeText) {
+        var mid = polylineMidpoint(pts);
         var label = document.createElementNS(SVGNS, 'text');
         label.setAttribute('x', mid.x); label.setAttribute('y', mid.y - 5);
         label.setAttribute('text-anchor', 'middle'); label.setAttribute('font-size', '11');
         label.setAttribute('font-family', 'sans-serif'); label.setAttribute('fill', '#1f2937');
         label.setAttribute('stroke', '#fff'); label.setAttribute('stroke-width', '3'); label.setAttribute('paint-order', 'stroke');
-        label.setAttribute('pointer-events', 'none'); label.textContent = c.label;
+        label.setAttribute('pointer-events', 'none'); label.textContent = pipeText;
         self.connsG.appendChild(label);
       }
       if (!c.toEl) {
@@ -695,9 +851,81 @@
       node.textContent = item.text || '';
       self.elsG.appendChild(node);
     });
+    this.dimsG.innerHTML = '';
+    this.dimensions.forEach(function (dimension) {
+      var a = self._resolveDimensionPoint(dimension, 1), b = self._resolveDimensionPoint(dimension, 2);
+      var ox = dimension.offsetX || 0, oy = dimension.offsetY || 0;
+      var da = { x: a.x + ox, y: a.y + oy }, db = { x: b.x + ox, y: b.y + oy };
+      var dx = db.x - da.x, dy = db.y - da.y, length = Math.hypot(dx, dy);
+      if (length < 0.1) return;
+      var ux = dx / length, uy = dy / length, nx = -uy, ny = ux;
+      var color = self.selectedDimensionId === dimension.id ? '#2563eb' : '#1f2937';
+      var group = document.createElementNS(SVGNS, 'g');
+      group.setAttribute('data-dim-id', dimension.id); group.setAttribute('class', 'pid-dimension');
+      group.style.cursor = 'pointer';
+      var linePath = document.createElementNS(SVGNS, 'path');
+      linePath.setAttribute('d', 'M' + a.x + ' ' + a.y + ' L' + da.x + ' ' + da.y + ' M' + b.x + ' ' + b.y + ' L' + db.x + ' ' + db.y + ' M' + da.x + ' ' + da.y + ' L' + db.x + ' ' + db.y);
+      linePath.setAttribute('fill', 'none'); linePath.setAttribute('stroke', color); linePath.setAttribute('stroke-width', '1.25');
+      linePath.setAttribute('pointer-events', 'none'); group.appendChild(linePath);
+      var arrows = document.createElementNS(SVGNS, 'path');
+      var arrowSize = 7, arrowWidth = 3;
+      var startBase = { x: da.x + ux * arrowSize, y: da.y + uy * arrowSize };
+      var endBase = { x: db.x - ux * arrowSize, y: db.y - uy * arrowSize };
+      arrows.setAttribute('d', 'M' + da.x + ' ' + da.y + ' L' + (startBase.x + nx * arrowWidth) + ' ' + (startBase.y + ny * arrowWidth) + ' L' + (startBase.x - nx * arrowWidth) + ' ' + (startBase.y - ny * arrowWidth) + ' Z ' +
+        'M' + db.x + ' ' + db.y + ' L' + (endBase.x + nx * arrowWidth) + ' ' + (endBase.y + ny * arrowWidth) + ' L' + (endBase.x - nx * arrowWidth) + ' ' + (endBase.y - ny * arrowWidth) + ' Z');
+      arrows.setAttribute('fill', color); arrows.setAttribute('stroke', color); arrows.setAttribute('pointer-events', 'none'); group.appendChild(arrows);
+      var label = document.createElementNS(SVGNS, 'text');
+      label.setAttribute('x', (da.x + db.x) / 2 + nx * 5); label.setAttribute('y', (da.y + db.y) / 2 + ny * 5);
+      label.setAttribute('text-anchor', 'middle'); label.setAttribute('font-size', '12'); label.setAttribute('font-family', 'sans-serif');
+      label.setAttribute('fill', color); label.setAttribute('stroke', '#fff'); label.setAttribute('stroke-width', '4'); label.setAttribute('paint-order', 'stroke');
+      label.setAttribute('pointer-events', 'none'); label.textContent = String(dimension.valueMm) + ' mm'; group.appendChild(label);
+      var hit = document.createElementNS(SVGNS, 'path');
+      hit.setAttribute('d', 'M' + da.x + ' ' + da.y + ' L' + db.x + ' ' + db.y);
+      hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', '#000'); hit.setAttribute('stroke-opacity', '0.001');
+      hit.setAttribute('stroke-width', '14'); hit.setAttribute('pointer-events', 'stroke'); group.appendChild(hit);
+      self.dimsG.appendChild(group);
+    });
   };
 
   /* ---------- pointer interaction ---------- */
+  Editor.prototype._dimensionClick = function (world) {
+    var placement = this._dimensionPlacement;
+    if (!placement) return;
+    if (placement.stage === 0) {
+      placement.first = this._dimensionAnchorAt(world); placement.stage = 1;
+      this.onStatus('Dimension: choose the second point (snaps to nearby ports and component edges).');
+      return;
+    }
+    if (placement.stage === 1) {
+      var second = this._dimensionAnchorAt(world);
+      if (Math.hypot(second.x - placement.first.x, second.y - placement.first.y) < 1) {
+        this.onStatus('Choose a different second point for the dimension.'); return;
+      }
+      placement.second = second; placement.stage = 2;
+      this.onStatus('Dimension: click where the dimension line should sit.');
+      return;
+    }
+    var a = placement.first, b = placement.second;
+    var dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+    var nx = -dy / length, ny = dx / length;
+    var midpoint = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    var linePoint = this._snapPt(world);
+    var offset = (linePoint.x - midpoint.x) * nx + (linePoint.y - midpoint.y) * ny;
+    if (Math.abs(offset) < 8) offset = 24;
+    var entered = global.prompt ? global.prompt('Dimension value in millimetres (mm):', '') : null;
+    if (entered == null) {
+      this._dimensionPlacement = null; this.onStatus('Dimension cancelled.'); return;
+    }
+    var rawValue = String(entered).trim().replace(/,/g, ''), value = +rawValue;
+    if (!/^\d+(?:\.\d+)?$/.test(rawValue) || !Number.isFinite(value) || value <= 0) {
+      this.onStatus('Enter a positive dimension value in millimetres.');
+      this._dimensionPlacement = null; return;
+    }
+    this._dimensionPlacement = null;
+    this.addDimension(a, b, nx * offset, ny * offset, value);
+    this.onStatus('Dimension added in mm. Select it to edit the value.');
+  };
+
   Editor.prototype._routeDragInfo = function (conn, pathData, worldPoint) {
     var points = parsePathPoints(pathData), best = null;
     if (points.length < 2) return null;
@@ -760,9 +988,30 @@
     var freeConnEl = e.target.closest ? e.target.closest('[data-freeconn]') : null;
     var portEl = e.target.closest ? e.target.closest('[data-port]') : null;
     var connEl = e.target.closest ? e.target.closest('[data-conn]') : null;
+    var dimEl = e.target.closest ? e.target.closest('[data-dim-id]') : null;
     var textEl = e.target.closest ? e.target.closest('[data-text-id]') : null;
     var elG = e.target.closest ? e.target.closest('[data-uid]') : null;
     var w = this._toWorld(e);
+
+    if (this._dimensionPlacement) {
+      e.preventDefault(); this._dimensionClick(w); return;
+    }
+    if (this._dnPlacement) {
+      e.preventDefault();
+      if (!connEl) { this.onStatus('DN size tool: click a pipe connection to assign its nominal size.'); return; }
+      var sizeConnection = this.connections.filter(function (item) { return item.id === connEl.getAttribute('data-conn'); })[0];
+      if (sizeConnection) {
+        var enteredDN = global.prompt ? global.prompt('Nominal pipe size (DN), e.g. DN50:', sizeConnection.sizeDN || 'DN50') : null;
+        if (enteredDN != null) {
+          var normalized = normalizeDN(enteredDN);
+          if (normalized === null || !normalized) {
+            if (global.alert) global.alert('Enter a positive whole-number DN size, such as DN50.');
+          } else this.updateConnection(sizeConnection.id, { sizeDN: normalized });
+        }
+      }
+      this._dnPlacement = false; this.onStatus('DN size tag tool finished.'); return;
+    }
+    if (dimEl) { this.selectDimension(dimEl.getAttribute('data-dim-id')); return; }
 
     // click-to-place mode
     if (this._placement) {
@@ -887,7 +1136,7 @@
           this._drag = { type: 'move-many', uids: this.selectedIds.slice(), textIds: this.selectedTextIds.slice(), originals: originals, textOriginals: textOriginals, start: w, before: this._snapshot(), moved: false };
         } else {
           var beforeMove = this._snapshot();
-          this.selectedId = el.uid; this.selectedIds = [el.uid]; this.selectedConnId = null; this.selectedPort = null;
+          this.selectedId = el.uid; this.selectedIds = [el.uid]; this.selectedConnId = null; this.selectedPort = null; this.selectedDimensionId = null;
           this.selectedTextId = null; this.selectedTextIds = [];
           this._drag = { type: 'move', uid: el.uid, start: w, origX: el.x, origY: el.y, before: beforeMove, moved: false };
           this.render(); this.onSelect();
