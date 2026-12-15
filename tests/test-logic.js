@@ -116,15 +116,31 @@ ok(snappedPort.anchor && snappedPort.anchor.type === 'port' && snappedEdge.ancho
   'dimension anchors snap to nearby ports and component edges');
 var dimension = portEditor.addDimension({ x: 0, y: 40, anchor: { type: 'port', uid: 'test-el', portId: 'in' } },
   { x: 140, y: 40, anchor: null }, 0, -20, 125);
-ok(dimension && dimension.id === 'dim1' && dimension.valueMm === 125, 'dimension tool model stores manual millimetre values');
+ok(dimension && dimension.id === 'dim1' && dimension.valueMm === 125 && dimension.orientation === 'horizontal', 'dimension tool model stores manual millimetre values and an orthogonal orientation');
+var dimensionPipe = { id: 'dimension-pipe', fromEl: 'test-el', fromPort: 'out', toEl: 'el2', toPort: 'in' };
+portEditor.connections.push(dimensionPipe);
+var dimensionPipePoints = portEditor._connectionPoints(dimensionPipe), dimensionPipeProbe = {
+  x: (dimensionPipePoints[0].x + dimensionPipePoints[1].x) / 2,
+  y: (dimensionPipePoints[0].y + dimensionPipePoints[1].y) / 2
+};
+var pipeAnchor = portEditor._dimensionAnchorAt(dimensionPipeProbe, dimensionPipe.id);
+var pipeAnchorPoint = portEditor._resolveDimensionPoint({ x1: 0, y1: 0, anchor1: pipeAnchor.anchor }, 1);
+ok(pipeAnchor.anchor.type === 'connection' && pipeAnchorPoint.x === pipeAnchor.x && pipeAnchorPoint.y === pipeAnchor.y,
+  'dimension endpoints can snap directly to a pipe connection and resolve on its route');
+var orthogonalHorizontal = portEditor._dimensionLinePoints({ orientation: 'horizontal', offsetY: 30 }, { x: 10, y: 20 }, { x: 90, y: 80 });
+var orthogonalVertical = portEditor._dimensionLinePoints({ orientation: 'vertical', offsetX: -25 }, { x: 10, y: 20 }, { x: 90, y: 80 });
+ok(orthogonalHorizontal.a.y === 80 && orthogonalHorizontal.b.y === 80 && orthogonalVertical.a.x === 25 && orthogonalVertical.b.x === 25,
+  'dimension lines are constrained to horizontal or vertical axes');
+var pipeDimension = portEditor.addDimension(pipeAnchor, { x: pipeAnchor.x + 100, y: pipeAnchor.y, anchor: null }, 0, -30, 500, 'horizontal');
 var savedDrawing = JSON.parse(JSON.stringify(portEditor.toJSON()));
 ok(portEditor.updateConnection('conn-test', { angle: 0 }) && portEditor.connections[0].angle === 0,
   'a horizontal zero-degree route angle is accepted');
 ok(savedDrawing.texts[0].text === 'Pump room' && savedDrawing.texts[0].fontSize === 22 &&
   savedDrawing.elements[0].system === 'steam' && savedDrawing.connections[0].system === 'steam' &&
   savedDrawing.connections[0].label === 'Feed' && savedDrawing.connections[0].sizeDN === 'DN50' && savedDrawing.connections[0].angle === 45 && savedDrawing.connections[0].reversed && savedDrawing.connections[0].arrowMode === 'middle' &&
-  savedDrawing.dimensions[0].valueMm === 125 && savedDrawing.dimensions[0].anchor1.portId === 'in',
-  'text, DN tags, dimensions, anchors, system colors, and connection settings persist in drawing JSON');
+  savedDrawing.dimensions[0].valueMm === 125 && savedDrawing.dimensions[0].anchor1.portId === 'in' &&
+  savedDrawing.dimensions[1].anchor1.type === 'connection' && savedDrawing.dimensions[1].orientation === 'horizontal',
+  'text, DN tags, orthogonal dimensions, connection anchors, system colors, and connection settings persist in drawing JSON');
 var selectionHarness = Object.create(Editor.prototype);
 selectionHarness.elements = [{ uid: 'box-el', x: 20, y: 20, w: 40, h: 40 }];
 selectionHarness.texts = []; selectionHarness.tempG = { innerHTML: '' }; selectionHarness.render = function () {};
@@ -183,12 +199,18 @@ loader._pushUndo = function () {}; loader.fit = function () {};
 loader.loadJSON(savedDrawing);
 ok(loader.texts[0].text === 'Pump room' && loader.elements[0].system === 'steam' &&
   loader.connections[0].angle === 45 && loader.connections[0].reversed && loader.connections[0].arrowMode === 'middle' &&
-  loader.connections[0].sizeDN === 'DN50' && loader.dimensions[0].valueMm === 125,
-  'saved annotations, dimensions, DN tags, and connection options restore when opening a drawing');
+  loader.connections[0].sizeDN === 'DN50' && loader.dimensions[0].valueMm === 125 &&
+  loader.dimensions[1].anchor1.type === 'connection' && loader.dimensions[1].orientation === 'horizontal',
+  'saved annotations, orthogonal dimensions, connection anchors, DN tags, and connection options restore when opening a drawing');
 loader.elements[0].x = 12;
 var movedDimAnchor = loader._resolveDimensionPoint(loader.dimensions[0], 1);
 ok(movedDimAnchor.x === 12 && movedDimAnchor.y === 40,
   'dimension endpoints snapped to ports follow their component when it moves');
+var loadedPipeAnchorBefore = loader._resolveDimensionPoint(loader.dimensions[1], 1);
+loader.elements[1].x += 20;
+var loadedPipeAnchorAfter = loader._resolveDimensionPoint(loader.dimensions[1], 1);
+ok(Math.hypot(loadedPipeAnchorAfter.x - loadedPipeAnchorBefore.x, loadedPipeAnchorAfter.y - loadedPipeAnchorBefore.y) > 0,
+  'dimension endpoints attached to pipe connections follow the rerouted pipe');
 
 /* 3. rotation of a port direction/east-outlet */
 var r = RT.rotateDir('E', 90);

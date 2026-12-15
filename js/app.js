@@ -107,18 +107,19 @@
   $('btn-duplicate').onclick = function () { editor.duplicate(editor.selectedId); };
   $('btn-delete').onclick = deleteSelection;
   $('btn-text').onclick = function () {
-    editor._placement = null; editor._dimensionPlacement = null; editor._dnPlacement = false;
-    editor._textPlacement = !editor._textPlacement;
+    editor._placement = null; editor._dimensionPlacement = null; editor._dimensionHoverConnId = null; editor._dnPlacement = false;
+    editor.render(); editor._textPlacement = !editor._textPlacement;
     setStatus(editor._textPlacement ? 'Click the sheet to place text, then edit it in the inspector.' : 'Text placement cancelled.');
   };
   $('btn-dimension').onclick = function () {
     editor._placement = null; editor._textPlacement = false; editor._dnPlacement = false;
     editor._dimensionPlacement = editor._dimensionPlacement ? null : { stage: 0 };
+    editor._dimensionHoverConnId = null; editor.render();
     setStatus(editor._dimensionPlacement ? 'Dimension tool: click the first point.' : 'Dimension tool cancelled.');
   };
   $('btn-dn-tag').onclick = function () {
-    editor._placement = null; editor._textPlacement = false; editor._dimensionPlacement = null;
-    editor._dnPlacement = !editor._dnPlacement;
+    editor._placement = null; editor._textPlacement = false; editor._dimensionPlacement = null; editor._dimensionHoverConnId = null;
+    editor.render(); editor._dnPlacement = !editor._dnPlacement;
     setStatus(editor._dnPlacement ? 'DN size tool: click a pipe connection to assign its nominal size.' : 'DN size tool cancelled.');
   };
   $('btn-zoom-in').onclick = function () { editor.zoomBy(1.25); };
@@ -327,7 +328,7 @@
   document.addEventListener('keydown', function (e) {
     var tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
-    if (e.key === 'Escape') { editor._placement = null; editor._textPlacement = false; editor._dimensionPlacement = null; editor._dnPlacement = false; editor._wireDraw = null; editor._drag = null; editor.tempG.innerHTML = ''; editor.clearSelection(); document.querySelectorAll('.palette-item').forEach(function (n) { n.classList.remove('placing'); }); setStatus('Action cancelled.'); }
+    if (e.key === 'Escape') { editor._placement = null; editor._textPlacement = false; editor._dimensionPlacement = null; editor._dimensionHoverConnId = null; editor._dnPlacement = false; editor._wireDraw = null; editor._drag = null; editor.tempG.innerHTML = ''; editor.clearSelection(); document.querySelectorAll('.palette-item').forEach(function (n) { n.classList.remove('placing'); }); setStatus('Action cancelled.'); }
     else if ((e.key === 'Delete' || e.key === 'Backspace')) deleteSelection();
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); editor.undo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); editor.redo(); }

@@ -72,7 +72,11 @@
     return 'DN' + String(parseInt(raw, 10));
   }
   function sanitizeDimensionAnchor(anchor) {
-    if (!anchor || typeof anchor !== 'object' || typeof anchor.uid !== 'string') return null;
+    if (!anchor || typeof anchor !== 'object') return null;
+    if (anchor.type === 'connection' && typeof anchor.connId === 'string' && Number.isInteger(+anchor.segment) && +anchor.segment >= 0 && Number.isFinite(+anchor.t)) {
+      return { type: 'connection', connId: anchor.connId, segment: +anchor.segment, t: Math.max(0, Math.min(1, +anchor.t)) };
+    }
+    if (typeof anchor.uid !== 'string') return null;
     if (anchor.type === 'port' && typeof anchor.portId === 'string') return { type: 'port', uid: anchor.uid, portId: anchor.portId };
     if (anchor.type === 'edge' && Number.isInteger(+anchor.edge) && +anchor.edge >= 0 && +anchor.edge <= 3 && Number.isFinite(+anchor.t)) {
       return { type: 'edge', uid: anchor.uid, edge: +anchor.edge, t: Math.max(0, Math.min(1, +anchor.t)) };
@@ -94,6 +98,7 @@
     this.selectedDimensionId = null;
     this._dimensionUid = 1;
     this._dimensionPlacement = null;
+    this._dimensionHoverConnId = null;
     this._dnPlacement = false;
     this.selectedId = null;
     this.selectedIds = [];
@@ -248,10 +253,11 @@
     });
     this.dimensions.forEach(function (dimension) {
       var a = self._resolveDimensionPoint(dimension, 1), b = self._resolveDimensionPoint(dimension, 2);
-      minX = Math.min(minX, a.x, b.x, a.x + dimension.offsetX, b.x + dimension.offsetX);
-      minY = Math.min(minY, a.y, b.y, a.y + dimension.offsetY, b.y + dimension.offsetY);
-      maxX = Math.max(maxX, a.x, b.x, a.x + dimension.offsetX, b.x + dimension.offsetX);
-      maxY = Math.max(maxY, a.y, b.y, a.y + dimension.offsetY, b.y + dimension.offsetY);
+      var line = self._dimensionLinePoints(dimension, a, b);
+      minX = Math.min(minX, a.x, b.x, line.a.x, line.b.x);
+      minY = Math.min(minY, a.y, b.y, line.a.y, line.b.y);
+      maxX = Math.max(maxX, a.x, b.x, line.a.x, line.b.x);
+      maxY = Math.max(maxY, a.y, b.y, line.a.y, line.b.y);
     });
     this.connections.forEach(function (c) {
       if (!c.toEl && Number.isFinite(+c.endX) && Number.isFinite(+c.endY)) {
@@ -284,6 +290,34 @@
     for (var i = 0; i < this.dimensions.length; i++) if (this.dimensions[i].id === id) return this.dimensions[i];
     return null;
   };
+  Editor.prototype._connectionPoints = function (connection) {
+    var from = this.getElement(connection.fromEl);
+    if (!from) return null;
+    var fromPort = this.portsFor(from).filter(function (port) { return port.id === connection.fromPort; })[0];
+    if (!fromPort) return null;
+    var start = RT.portWorld(from, fromPort), end, endDirection;
+    if (connection.toEl) {
+      var to = this.getElement(connection.toEl);
+      if (!to) return null;
+      var toPort = this.portsFor(to).filter(function (port) { return port.id === connection.toPort; })[0];
+      if (!toPort) return null;
+      end = RT.portWorld(to, toPort); endDirection = end.dir;
+    } else {
+      end = { x: connection.endX, y: connection.endY }; endDirection = 'W';
+    }
+    var hasOverride = connection.angle != null || connection.routeOffset != null || connection.routeShiftX != null || connection.routeShiftY != null;
+    return hasOverride ? RT.routePointsAtAngle(start, end, start.dir, endDirection, connection.angle == null ? 90 : connection.angle,
+      connection.routeOffset, connection.routeShiftX, connection.routeShiftY) : RT.routePoints(start, end, start.dir, endDirection);
+  };
+  Editor.prototype._dimensionLinePoints = function (dimension, a, b) {
+    var orientation = dimension.orientation || (Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? 'horizontal' : 'vertical');
+    if (orientation === 'horizontal') {
+      var y = (a.y + b.y) / 2 + (dimension.offsetY || 0);
+      return { a: { x: a.x, y: y }, b: { x: b.x, y: y } };
+    }
+    var x = (a.x + b.x) / 2 + (dimension.offsetX || 0);
+    return { a: { x: x, y: a.y }, b: { x: x, y: b.y } };
+  };
   Editor.prototype._dimensionCorners = function (el) {
     var self = this;
     return [[0, 0], [el.w, 0], [el.w, el.h], [0, el.h]].map(function (point) {
@@ -291,7 +325,27 @@
       return { x: el.x + rotated.x, y: el.y + rotated.y };
     });
   };
-  Editor.prototype._dimensionAnchorAt = function (world) {
+  Editor.prototype._dimensionConnectionAnchorAt = function (connectionId, world) {
+    var connection = this.connections.filter(function (item) { return item.id === connectionId; })[0];
+    var points = connection && this._connectionPoints(connection), best = null;
+    if (!points || points.length < 2) return null;
+    for (var i = 0; i < points.length - 1; i++) {
+      var a = points[i], b = points[i + 1], dx = b.x - a.x, dy = b.y - a.y;
+      var lengthSq = dx * dx + dy * dy;
+      if (lengthSq < 0.01) continue;
+      var t = Math.max(0, Math.min(1, ((world.x - a.x) * dx + (world.y - a.y) * dy) / lengthSq));
+      var point = { x: a.x + dx * t, y: a.y + dy * t };
+      var distance = Math.hypot(world.x - point.x, world.y - point.y);
+      if (!best || distance < best.distance) best = { x: point.x, y: point.y, distance: distance,
+        anchor: { type: 'connection', connId: connectionId, segment: i, t: t } };
+    }
+    return best ? { x: best.x, y: best.y, anchor: best.anchor } : null;
+  };
+  Editor.prototype._dimensionAnchorAt = function (world, connectionId) {
+    if (connectionId) {
+      var connectionAnchor = this._dimensionConnectionAnchorAt(connectionId, world);
+      if (connectionAnchor) return connectionAnchor;
+    }
     var bestPort = null, bestPortDistance = 14, self = this;
     this.elements.forEach(function (el) {
       self.portsFor(el).forEach(function (port) {
@@ -326,7 +380,13 @@
   Editor.prototype._resolveDimensionPoint = function (dimension, end) {
     var xKey = end === 1 ? 'x1' : 'x2', yKey = end === 1 ? 'y1' : 'y2';
     var anchor = dimension[end === 1 ? 'anchor1' : 'anchor2'];
-    if (!anchor || !anchor.uid) return { x: dimension[xKey], y: dimension[yKey] };
+    if (!anchor) return { x: dimension[xKey], y: dimension[yKey] };
+    if (anchor.type === 'connection') {
+      var connection = this.connections.filter(function (item) { return item.id === anchor.connId; })[0];
+      var points = connection && this._connectionPoints(connection), p0 = points && points[anchor.segment], p1 = points && points[anchor.segment + 1];
+      if (p0 && p1) return { x: p0.x + (p1.x - p0.x) * anchor.t, y: p0.y + (p1.y - p0.y) * anchor.t };
+      return { x: dimension[xKey], y: dimension[yKey] };
+    }
     var el = this.getElement(anchor.uid); if (!el) return { x: dimension[xKey], y: dimension[yKey] };
     if (anchor.type === 'port') {
       var port = this.portsFor(el).filter(function (item) { return item.id === anchor.portId; })[0];
@@ -337,12 +397,14 @@
     }
     return { x: dimension[xKey], y: dimension[yKey] };
   };
-  Editor.prototype.addDimension = function (anchor1, anchor2, offsetX, offsetY, valueMm) {
+  Editor.prototype.addDimension = function (anchor1, anchor2, offsetX, offsetY, valueMm, orientation) {
     var value = +valueMm;
     if (!anchor1 || !anchor2 || !Number.isFinite(value) || value <= 0 || Math.hypot(anchor2.x - anchor1.x, anchor2.y - anchor1.y) < 1) return null;
+    orientation = orientation === 'vertical' ? 'vertical' : (orientation === 'horizontal' ? 'horizontal' :
+      (Math.abs(anchor2.x - anchor1.x) >= Math.abs(anchor2.y - anchor1.y) ? 'horizontal' : 'vertical'));
     this._pushUndo();
     var dimension = { id: 'dim' + (this._dimensionUid++), x1: anchor1.x, y1: anchor1.y, x2: anchor2.x, y2: anchor2.y,
-      offsetX: +offsetX || 0, offsetY: +offsetY || 0, valueMm: value };
+      orientation: orientation, offsetX: +offsetX || 0, offsetY: +offsetY || 0, valueMm: value };
     if (anchor1.anchor) dimension.anchor1 = anchor1.anchor;
     if (anchor2.anchor) dimension.anchor2 = anchor2.anchor;
     this.dimensions.push(dimension);
@@ -647,7 +709,8 @@
     }, this);
     this.dimensions = (data.dimensions || []).map(function (d) {
       var dimension = { id: d.id || ('dim' + (this._dimensionUid++)), x1: +d.x1 || 0, y1: +d.y1 || 0,
-        x2: +d.x2 || 0, y2: +d.y2 || 0, offsetX: +d.offsetX || 0, offsetY: +d.offsetY || 0,
+        x2: +d.x2 || 0, y2: +d.y2 || 0, orientation: d.orientation === 'vertical' ? 'vertical' : (d.orientation === 'horizontal' ? 'horizontal' : null),
+        offsetX: +d.offsetX || 0, offsetY: +d.offsetY || 0,
         valueMm: Number.isFinite(+d.valueMm) && +d.valueMm > 0 ? +d.valueMm : 0 };
       var anchor1 = sanitizeDimensionAnchor(d.anchor1), anchor2 = sanitizeDimensionAnchor(d.anchor2);
       if (anchor1) dimension.anchor1 = anchor1;
@@ -709,8 +772,9 @@
       path.setAttribute('d', RT.pointsToPath(pts));
       path.setAttribute('fill', 'none');
       var connColor = systemColor(self.connectionSystem(c));
-      path.setAttribute('stroke', self.selectedConnId === c.id ? '#2563eb' : connColor);
-      path.setAttribute('stroke-width', self.selectedConnId === c.id ? '3' : '2');
+      var dimensionHover = self._dimensionPlacement && self._dimensionPlacement.stage < 2 && self._dimensionHoverConnId === c.id;
+      path.setAttribute('stroke', self.selectedConnId === c.id || dimensionHover ? '#2563eb' : connColor);
+      path.setAttribute('stroke-width', self.selectedConnId === c.id || dimensionHover ? '3' : '2');
       path.setAttribute('data-conn', c.id);
       path.setAttribute('pointer-events', 'stroke');
       var markerId = self.flowArrows ? self._arrowMarker(connColor) : null;
@@ -854,8 +918,7 @@
     this.dimsG.innerHTML = '';
     this.dimensions.forEach(function (dimension) {
       var a = self._resolveDimensionPoint(dimension, 1), b = self._resolveDimensionPoint(dimension, 2);
-      var ox = dimension.offsetX || 0, oy = dimension.offsetY || 0;
-      var da = { x: a.x + ox, y: a.y + oy }, db = { x: b.x + ox, y: b.y + oy };
+      var linePoints = self._dimensionLinePoints(dimension, a, b), da = linePoints.a, db = linePoints.b;
       var dx = db.x - da.x, dy = db.y - da.y, length = Math.hypot(dx, dy);
       if (length < 0.1) return;
       var ux = dx / length, uy = dy / length, nx = -uy, ny = ux;
@@ -888,41 +951,44 @@
   };
 
   /* ---------- pointer interaction ---------- */
-  Editor.prototype._dimensionClick = function (world) {
+  Editor.prototype._dimensionClick = function (world, connectionId) {
     var placement = this._dimensionPlacement;
     if (!placement) return;
     if (placement.stage === 0) {
-      placement.first = this._dimensionAnchorAt(world); placement.stage = 1;
-      this.onStatus('Dimension: choose the second point (snaps to nearby ports and component edges).');
+      placement.first = this._dimensionAnchorAt(world, connectionId); placement.stage = 1;
+      this.onStatus('Dimension: choose the second point. Hover a pipe to highlight it blue, then click it or another point.');
       return;
     }
     if (placement.stage === 1) {
-      var second = this._dimensionAnchorAt(world);
+      var second = this._dimensionAnchorAt(world, connectionId);
       if (Math.hypot(second.x - placement.first.x, second.y - placement.first.y) < 1) {
         this.onStatus('Choose a different second point for the dimension.'); return;
       }
-      placement.second = second; placement.stage = 2;
-      this.onStatus('Dimension: click where the dimension line should sit.');
+      placement.second = second;
+      placement.orientation = Math.abs(second.x - placement.first.x) >= Math.abs(second.y - placement.first.y) ? 'horizontal' : 'vertical';
+      placement.stage = 2;
+      this._dimensionHoverConnId = null;
+      this.render();
+      this.onStatus('Dimension is ' + placement.orientation + '. Click to place its line above/below or left/right.');
       return;
     }
-    var a = placement.first, b = placement.second;
-    var dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
-    var nx = -dy / length, ny = dx / length;
+    var a = placement.first, b = placement.second, orientation = placement.orientation;
     var midpoint = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     var linePoint = this._snapPt(world);
-    var offset = (linePoint.x - midpoint.x) * nx + (linePoint.y - midpoint.y) * ny;
+    var offset = orientation === 'horizontal' ? linePoint.y - midpoint.y : linePoint.x - midpoint.x;
     if (Math.abs(offset) < 8) offset = 24;
     var entered = global.prompt ? global.prompt('Dimension value in millimetres (mm):', '') : null;
     if (entered == null) {
-      this._dimensionPlacement = null; this.onStatus('Dimension cancelled.'); return;
+      this._dimensionPlacement = null; this._dimensionHoverConnId = null; this.render(); this.onStatus('Dimension cancelled.'); return;
     }
     var rawValue = String(entered).trim().replace(/,/g, ''), value = +rawValue;
     if (!/^\d+(?:\.\d+)?$/.test(rawValue) || !Number.isFinite(value) || value <= 0) {
       this.onStatus('Enter a positive dimension value in millimetres.');
-      this._dimensionPlacement = null; return;
+      this._dimensionPlacement = null; this._dimensionHoverConnId = null; this.render(); return;
     }
     this._dimensionPlacement = null;
-    this.addDimension(a, b, nx * offset, ny * offset, value);
+    this._dimensionHoverConnId = null;
+    this.addDimension(a, b, orientation === 'vertical' ? offset : 0, orientation === 'horizontal' ? offset : 0, value, orientation);
     this.onStatus('Dimension added in mm. Select it to edit the value.');
   };
 
@@ -994,7 +1060,7 @@
     var w = this._toWorld(e);
 
     if (this._dimensionPlacement) {
-      e.preventDefault(); this._dimensionClick(w); return;
+      e.preventDefault(); this._dimensionClick(w, connEl && connEl.getAttribute('data-conn')); return;
     }
     if (this._dnPlacement) {
       e.preventDefault();
@@ -1150,6 +1216,14 @@
   };
 
   Editor.prototype._onMove = function (e) {
+    if (this._dimensionPlacement && this._dimensionPlacement.stage < 2) {
+      var hoverTarget = e.target && e.target.closest ? e.target.closest('[data-conn]') : null;
+      var hoveredId = hoverTarget ? hoverTarget.getAttribute('data-conn') : null;
+      if (hoveredId !== this._dimensionHoverConnId) {
+        this._dimensionHoverConnId = hoveredId;
+        this.render();
+      }
+    }
     if (!this._drag) return;
     var w = this._toWorld(e);
     if (this._drag.type === 'marquee') {
