@@ -383,5 +383,51 @@ else global.XMLSerializer = originalXmlSerializer;
 ok(visiblePort.removed && hitPort.removed && removedTemp && exportedSvg.indexOf('<svg/>') >= 0,
   'SVG export removes visible connector markers, invisible hit targets, and temporary layer');
 
+/* 4. ECF-facing model guarantees: stable ids after load, lossless extension
+ * fields, and public route geometry. */
+var ecfLoader = Object.create(Editor.prototype);
+ecfLoader.elements = []; ecfLoader.connections = []; ecfLoader.texts = []; ecfLoader.dimensions = [];
+ecfLoader._uid = 1; ecfLoader._connUid = 1; ecfLoader._textUid = 1; ecfLoader._dimensionUid = 1;
+ecfLoader._undo = []; ecfLoader._redo = []; ecfLoader.snap = false; ecfLoader.gridSize = 10;
+ecfLoader.selectedId = null; ecfLoader.selectedIds = []; ecfLoader.selectedConnId = null;
+ecfLoader.selectedTextId = null; ecfLoader.selectedTextIds = []; ecfLoader.selectedPort = null; ecfLoader.selectedDimensionId = null;
+ecfLoader.render = function () {}; ecfLoader.onChange = function () {}; ecfLoader.onSelect = function () {}; ecfLoader.onStatus = function () {};
+ecfLoader.fit = function () {};
+ecfLoader.loadJSON({
+  app: 'P-ID-Simplfied', version: 1,
+  elements: [
+    { uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0, tag: 'XV-1', label: 'Inlet',
+      system: 'bogus', properties: { fluid: 'water' }, ecfId: 'ECF-VLV-1',
+      ports: [{ id: 'in', x: 0, y: 40, dir: 'W', nozzle: 'N1' }, { id: 'out', x: 80, y: 40, dir: 'E' }] },
+    { uid: 'el3', symbolId: 'gate-valve', x: 200, y: 0, w: 80, h: 80, rotation: 0, tag: 'XV-2', label: 'Outlet' }
+  ],
+  connections: [{ id: 'c7', fromEl: 'el1', fromPort: 'out', toEl: 'el3', toPort: 'in',
+    sizeDN: 'DN50', angle: 999, ecfLineId: 'ECF-LINE-1' }],
+  texts: [{ id: 'txt2', x: 10, y: 10, text: 'Note', fontSize: 16, color: '#111111', ecfRef: 'ECF-TXT-1' }],
+  dimensions: []
+});
+ok(ecfLoader.elements[0].ecfId === 'ECF-VLV-1' && ecfLoader.elements[0].properties.fluid === 'water' &&
+  ecfLoader.elements[0].ports[0].nozzle === 'N1' && ecfLoader.connections[0].ecfLineId === 'ECF-LINE-1' &&
+  ecfLoader.texts[0].ecfRef === 'ECF-TXT-1',
+  'host/ECF extension fields on elements, ports, connections, and texts survive loadJSON');
+ok(ecfLoader.elements[0].system === undefined && ecfLoader.connections[0].angle === undefined,
+  'known fields keep sanitisation on load (invalid system and route angle are dropped, not copied as extensions)');
+var afterLoadEl = ecfLoader.addElement('gate-valve', 400, 0);
+ecfLoader.addConnection(afterLoadEl.uid, 'in', 'el1', 'in');
+var elementUids = ecfLoader.elements.map(function (el) { return el.uid; });
+var connectionIds = ecfLoader.connections.map(function (c) { return c.id; });
+ok(new Set(elementUids).size === elementUids.length && new Set(connectionIds).size === connectionIds.length &&
+  afterLoadEl.uid === 'el4' && connectionIds.indexOf('c8') >= 0,
+  'sequential ids resume past the highest loaded suffix (el1/el3 -> el4, c7 -> c8) without duplicates');
+ok(ecfLoader.getConnection('c7') === ecfLoader.connections[0] && ecfLoader.getConnection('missing') === null,
+  'getConnection resolves a stored connection by id');
+var ecfPoints = ecfLoader.connectionPoints(ecfLoader.connections[0]);
+ok(ecfPoints && ecfPoints.length >= 2 && ecfPoints[0].x === 80 && ecfPoints[0].y === 40 &&
+  ecfPoints[ecfPoints.length - 1].x === 200 && ecfPoints[ecfPoints.length - 1].y === 40 &&
+  JSON.stringify(ecfPoints) === JSON.stringify(ecfLoader._connectionPoints(ecfLoader.connections[0])),
+  'connectionPoints exposes the derived route polyline from port to port without detached endpoints');
+ok(ecfLoader.connectionPoints({ fromEl: 'el1', fromPort: 'no-such-port', toEl: 'el3', toPort: 'in' }) === null,
+  'connectionPoints returns null for an unresolvable port instead of a detached route');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
