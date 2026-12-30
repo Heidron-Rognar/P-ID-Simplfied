@@ -1,8 +1,132 @@
 # P&ID Simplified
 
-A lightweight, browser-based editor for **Piping & Instrumentation Diagrams (P&IDs)** built for
-engineers. Drag ISA‑style basic symbols onto a sheet, connect their ports to route orthogonal
-pipes, tag your equipment, and export to SVG/PNG or save/load JSON.
+P&ID Simplified is evolving from a browser-based **Piping & Instrumentation
+Diagram (P&ID) editor** into an interactive **HVAC engineering and simulation
+environment** — conceptually a Multisim-style laboratory for thermal-fluid
+systems, in the browser.
+
+The long-term goal: draw an HVAC system with engineering symbols, connect
+piping and ductwork between real component ports, configure equipment
+operating conditions and physical properties, define fluid circuits and
+working fluids, then **calculate, solve, and simulate** the connected
+network — observing flow, pressure, temperature, capacity, and energy
+behavior, and experimenting with undersized, oversized, overloaded, or
+inefficient designs. The application should feel like an engineering
+laboratory, not simply a diagram editor.
+
+**We are not starting over.** The existing P&ID editor is the foundation:
+its canvas, symbol library, component/port/connection model, JSON
+save/load, and import/export are preserved and form the engineering network
+the calculations will be built on. There will be no second canvas and no
+replacement drawing engine.
+
+> **Status honesty:** today this is a working P&ID/HVAC-schematic *drawing*
+> application with a small calculation seam. HVAC load calculation,
+> psychrometrics, network solving, and dynamic simulation do **not** exist
+> yet — they are the roadmap below. See "Implemented today vs. planned".
+
+## Implemented today vs. planned
+
+| Capability | Status |
+| --- | --- |
+| SVG canvas editor: drag/drop placement, snap, pan/zoom, rotate, duplicate, box-select, 60-level undo/redo, themes | ✅ Implemented (`js/editor.js`) |
+| 497 engineering symbols (60 curated + 87 legacy mxGraph + 55 Equinor + 295 ISO 10628‑2) with ports, search/filter palette | ✅ Implemented (`js/symbols.js`, generated collections) |
+| Port-to-port pipe connections with derived orthogonal/angled routing, floating endpoints, per-instance connector editing | ✅ Implemented (`js/routing.js`, `js/editor.js`) |
+| Dimensions (mm, calibrating scale, anchored to ports/edges/pipes), text annotations, DN pipe tags, system color coding | ✅ Implemented |
+| JSON save/load, SVG/PNG export, print-to-PDF | ✅ Implemented |
+| Engineering extension fields on elements/ports/connections survive save/load round-trips | ✅ Implemented (see `docs/ecf-compatibility-audit.md`) |
+| `PID_CALC` — pipe velocity, Reynolds number, orifice Δp (3 helpers, not yet wired into the UI) | ⚠️ Seam only (`js/calc.js`) |
+| Typed quantities/units, fluid definitions, CoolProp / PsychroLib integration | 🔭 Planned — Phase 1 |
+| Equipment performance models (coil, pump, chiller, pipe/duct losses…) | 🔭 Planned — Phase 2 |
+| Hydraulic/thermal network solver with convergence diagnostics | 🔭 Planned — Phase 3 |
+| Multi-circuit HVAC system solving (chilled water + condenser water + air side…) | 🔭 Planned — Phase 4 |
+| Dynamic (time-dependent) simulation, controls, OpenModelica integration | 🔭 Planned — Phase 5 |
+
+## Engineering architecture
+
+Strict separation of concerns. The visual diagram must never become the
+calculation engine, and engineering relationships are represented by
+structured data — never inferred solely from how symbols look on screen.
+
+- **A. Visual layer** — canvas rendering, symbols, drawing tools, pipe/duct
+  route visualization, labels/annotations, user interaction.
+  *Today: `js/editor.js` (canvas/model/interaction), `js/app.js` (shell),
+  `js/symbols*.js` (artwork + ports), `css/style.css`.*
+- **B. Engineering domain layer** — equipment identity, component types,
+  ports/connections, fluid circuits, physical properties, operating
+  conditions, engineering constraints.
+  *Today: the element/port/connection graph in `js/editor.js` plus the
+  `system` color tag. Fluid circuits, typed properties, and constraints
+  are planned (Phases 1–2) and will attach to this graph, not replace it.*
+- **C. Calculation engine** — HVAC loads, psychrometrics, fluid properties,
+  heat transfer, pipe/duct pressure losses, pump calculations, equipment
+  performance. *Today: only the `PID_CALC` seam in `js/calc.js`. Planned:
+  Phase 1–2 models built on CoolProp/PsychroLib properties.*
+- **D. Network solver** — mass conservation, pressure balance, flow
+  distribution, series/parallel equipment, pump operating points, thermal
+  network relationships, operating-limit constraints.
+  *Planned: Phase 3–4. No solver exists today.*
+- **E. Dynamic simulation** — time-dependent behavior, changing loads,
+  equipment response, controls, startup/shutdown/transients.
+  *Planned: Phase 5, including possible OpenModelica integration.*
+
+### Multiple fluid circuits (design principle)
+
+The platform must support multiple independent fluid circuits in one
+project — chilled water, condenser water, refrigerant, glycol,
+heating water, … Different fluids are never interchangeable: fluid
+identity, composition/concentration basis, temperature, and pressure are
+part of the data wherever they matter. Heat exchangers couple circuits
+*thermally* without mixing their fluids.
+
+Note what exists today: the editor's `system` field (Process, Steam,
+Cooling water, …) is a **color-coding tag inherited by connections**, not a
+fluid-circuit definition. It is a useful visual precursor, but a real
+circuit model (fluid, composition, operating conditions, connectivity
+rules) is Phase 1 work.
+
+## Engineering foundations (roadmap)
+
+These are building blocks to integrate, not substitutes for this project's
+own engineering models, validation, or ECF's own engineering models:
+
+- **PsychroLib** — moist-air properties: humidity ratio, relative humidity,
+  enthalpy, wet-bulb/dew-point temperatures, psychrometric calculations.
+- **CoolProp** — thermophysical properties for water, ethylene/propylene
+  glycol mixtures, supported brines, refrigerants, and other working fluids.
+- **OpenModelica / Modelica Buildings Library** — future dynamic-simulation
+  integration for HVAC equipment and control behavior.
+
+None of these are integrated today. Integrations must state units,
+assumptions, and applicable ranges (see Engineering accountability in
+`AGENTS.md`).
+
+## Roadmap (directional)
+
+The roadmap is directional — useful engineering functionality ships
+incrementally, not only when a phase is "complete." Every milestone should
+move the application closer to calculating, solving, or simulating real
+HVAC systems, following: **build → demonstrate → validate → refine →
+expand**.
+
+- **Phase 0 — Existing visual foundation (current).** Preserve and improve
+  the P&ID editor: canvas, symbols, placement, routing/connections,
+  dimensions/annotations, save/load, import/export, existing workflows.
+- **Phase 1 — Engineering properties.** Typed quantities and units; fluid
+  definitions; CoolProp and PsychroLib integration; engineering component
+  properties; dependency graph between inputs and results.
+- **Phase 2 — First engineering models.** Cooling coil, heating coil,
+  pumps, chillers, pipes and fittings, air-side calculations — built and
+  validated incrementally, one real model at a time.
+- **Phase 3 — Network solver.** Hydraulic network equations, flow
+  distribution, pressure losses, pump curves, equipment pressure drops,
+  convergence and diagnostics.
+- **Phase 4 — HVAC system solving.** Connected chilled-water systems,
+  air-side systems, multiple fluid circuits with thermal/hydraulic
+  interaction, system performance evaluation.
+- **Phase 5 — Dynamic simulation.** Time-dependent calculations, equipment
+  response, controls, load variation, OpenModelica integration where
+  appropriate.
 
 ## Run it
 
@@ -33,25 +157,18 @@ The app always opens to a blank sheet. No example drawing is loaded or included;
 
 ## Target platforms
 
-The core logic (`js/symbols.js`, `js/routing.js`, `js/editor.js`, `js/calc.js`) is plain
-ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the same code runs:
+The data/routing/calc modules (`js/symbols.js`, `js/routing.js`, `js/calc.js`)
+are plain ECMAScript exposed as `window.PID_*` globals and also exported via
+`module.exports` for Node, so they run headlessly in tests and can be reused
+outside the browser. `js/editor.js` is the SVG canvas component (needs a real
+SVG element) and `js/app.js` is the browser shell; see
+`docs/ecf-compatibility-audit.md` for the exact separation and coupling
+points. The intended direction remains browser-first, with WebView/native
+wrapping possible later — not a current tested claim.
 
-- **In the browser** — as shipped (`index.html`).
-- **On Android** — wrapped in a `WebView` via Capacitor or Cordova. The script files are
-  framework‑agnostic (`window.PID_*` globals, also exported under `module.exports` for Node),
-  so they drop into a WebView or a React‑Native WebView with no changes; only `js/app.js` is the
-  browser‑shell glue and can be swapped for a native wrapper.
+## What's included (current application)
 
-## Roadmap
-
-- **Calculations** (next): line sizing, relief/flare load, control‑valve Cv, pump NPSH — built on
-  the `PID_CALC` seam, surfaced in the inspector / a results panel.
-- Richer ISO/DIN/EN symbol variants and a project legend sheet.
-- Multi‑sheet drawings and export to PDF.
-
-## What's included
-
-- **48 curated symbols** across 5 categories — Valves, Equipment, Instruments, Piping, and Annotations (`js/symbols.js`), plus **87 legacy mxGraph shapes**, **55 Equinor symbols**, and **295 symbols from the PFD Studio ISO 10628-2:2012 collection** (`js/legacy-symbols.js`, `js/equinor-symbols.js`, `js/iso10628-symbols.js`). Imported collections remain distinct and should be checked against the applicable licensed standard before contractual use.
+- **60 curated symbols** across 5 categories — Valves, Equipment, Instruments, Piping, and Annotations (`js/symbols.js`), plus **87 legacy mxGraph shapes**, **55 Equinor symbols**, and **295 symbols from the PFD Studio ISO 10628-2:2012 collection** (`js/legacy-symbols.js`, `js/equinor-symbols.js`, `js/iso10628-symbols.js`) — 497 total. Imported collections remain distinct and should be checked against the applicable licensed standard before contractual use.
 - The Equinor source JSON and MIT license are in `assets/equinor-engineering-symbols/`. The PFD Studio ISO symbol source is pinned in `assets/pfd-studio/`; its symbols and adaptations are separately licensed **CC BY-SA 4.0** with attribution in `assets/pfd-studio/ATTRIBUTION.md`. The rest of the application remains under its own license.
   - **Equipment → ISO 10628‑2** (graphical symbols for process plants): pumps/compressors as
     circles with impeller marks, vessels/tanks as capsules with elliptical heads, shell‑&‑tube
@@ -63,16 +180,23 @@ ECMAScript with **no DOM/Browserlock‑ins** beyond the SVG render layer, so the
     flow/level meters, actuators, steam traps).
   - **Piping → ISO 14617‑2 / ISO 10628‑2**: elbow, tee, reducer, flange, blind, flow arrow, line
     break, orifice plate, spectacle blind.
-  The 48 curated symbols still carry legacy standard references; they have not yet been audited against current editions. Use the **standard filter** in the palette to show symbols by source/reference, not as a compliance certification.
+  The 60 curated symbols still carry legacy standard references; they have not yet been audited against current editions. Use the **standard filter** in the palette to show symbols by source/reference, not as a compliance certification.
 - **Editable pipe/arrow connections** — click and drag a route while holding the left mouse button to reposition its path without detaching endpoints; select it to set a name/tag, choose where arrowheads appear (start, end, both, middle, or none), choose a 25°, 30°, 45°, 60°, 75°, or 90° route angle, reverse arrow direction, or delete it. Floating endpoints remain draggable and connectable (`js/routing.js`, `js/editor.js`).
 - **Adjustable flow arrows** — toggle them on and use the toolbar size slider to make arrows smaller or larger.
 - **SVG canvas editor** with drag/drop, grid snap, pan/zoom, move, click‑click and drag
   connections, text annotations, left/right-drag box selection, middle-button panning, rotate, duplicate, and 60‑level undo/redo (`js/editor.js`).
-- **System color coding** for equipment and connections (Process, Steam, Cooling water, Instrument air, Fuel gas, Electrical, Drain/Waste); set a system in the inspector and matching equipment/lines use its color. Connections inherit a shared system from their equipment endpoints unless explicitly assigned another system.
+- **System color coding** for equipment and connections (Process, Steam, Cooling water, Instrument air, Fuel gas, Electrical, Drain/Waste); set a system in the inspector and matching equipment/lines use its color. Connections inherit a shared system from their equipment endpoints unless explicitly assigned another system. (Visual tag only — not yet a fluid-circuit model; see "Multiple fluid circuits" above.)
 - **UI shell** — palette with search, standard filter, and component-type filter (pumps, measuring devices, valves, vessels, exchangers, and piping), plus toolbar, inspector, status bar, file I/O, and PNG/SVG export (`index.html`, `css/style.css`, `js/app.js`).
 - **Calculations seam** — `js/calc.js` exposes `PID_CALC` (pipe velocity, Reynolds number,
-  orifice Δp) as a framework‑agnostic module; this is the hook for the future
-  "calculations" feature (line sizing, relief load, control‑valve Cv, …).
+  orifice Δp) as a framework‑agnostic module. It is loaded by the page but not yet
+  wired into the UI; it is the seed for the Phase 1–2 calculation engine, not an
+  HVAC calculation feature. Anything engineering must follow the accountability
+  requirements in `AGENTS.md`.
+
+Older P&ID-era wishlist items (multi-sheet drawings, legend sheet, PDF
+export refinements, richer symbol variants) remain possible improvements to
+the drawing foundation, but they are subordinate to the
+calculate → solve → simulate roadmap above.
 
 ## How to draw
 
@@ -98,6 +222,14 @@ Drawings are plain JSON:
   "dimensions": [{ "id": "dim1", "x1": 120, "y1": 100, "x2": 320, "y2": 100, "orientation": "horizontal", "offsetX": 0, "offsetY": -24, "valueMm": 2000, "valueOverride": true }],
   "texts": [{ "id": "txt1", "x": 120, "y": 100, "text": "Process Area", "fontSize": 16, "color": "#1f2937" }] }
 ```
+
+Model notes (details in `docs/ecf-compatibility-audit.md`): connections store
+endpoint *references* (`fromEl/fromPort/toEl/toPort`, or floating
+`endX/endY`); route polylines are derived deterministically by
+`js/routing.js` (`editor.connectionPoints(conn)`), not stored. `loadJSON`
+sanitises known fields but preserves non-modelled extension fields (host/ECF
+properties) on elements, ports, connections, texts, and dimensions, so
+engineering data attached by future features round-trips safely.
 
 ## Tests
 
@@ -128,4 +260,6 @@ js/editor.js       SVG canvas editor (PID_EDITOR)
 js/calc.js         engineering-calc seam for future features (PID_CALC)
 js/app.js          palette / toolbar / inspector wiring (browser shell)
 tests/test-logic.js  headless data/routing/standards tests
+docs/ecf-compatibility-audit.md  internal data-model audit (symbols, ports, routes, JSON, canvas separation)
+AGENTS.md          AI development instructions and engineering accountability rules
 ```
