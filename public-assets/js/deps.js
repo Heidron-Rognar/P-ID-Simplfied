@@ -512,6 +512,22 @@
      * keeps its missing status; traversal still continues through
      * it. Ordering/cycle reporting proper are Phase 2; scheduling
      * is Phase 3. */
+    /* Full BFS over dependents, through every node regardless of
+     * classification or status (BF-05 history): an earlier
+     * "transition-only recursion" optimization was reverted in the
+     * pre-merge 10x audit (round 4) after a randomized fuzz found
+     * valid values surviving a dependency change behind a stale
+     * intermediate via a not-applicable bridge node
+     * (valid <- not-applicable <- stale <- changed). Exact
+     * equivalence with the original unconditional walk is restored.
+     * Accepted cost: O(downstream) per write, i.e. quadratic over
+     * a long calc chain (measured ~1.2 s for 4000 registry-only
+     * writes, vs ~10 ms optimized) — real models are orders of
+     * magnitude smaller, and a silently-valid stale value is the
+     * failure mode this registry exists to prevent. Note the one
+     * pre-existing hole that is NOT here: setStatus to 'missing'
+     * never propagated (original behavior, unchanged) — a valid
+     * dependent behind a node manually set missing can survive. */
     function propagateStale(changedId, reason) {
       var visited = Object.create(null);
       visited[changedId] = true;
@@ -525,6 +541,7 @@
           var depId = downs[i];
           if (visited[depId]) continue;
           visited[depId] = true;
+          queue.push(depId);
           var rec = props[depId];
           if (!rec) continue;
           if (rec.classification === 'derived' && rec.hasValue &&
@@ -532,15 +549,6 @@
             rec.status = 'stale';
             rec.statusReason = why;
             emit({ type: 'stale', id: depId, cause: changedId, status: rec.status, reason: why });
-            /* Recurse ONLY through nodes this call transitioned
-             * (BF-05): an already-stale node's downstream was fully
-             * propagated when it transitioned, and no path back to
-             * valid exists except a write that itself requires this
-             * node valid-or-not-applicable (STATUS_TRANSITIONS has
-             * no manual route to valid) — so re-walking stale
-             * subtrees on every write was pure O(downstream) waste
-             * compounding to O(n^2) over a scheduler run. */
-            queue.push(depId);
           }
         }
       }

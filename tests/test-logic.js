@@ -3608,8 +3608,9 @@ ok(bfPar56.branchFlowsM3h && Math.abs(bfPar56.branchFlowsM3h[0] + bfPar56.branch
 /* §57 Brute-force BF-06/08 (deps): absolute temperatures below
  * absolute zero are refused (delta conversions unaffected);
  * unitKind:'delta' properties convert offset-free; stale
- * propagation still cascades fully after the transition-only
- * recursion optimization (BF-05). */
+ * propagation cascades fully under full-BFS propagation (the
+ * BF-05 transition-only recursion optimization was reverted in
+ * the pre-merge 10x audit round 4 — see P3-03 addendum). */
 ok(!DEPS.convert(-500, '°C', 'K').ok && !DEPS.convert(-1, 'K', '°C').ok &&
   DEPS.convert(-273.15, '°C', 'K').value === 0 &&
   DEPS.convertDelta(-5, '°C', '°F').ok && DEPS.convertDelta(-5, '°C', '°F').value === -9,

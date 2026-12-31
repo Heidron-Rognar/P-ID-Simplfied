@@ -81,3 +81,26 @@ cloning, so distinctness would drift across save/load); DN-as-bore
 null (undefined friction regime, §52 lock); `ctx.get` raw-unit
 arithmetic is the calc author's responsibility (unit contract now
 stated in the scheduler header; `getIn` is the unit-safe path).
+
+**Addendum — 10x pre-merge audit round 4 (BF-05 partially reverted):**
+a randomized propagation fuzz (100 graphs × 400 ops; oracle =
+reachability cascade after genuinely-changing ops + direct-dep
+freshness invariant, missing-dep exempted) found the BF-05
+transition-only recursion incorrect: a valid value behind a
+not-applicable bridge survived below an already-stale node
+(`valid <- not-applicable <- stale <- changed`, confirmed by
+minimal repro). The BF-05 proof missed that a dependent can be
+written valid while an intermediate is n/a and another ancestor
+is already stale. `propagateStale` restored to the original
+unconditional BFS — exact pre-BF-05 equivalence, fuzz BAD=0 over
+40,000 ops. Accepted cost: O(downstream) per write — 4000-chain
+registry-only writes ~1.3 s (optimized ~10 ms; pre-BF ~1.24 s);
+scheduler 4000-chain runAll ~1.7 s with unchanged-skip second run
+72 ms. Real models are far smaller; silently-valid stale values
+are the failure mode the registry exists to prevent. Also
+confirmed pre-existing, not a BF regression, unchanged:
+`setStatus` to 'missing' never propagates (identical in pre-BF
+code, verified via git history) — a valid dependent behind a
+node manually set missing can survive; documented in the
+`propagateStale` comment. §57 cascade lock retained, now
+asserting the full-BFS cascade.
