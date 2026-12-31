@@ -286,7 +286,16 @@ diagnostic in `listenerErrors` rather than looping forever.
 Dimension *semantics* (which physical quantity a dimension means)
 remain the registering module's responsibility — distinct quantities
 need distinct dimensions; the registry only checks names are safe
-identifiers (F18).
+identifiers (F18). `getProperty` exposes `valueSource`
+(`value`/`default`/`none`) so default-backed inputs stay
+distinguishable from explicit ones. The registry is fully ephemeral
+— nothing is persisted, so there is no registry-state schema to
+version or migrate (`?v=` cache strings are browser script-cache
+busting only); if Phase 4 ever persists registry state it must carry
+its own schema version. On `dispatch-budget-exceeded` only
+notifications are dropped (state is never partially mutated) and the
+consumer must re-sync from registry state. Stored `-0` compares
+equal to `0` for identical-write purposes (same engineering number).
 
 ## Unverified items (explicit)
 

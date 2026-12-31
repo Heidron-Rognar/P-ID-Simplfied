@@ -4,8 +4,8 @@ Plan §10 transparency report for Phase 1 of `DEPENDENCY_ENGINE_PLAN.md`,
 consolidating the initial implementation and the audit rounds that hardened
 it (2026-12-30 → 2026-12-31, plus the corrective round below). Phase 0 findings and per-round detail remain
 in `docs/dependency-engine-phase0-inspection.md` (addenda); this report is
-the current-state summary. Current suite: **252 checks, all passing**
-(test-logic §1–§9 general/editor/sim suites, §10a–§10k dependency-engine).
+the current-state summary. Current suite: **261 checks, all passing**
+(test-logic §1–§9 general/editor/sim suites, §10a–§10l dependency-engine).
 
 ## 1. Files created or modified (this phase)
 
@@ -156,7 +156,7 @@ audit round probed first, then locked with regression checks:
   §10f deep plain-data/object-enum/constant-unregister (7) · §10g unit
   systems (6) · §10h transitions/write protection/events/conversion
   (12) · §10i round-3 holes (6) · §10j external-audit disposition (33) ·
-  §10k corrective round F-01…F-14 (17).
+  §10k corrective round F-01…F-14 (17) · §10l second gap audit (9).
 - One legacy check updated in §10j: a never-calculated property can no
   longer be marked `stale` (corrected semantics; see limitations). One
   in §10i updated in §10k: propagation-through-missing is now exercised
@@ -165,7 +165,7 @@ audit round probed first, then locked with regression checks:
 
 ## 8. Test results
 
-**252 passed, 0 failed** (2026-12-31). The 8000-property propagation
+**261 passed, 0 failed** (2026-12-31). The 8000-property propagation
 check asserts < 2000 ms and observed ~4 ms; the 3000-dependent wide
 graph check asserts < 2000 ms and observed ~170 ms. All checks are headless and
 DOM-free; `js/app.js` undo-checkpoint wiring is verified by syntax check
@@ -288,3 +288,70 @@ explicit `missing`+value/default registrations now reject; values
 using symbol keys/getters/non-enumerables now reject (they were
 silently mangled before); `rpm`/`rps` report metric. Everything else
 is additive.
+
+## 11. Corrective round 2 — second gap audit (2026-12-31)
+
+A follow-up gap analysis (written without code access, as hypotheses)
+was probed against the implementation. Dispositions, each locked in
+test-logic §10l (9 checks; suite 252 → 261):
+
+1. **Reserved-key scope beyond dimensions.** `props`, `dependents` and
+   the BFS visited set were already null-prototype maps and
+   `isKnownUnit` already used `hasOwnProperty.call`, so no pollution
+   path existed via property ids, dependency keys or unit names
+   (probed). One real wart: `RESERVED_IDS` was a plain object literal,
+   so lookups resolved through `Object.prototype` and *falsely*
+   rejected ids/symbols like `toString`/`valueOf`. Fixed: reserved set
+   is now a null-prototype map built by assignment (the literal form
+   also silently drops an own `__proto__` key); those names now work
+   safely everywhere, while `__proto__`/`constructor`/`prototype`
+   stay refused and prototype-colliding *dimension* names stay
+   refused by the F-01 guard.
+2. **Index retention hygiene.** Retention (F-02 fix) cannot produce
+   false-`valid` zombie propagation: reuse of an id is only reachable
+   after its dependents were staled at unregister, and a re-registered
+   dependent with a new dependency set has its old edges removed at
+   its own unregister/rewire (probed sequence stays `valid`
+   correctly). Emptied index entries are now deleted when the upstream
+   id is unregistered, so churn leaks nothing.
+3. **Defaulted inputs vs freshness.** Defaults carry status `valid`
+   (they are effective values, A36) — no separate status was added,
+   but `getProperty` now exposes `valueSource`
+   (`value`/`default`/`none`) so a consumer (and the future scheduler)
+   can always distinguish fallback defaults from explicit input.
+4. **Validator edges.** NaN/±Infinity were already rejected (finite
+   check) and null-prototype objects already accepted (no
+   `obj.hasOwnProperty` calls) — probed and now test-locked. `-0` is
+   stored as written; equality treats `-0` ≡ `0` (they are the same
+   engineering number; documented). One real bug: deeply nested
+   values threw `RangeError` out of the validator instead of
+   returning `{ok:false}`. Fixed with a 100-level depth limit in
+   `plainDataProblem` (all recursive paths), which also bounds
+   `stableStringify`/`clone` on validated data.
+5. **Provenance migration.** False alarm for now: the registry is
+   fully ephemeral — nothing is persisted anywhere (no
+   localStorage/sessionStorage in `deps.js`; the `?v=` strings are
+   browser script-cache busting only). Drawing JSON persists
+   `el.eng` inputs, never registry state, so Phase 3's provenance
+   requirement needs no migration path; manual writes stay
+   `lastCalculationId: null`, honestly unprovenanced (F-12).
+6. **Dispatch-budget partial flush.** Accepted trade-off, contract now
+   explicit (A36): registry *state* is never partially mutated — all
+   mutations complete before dispatch; only notifications can be
+   dropped, always with a recorded diagnostic. On
+   `dispatch-budget-exceeded` the consumer must re-sync from registry
+   state instead of trusting event flow (Phase 4 adapter duty).
+7. **No-op equality vs units/NaN.** False alarms: a property's unit is
+   fixed at registration (stored values carry no per-value unit), so
+   identical-write comparison cannot conflate kPa with psi; NaN never
+   reaches equality (rejected at validation).
+8. **Cache/schema versioning.** No persisted registry snapshots exist
+   to version (see 5). If Phase 4 ever persists registry state, it
+   must carry its own schema version — noted for the adapter design.
+9. **Rotational factor lock.** Conversions were already exact
+   (1 rps = 2π rad/s; 60 rpm = 1 rps — probed), but F18 did not state
+   the 2π lock explicitly. F18 amended; §10l test-locked.
+10. **Performance portability.** Timings in §8 are this-machine
+    observations; suite thresholds stay generous (2000 ms vs observed
+    single-digit-to-hundreds of ms) as regression tripwires, not
+    guarantees. CI variance is absorbed by the margin.
