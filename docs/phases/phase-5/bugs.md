@@ -302,3 +302,24 @@ Several findings were leftovers/regressions of the Sonnet batches.
   edge fixed: uid-less elements could false-match
   `connected["undefined"]` — now guarded (`el.uid != null`).
   Locks: §15 matrix (12 cases) + uid guard.
+
+- **Batch G — hostile-input hardening (2026-12-30, audit
+  round 4).** A hostile-input battery (throwing getters,
+  Symbol values, non-array collections) found surviving
+  throw paths in public entry points; all now degrade to
+  their documented invalid/skipped/default results:
+  `calc.pipePressureDrop` (reads wrapped → null),
+  `fluids.properties` (state read → `{ok:false}`),
+  `equipment.resolveTypeId`/`valuesFor` (hostile records →
+  no-type / defaults), `sim.computeConnections`/
+  `computeSystem` (`safeNum` coercions, `cleanParams` +
+  `safeArray` entry sanitizers, null pipe/element guards —
+  Symbol/null params/items/elements no longer crash),
+  `deps.registerProperty`/`registerUnit` (impl wrappers →
+  `{ok:false}`), `routing` (`+Symbol` rot/angle/offset →
+  identity/defaults). Verified clean and left alone:
+  deps subscriber reentrancy (events queue, depth 1,
+  50-deep chain terminates), registry cycles via
+  `setDependencies` (graph.js is the cycle authority by
+  design), editor JSON round-trip (condenserType + custom
+  ports survive). Locks: §16 (13 checks).

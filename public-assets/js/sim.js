@@ -86,25 +86,48 @@
    *   estimatedDiameter, lengthM, velocityMps, reynolds, frictionFactor,
    *   pressureDropPa, skipped?, skipReason?}], totalPressureDropPa,
    *   computedCount, warnings[]}. */
+  function safeNum(v) { try { return +v; } catch (e) { return NaN; } } /* +Symbol / throwing valueOf degrade to NaN, never crash */
+  function cleanParams(params) {
+    var p = {};
+    if (params && typeof params === 'object') Object.keys(params).forEach(function (k) {
+      try { p[k] = params[k]; } catch (e) { /* throwing getters are treated as absent */ }
+    });
+    return p;
+  }
+  function safeArray(a) {
+    try {
+      if (!Array.isArray(a)) return [];
+      var out = [];
+      for (var i = 0; i < a.length; i++) { try { out.push(a[i]); } catch (e) { out.push(null); } } /* hostile index getters become null entries */
+      return out;
+    } catch (e) { return []; }
+  }
+
   function computeConnections(items, params) {
-    params = params || {};
+    params = cleanParams(params);
+    items = safeArray(items);
     var warnings = [];
     var props = FLUIDS.properties(params.fluidId || 'water', { temperatureC: params.temperatureC });
     if (!props.ok) return { ok: false, error: props.error, results: [], warnings: warnings };
-    var flowM3h = +params.flowM3h;
+    var flowM3h = safeNum(params.flowM3h);
     if (!(flowM3h > 0)) {
       return { ok: false, error: 'Set a positive volumetric flow (m³/h) to run the live simulation.',
         results: [], warnings: warnings };
     }
-    var statedMinorK = params.minorK == null ? 0 : +params.minorK;
+    var statedMinorK = params.minorK == null ? 0 : safeNum(params.minorK);
     if (!Number.isFinite(statedMinorK) || statedMinorK < 0) {
       return { ok: false, error: 'minorK (stated ΣK) must be a finite number ≥ 0.', results: [], warnings: warnings };
     }
-    var scale = Number.isFinite(+params.scaleMmPerUnit) && +params.scaleMmPerUnit > 0
-      ? +params.scaleMmPerUnit : DEFAULT_SCALE_MM_PER_UNIT;
-    var defaultDiameter = +params.defaultDiameterMm > 0 ? +params.defaultDiameterMm : DEFAULT_DIAMETER_MM;
+    var scaleN = safeNum(params.scaleMmPerUnit);
+    var scale = Number.isFinite(scaleN) && scaleN > 0 ? scaleN : DEFAULT_SCALE_MM_PER_UNIT;
+    var ddN = safeNum(params.defaultDiameterMm);
+    var defaultDiameter = ddN > 0 ? ddN : DEFAULT_DIAMETER_MM;
     var results = [], total = 0, computed = 0;
-    (items || []).forEach(function (item) {
+    (Array.isArray(items) ? items : []).forEach(function (item) {
+      if (!item || typeof item !== 'object') {
+        results.push({ id: null, skipped: true, skipReason: 'invalid pipe entry' });
+        return;
+      }
       if (!isHydraulicSystemId(item.system)) {
         results.push({ id: item.id, skipped: true,
           skipReason: 'non-hydraulic system "' + (typeof item.system === 'string' ? item.system : 'unknown') +
@@ -126,14 +149,16 @@
         diameter = defaultDiameter; estimated = true;
         warnings.push(item.id + ': no DN tag — assumed DN' + diameter + ' (diameter is an estimate).');
       }
-      var itemFlow = params.flowByConnection && params.flowByConnection[item.id] != null
-        ? +params.flowByConnection[item.id] : flowM3h;
+      var itemFlow = flowM3h;
+      try {
+        if (params.flowByConnection && params.flowByConnection[item.id] != null) itemFlow = safeNum(params.flowByConnection[item.id]);
+      } catch (e) { itemFlow = flowM3h; }
       if (!(itemFlow > 0)) {
         results.push({ id: item.id, skipped: true, skipReason: 'invalid pipe flow' });
         return;
       }
       var itemBendWeight = bendWeight(item.points);
-      var itemMinorK = statedMinorK + Math.max(0, +params.bendK || 0) * itemBendWeight;
+      var itemMinorK = statedMinorK + Math.max(0, safeNum(params.bendK) || 0) * itemBendWeight;
       var r = CALC.pipePressureDrop({ flowM3h: itemFlow, diameterMm: diameter, lengthM: lengthM,
         roughnessMm: params.roughnessMm, density: props.densityKgM3,
         dynamicViscosity: props.dynamicViscosityPaS, minorK: itemMinorK });
@@ -165,8 +190,7 @@
    * per-component results at one stated flow. Internal workhorse for
    * computeSystem and for the operating-point search. */
   function evaluateAtFlow(items, elements, params, flowM3h, flowByConnection) {
-    var p = {};
-    Object.keys(params || {}).forEach(function (k) { p[k] = params[k]; });
+    var p = cleanParams(params);
     p.flowM3h = flowM3h;
     p.flowByConnection = flowByConnection || null;
     var pipe = computeConnections(items, p);
@@ -177,7 +201,7 @@
      * with the lowest connection id — deterministic, never dependent
      * on items[] drawing order (A38). Disagreement warns explicitly. */
     var incidentByUid = Object.create(null), incidentChoice = Object.create(null), velocityAmbiguous = Object.create(null);
-    (items || []).forEach(function (item, i) {
+    (Array.isArray(items) ? items : []).forEach(function (item, i) {
       var r = pipe.results[i];
       if (!r || r.skipped) return;
       [item.fromEl, item.toEl].forEach(function (uid) {
@@ -195,7 +219,7 @@
       velocityAmbiguous[uid] = inc.some(function (c2) { return c2.velocityMps !== inc[0].velocityMps; });
     });
     var components = [], componentDp = 0, pumpRise = 0;
-    (elements || []).forEach(function (el) {
+    (Array.isArray(elements) ? elements : []).forEach(function (el) {
       var resolved = EQUIP.valuesFor(el);
       if (!resolved) return;
       if (!incidentByUid[el.uid]) {
@@ -333,8 +357,8 @@
     else if (topo.kind === 'theta') { applyPath(topo.trunk); (topo.branches || []).forEach(applyPath); }
     var resolved = topo.graph && topo.graph.resolved;
     var flip = false, anchored = false;
-    (items || []).forEach(function (item) {
-      if (anchored || signs[item.id] == null) return;
+    (Array.isArray(items) ? items : []).forEach(function (item) {
+      if (!item || anchored || signs[item.id] == null) return;
       [[item.fromEl, item.fromPort, 1], [item.toEl, item.toPort, -1]].forEach(function (en) {
         if (anchored) return;
         var res = resolved && resolved[en[0]];
@@ -368,14 +392,15 @@
 
   function detectTopology(items, elements) {
     var byUid = Object.create(null), resolved = Object.create(null);
-    (elements || []).forEach(function (el) {
+    (Array.isArray(elements) ? elements : []).forEach(function (el) {
+      if (!el || typeof el !== 'object') return;
       byUid[el.uid] = el;
       var r = EQUIP.valuesFor(el);
       if (r) resolved[el.uid] = r;
     });
     var adjacency = Object.create(null), edges = [], hasSelfLoop = Object.create(null);
-    (items || []).forEach(function (item) {
-      if (!isHydraulicSystemId(item.system)) return; /* non-hydraulic lines (electrical, steam, air, gas, drain, signals) are not pipe paths */
+    (Array.isArray(items) ? items : []).forEach(function (item) {
+      if (!item || !isHydraulicSystemId(item.system)) return; /* non-hydraulic lines (electrical, steam, air, gas, drain, signals) are not pipe paths */
       if (item.floating || !item.fromEl || !item.toEl || !byUid[item.fromEl] || !byUid[item.toEl]) return;
       if (item.fromEl === item.toEl) { hasSelfLoop[item.fromEl] = item.id; return; }
       var e = { item: item, id: item.id, from: item.fromEl, to: item.toEl };
@@ -700,7 +725,10 @@
    * operatingPoint:{solved, pumpUid, source, reason?, flowM3h?, headM?,
    * systemHeadM?}|null, warnings[]}. */
   function computeSystem(items, elements, params) {
-    params = params || {};
+    params = cleanParams(params);
+    params.flowM3h = safeNum(params.flowM3h); /* downstream compares/arithmetic assume a number */
+    items = safeArray(items);
+    elements = safeArray(elements);
     /* Solve mode finds its own flow: a stated flow of 0 (slider at
      * rest) must not block it. The initial manual evaluation then
      * uses a pump rated flow (else 1 m³/h) as a display placeholder;
@@ -708,7 +736,7 @@
     var manualFlow = params.flowM3h;
     if (!(manualFlow > 0) && params.solveOperatingPoint) {
       manualFlow = 0;
-      (elements || []).forEach(function (el) {
+      (Array.isArray(elements) ? elements : []).forEach(function (el) {
         if (manualFlow > 0) return;
         var r0 = EQUIP.valuesFor(el);
         if (r0 && isPumpResolved(r0)) { var rf = +r0.values.ratedFlowM3h; if (rf > 0) manualFlow = rf; }
@@ -820,7 +848,8 @@
       }); /* junction elements excluded: their loss is not in any path (F16) */
       function flowThrough(uid) {
         var f = null;
-        (items || []).forEach(function (it) {
+        (Array.isArray(items) ? items : []).forEach(function (it) {
+          if (!it) return;
           if (f == null && (it.fromEl === uid || it.toEl === uid) && flowMap[it.id] != null) f = flowMap[it.id];
         });
         return f == null ? totalQ : f;
@@ -906,7 +935,8 @@
       function failWith(reason) { operatingPoint.reason = reason; }
       if (topo.unsupportedReason) {
         failWith(topo.unsupportedReason);
-        (elements || []).forEach(function (el) {
+        (Array.isArray(elements) ? elements : []).forEach(function (el) {
+          if (!el) return;
           var r3 = topo.graph.resolved[el.uid];
           if (!operatingPoint.pumpUid && isPumpResolved(r3)) operatingPoint.pumpUid = el.uid;
         });
@@ -1061,8 +1091,8 @@
         branchFlowsM3h = operatingPoint.branchFlowsM3h || null;
         var focusSet = Object.create(null);
         (topo.focusNodes || []).forEach(function (n) { focusSet[n] = true; });
-        var outside = (elements || []).filter(function (el) {
-          return topo.graph.resolved[el.uid] && !focusSet[el.uid];
+        var outside = (Array.isArray(elements) ? elements : []).filter(function (el) {
+          return !!el && topo.graph.resolved[el.uid] && !focusSet[el.uid];
         });
         if (outside.length) {
           finalRes.warnings = finalRes.warnings.concat(

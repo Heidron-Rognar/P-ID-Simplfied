@@ -74,7 +74,10 @@
       return { ok: false, error: fluid.name + ' properties are not available yet: requires ' +
         fluid.requires + '. No substitute fluid properties were used.' };
     }
-    var tempC = state && state.temperatureC;
+    var tempC;
+    try { tempC = state && state.temperatureC; } catch (e) {
+      return { ok: false, error: 'Fluid state could not be read (throwing property access).' };
+    }
     var w = interpolateWater(tempC);
     if (!w) return { ok: false, error: 'Water properties are tabulated for 0–100 °C; got ' +
       (typeof tempC === 'number' ? tempC : 'a non-numeric value') + ' °C.' };

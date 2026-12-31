@@ -120,16 +120,18 @@
    * symbolId, then by symbol name. `el` may carry symbolName for the
    * keyword rules (the shell passes it from the library). */
   function resolveTypeId(el) {
-    if (!el) return null;
-    if (el.engType === 'none') return null;
-    if (el.engType && byId(el.engType)) return el.engType;
-    for (var i = 0; i < TYPES.length; i++) {
-      if (TYPES[i].matchSymbols.indexOf(el.symbolId) >= 0) return TYPES[i].id;
-    }
-    var name = el.symbolName || '';
-    for (var j = 0; j < TYPES.length; j++) {
-      if (TYPES[j].matchName && TYPES[j].matchName.test(name)) return TYPES[j].id;
-    }
+    try {
+      if (!el) return null;
+      if (el.engType === 'none') return null;
+      if (el.engType && byId(el.engType)) return el.engType;
+      for (var i = 0; i < TYPES.length; i++) {
+        if (TYPES[i].matchSymbols.indexOf(el.symbolId) >= 0) return TYPES[i].id;
+      }
+      var name = el.symbolName || '';
+      for (var j = 0; j < TYPES.length; j++) {
+        if (TYPES[j].matchName && TYPES[j].matchName.test(name)) return TYPES[j].id;
+      }
+    } catch (e) { return null; } /* hostile element records (throwing getters, Symbol names) resolve to no type */
     return null;
   }
 
@@ -270,19 +272,24 @@
     if (!type) return null;
     var values = {};
     Object.keys(type.defaults).forEach(function (k) { values[k] = type.defaults[k]; });
-    if (el.eng) Object.keys(el.eng).forEach(function (k) {
-      var v = el.eng[k];
+    var eng = null;
+    try { eng = (el && el.eng) || null; } catch (e) { eng = null; } /* hostile eng records degrade to defaults */
+    function engField(k) { if (!eng) return undefined; try { return eng[k]; } catch (e) { return undefined; } }
+    if (eng) Object.keys(eng).forEach(function (k) {
+      var v;
+      try { v = eng[k]; } catch (e) { return; }
       if (Object.prototype.hasOwnProperty.call(type.defaults, k) && typeof v === 'number' && Number.isFinite(v) && valueInRange(k, v)) values[k] = v;
     });
     if (type.id === 'pump-centrifugal') {
-      var src = el.eng && el.eng.curveSource;
+      var src = engField('curveSource');
       values.curveSource = (src === 'points' || src === 'none' || src === 'parametric') ? src : 'parametric';
-      var pts = cleanPumpCurvePoints(el.eng && el.eng.pumpCurvePoints);
+      var pts = cleanPumpCurvePoints(engField('pumpCurvePoints'));
       values.pumpCurvePoints = pts ? pts.map(function (p) { return { qM3h: p.qM3h, hM: p.hM }; }) : [];
-      values.curveLabel = el.eng && typeof el.eng.curveLabel === 'string' ? el.eng.curveLabel.slice(0, 80) : '';
+      var cl = engField('curveLabel');
+      values.curveLabel = typeof cl === 'string' ? cl.slice(0, 80) : '';
     }
     if (type.id === 'chiller') {
-      var cond = el.eng && el.eng.condenserType;
+      var cond = engField('condenserType');
       values.condenserType = (cond === 'water' || cond === 'air') ? cond : ''; /* '' = auto: treat a connected chiller as water-cooled (A40) */
     }
     return { type: type, values: values };

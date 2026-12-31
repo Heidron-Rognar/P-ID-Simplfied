@@ -260,6 +260,12 @@
    * through this function only. Custom temperature units are refused
    * (affine conversion needs core support). */
   function registerUnit(symbol, def) {
+    try { return registerUnitImpl(symbol, def); } catch (e) {
+      return { ok: false, error: 'registerUnit: definition could not be read (' + safeErrorMessage(e) + ')' };
+    }
+  }
+
+  function registerUnitImpl(symbol, def) {
     if (!isNonEmptyString(symbol)) return { ok: false, error: 'registerUnit: symbol must be a non-empty string' };
     if (RESERVED_IDS[symbol]) return { ok: false, error: 'registerUnit: unit symbol "' + symbol + '" is reserved' };
     if (symbol in Object.prototype) return { ok: false, error: 'registerUnit: unit symbol "' + symbol + '" collides with Object.prototype members' }; /* e.g. toString/valueOf would clobber snapshots (DEPS-01) */
@@ -538,6 +544,12 @@
     }
 
     function registerProperty(def) {
+      try { return registerPropertyImpl(def); } catch (e) {
+        return { ok: false, error: 'property definition could not be read (' + safeErrorMessage(e) + ')' };
+      }
+    }
+
+    function registerPropertyImpl(def) {
       if (!def || typeof def !== 'object') return { ok: false, error: 'property definition must be an object' };
       var id = def.id;
       if (!isNonEmptyString(id)) return { ok: false, error: 'property id must be a non-empty string' };

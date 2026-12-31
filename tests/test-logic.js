@@ -2457,6 +2457,57 @@ ok(EQUIP.systemIssues([{ symbolId: 'chiller', symbolName: 'Chiller / Refrigerati
   [{ fromEl: 'undefined', toEl: 'pu1' }]).length === 0,
   'uid-less elements never count as connected (double-audit guard)');
 
+/* §16 Batch G hostile-input hardening (audit round 4): public entry points
+ * never throw on throwing getters, Symbol values, or non-array collections —
+ * they degrade to their documented invalid/skipped/default results. */
+function throwingField16(obj, field) {
+  Object.defineProperty(obj, field, { configurable: true, get: function () { throw new Error('hostile getter'); } });
+  return obj;
+}
+var calcPoison16 = throwingField16({ flowM3h: 10, diameterMm: 80, density: 998, dynamicViscosity: 0.001 }, 'lengthM');
+ok(CALC.pipePressureDrop(calcPoison16) === null, 'pipePressureDrop degrades a throwing lengthM getter to null (Batch G)');
+ok(FLUIDS.properties('water', throwingField16({}, 'temperatureC')).ok === false,
+  'fluids.properties degrades a throwing temperatureC getter to {ok:false} (Batch G)');
+ok(EQUIP.resolveTypeId({ symbolName: { toString: function () { throw new Error('hostile toString'); } } }) === null &&
+  EQUIP.resolveTypeId({ symbolName: Symbol('s') }) === null,
+  'resolveTypeId degrades hostile symbolName values to no-type (Batch G)');
+var engPoison16 = throwingField16({ uid: 'chG', symbolId: 'chiller' }, 'eng');
+var valsPoison16 = EQUIP.valuesFor(engPoison16);
+var valsClean16 = EQUIP.valuesFor({ uid: 'chG', symbolId: 'chiller' });
+ok(valsPoison16 && valsPoison16.type.id === 'chiller' &&
+  valsPoison16.values.condenserType === valsClean16.values.condenserType &&
+  valsPoison16.values.ratedFlowM3h === valsClean16.values.ratedFlowM3h,
+  'valuesFor degrades a throwing eng getter to type defaults (Batch G)');
+var pipe16 = tEdge13('c1', 'elP', 'discharge', 'elC', 'in', 10, 'DN80');
+ok(SIM.computeConnections([pipe16], Object.assign({}, topoBase12, { flowM3h: Symbol('f') })).ok === false,
+  'computeConnections degrades a Symbol flowM3h to the set-a-flow error (Batch G)');
+var ccBend16 = SIM.computeConnections([pipe16], Object.assign({}, topoBase12, { bendK: Symbol('b') }));
+ok(ccBend16.ok && ccBend16.results.length === 1 && !ccBend16.results[0].skipped,
+  'computeConnections degrades a Symbol bendK to 0 and still computes (Batch G)');
+var ccNull16 = SIM.computeConnections([null, pipe16], topoBase12);
+var ccSym16 = SIM.computeConnections(Symbol('i'), topoBase12);
+ok(ccNull16.ok && ccNull16.results[0].skipped && !ccNull16.results[1].skipped && ccSym16.ok && ccSym16.results.length === 0,
+  'computeConnections skips null pipe entries and treats non-array items as empty (Batch G)');
+ok(SIM.computeSystem(plantItems15, plantEls15, Object.assign({}, topoBase12, { flowM3h: Symbol('f') })).ok === false,
+  'computeSystem degrades a Symbol flowM3h instead of throwing on comparison (Batch G)');
+var csNull16 = SIM.computeSystem([null].concat(plantItems15), plantEls15, topoBase12);
+ok(csNull16.ok === true, 'computeSystem tolerates a null pipe entry (Batch G)');
+var idxArr16 = [{ uid: 'elP', symbolId: 'centrifugal-pump' }, { uid: 'elC', symbolId: 'chiller' }];
+Object.defineProperty(idxArr16, '1', { configurable: true, get: function () { throw new Error('idx getter'); } });
+var csIdx16 = SIM.computeSystem(plantItems15.slice(), idxArr16, topoBase12);
+ok(csIdx16 && typeof csIdx16.ok === 'boolean', 'computeSystem survives an elements array with a throwing index getter (Batch G)');
+var reg16 = DEPS.createRegistry();
+var defPoison16 = throwingField16({ id: 'qa16', name: 'QA16', classification: 'derived' }, 'dependsOn');
+ok(reg16.registerProperty(defPoison16).ok === false,
+  'registerProperty degrades a throwing dependsOn getter to {ok:false} (Batch G)');
+var unitPoison16 = throwingField16({ dimension: 'length', factorToBase: 2 }, 'system');
+ok(DEPS.registerUnit('qaunit16', unitPoison16).ok === false,
+  'registerUnit degrades a throwing def getter to {ok:false} (Batch G)');
+var rotSym16 = RT.rotatePoint(10, 20, 100, 100, Symbol('r'));
+var routeSym16 = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 120, y: 80 }, 'E', 'W', Symbol('a'), Symbol('o'), Symbol('x'), Symbol('y'));
+ok(rotSym16.x === 10 && rotSym16.y === 20 && Array.isArray(routeSym16) && routeSym16.length >= 2,
+  'routing degrades Symbol rot/angle/offset/shift instead of throwing (Batch G)');
+
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

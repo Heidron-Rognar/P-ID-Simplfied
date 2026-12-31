@@ -23,7 +23,8 @@
 
   function rotatePoint(px, py, w, h, rot) {
     // Rotate point (px,py) inside a w×h box by rot degrees about its centre.
-    var cx = w / 2, cy = h / 2, dx = px - cx, dy = py - cy, r = Number.isFinite(+rot) ? ((Math.round(+rot / 90) * 90) % 360 + 360) % 360 : 0; /* quarter-turns only */
+    var rotN; try { rotN = +rot; } catch (e) { rotN = NaN; }
+    var cx = w / 2, cy = h / 2, dx = px - cx, dy = py - cy, r = Number.isFinite(rotN) ? ((Math.round(rotN / 90) * 90) % 360 + 360) % 360 : 0; /* quarter-turns only */
     if (r === 0) return { x: px, y: py };
     if (r === 90) return { x: cx - dy, y: cy + dx };
     if (r === 180) return { x: cx - dx, y: cy - dy };
@@ -73,16 +74,17 @@
   }
 
   function routePointsAtAngle(start, end, startDir, endDir, angle, offset, shiftX, shiftY) {
+    function sn(v) { try { return +v; } catch (e) { return NaN; } } /* +Symbol degrades, never crashes */
     var sv = dirVec(startDir), ev = dirVec(endDir);
     var sStub = { x: start.x + sv.x * STUB, y: start.y + sv.y * STUB };
     var eStub = { x: end.x + ev.x * STUB, y: end.y + ev.y * STUB };
-    var degrees = Number.isFinite(+angle) ? Math.max(0, Math.min(90, +angle)) : 90;
+    var degrees = Number.isFinite(sn(angle)) ? Math.max(0, Math.min(90, sn(angle))) : 90;
     var theta = degrees * Math.PI / 180;
     var vx = Math.cos(theta), vy = Math.sin(theta), nx = -vy, ny = vx;
     var qs = sStub.x * nx + sStub.y * ny, qe = eStub.x * nx + eStub.y * ny;
-    var lane = (qs + qe) / 2 + (+offset || 0);
+    var lane = (qs + qe) / 2 + (sn(offset) || 0);
     var us = sStub.x * vx + sStub.y * vy, ue = eStub.x * vx + eStub.y * vy;
-    var sx = +shiftX || 0, sy = +shiftY || 0;
+    var sx = sn(shiftX) || 0, sy = sn(shiftY) || 0;
     /* Fold-back guard (CAN-04): the stub->lane turn must not reverse
      * (>90deg). When the lane lies 'behind' a stub direction, slide
      * that junction forward along the lane just enough to make the

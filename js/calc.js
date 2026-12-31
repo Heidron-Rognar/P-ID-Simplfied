@@ -90,9 +90,13 @@
    * default 0 = straight pipe only). Returns null on invalid input. */
   function pipePressureDrop(input) {
     if (!input) return null;
-    var flowM3h = strictNum(input.flowM3h), diaMm = strictNum(input.diameterMm), lengthM = strictNum(input.lengthM);
-    var rho = strictNum(input.density), mu = strictNum(input.dynamicViscosity);
-    var minorK = input.minorK === undefined ? 0 : strictNum(input.minorK);
+    var flowM3h, diaMm, lengthM, rho, mu, minorK, roughnessMm;
+    try {
+      flowM3h = strictNum(input.flowM3h); diaMm = strictNum(input.diameterMm); lengthM = strictNum(input.lengthM);
+      rho = strictNum(input.density); mu = strictNum(input.dynamicViscosity);
+      minorK = input.minorK === undefined ? 0 : strictNum(input.minorK);
+      roughnessMm = input.roughnessMm;
+    } catch (e) { return null; } /* hostile input objects (throwing getters) degrade to invalid pipe inputs */
     if (!(flowM3h > 0) || !(diaMm > 0) || !(lengthM >= 0) || !(rho > 0) || !(mu > 0) ||
         !Number.isFinite(flowM3h) || !Number.isFinite(diaMm) || !Number.isFinite(lengthM) ||
         !Number.isFinite(rho) || !Number.isFinite(mu)) return null;
@@ -101,7 +105,7 @@
     if (velocity == null) return null;
     var D = diaMm / 1000;
     var Re = rho * velocity * D / mu;
-    var f = frictionFactor(Re, diaMm, input.roughnessMm);
+    var f = frictionFactor(Re, diaMm, roughnessMm);
     if (f == null) return null;
     var pressureDropPa = (f * lengthM / D + minorK) * rho * velocity * velocity / 2;
     return { velocityMps: velocity, reynolds: Re, frictionFactor: f,
