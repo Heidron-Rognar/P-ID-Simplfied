@@ -231,6 +231,42 @@ for any valve credited in a calculation.
   Real tee coefficients depend on flow ratio and size ratio — this
   model uses fixed K per through-path (**VERIFY** per design).
 
+## A34. Unit systems — metric primary, imperial secondary (2026-12-30)
+
+Project decision: the primary unit system is metric; imperial is
+secondary. Dependency-engine properties (`js/deps.js`) declare a unit
+from the curated `PID_DEPS.UNITS` table — metric and imperial symbols
+including ASCII aliases (`m3/h` for `m³/h`) and the exact strings used
+by `PID_EQUIPMENT` fields (`m³/h`, `kW`, `kPa`, `m`, `—`, `gpm/√psi`).
+Unknown units are rejected at registration unless an engineering
+module has registered them via `registerUnit` (Phase 1 audit round),
+and each property's `unitSystem` is derived from the table. Values
+are stored in the declared unit. Unit *conversion* is implemented
+at registry level since 2026-12-30 (`convert`/`getValueIn`/
+`convertDelta`, A35/F18); app-level display-system switching (the
+inspector/sim-bar toggle) remains Phase 4 work. Dimensionless
+units (`—`, `%`) belong to the primary (metric) set.
+
+
+## A35. Unit-conversion factors (registry level, 2026-12-30)
+
+Conversions use exact defining constants where they exist (inch,
+foot, US gallon, pound — see Formula.md F18) and this repo's
+established psi constant (6894.757 Pa, already used since F8) so
+registry conversions stay consistent with existing Cv calculations.
+1 hp = 745.6998715822702 W (550 ft·lbf/s) and 1 BTU/h =
+1055.05585/3600 W are the conventional exact watt equivalents. No
+conversion is applied implicitly: registry values remain in their
+declared unit, and conversion happens only where a caller asks
+(`convert`/`getValueIn`/`convertDelta`) — **VERIFY** against project
+unit conventions when a display toggle is added (Phase 4).
+Temperature differences use `convertDelta` (no affine offset);
+results that overflow to non-finite are rejected, never returned
+as `ok:true`. Units beyond the curated table are added by
+engineering modules through `registerUnit` rather than by editing
+the core module.
+
+
 ## Unverified items (explicit)
 
 1. Laminar/transitional friction (A20) — Haaland applied outside its regime.

@@ -387,9 +387,13 @@ js/calc.js         engineering-calc helpers (PID_CALC: velocity, Reynolds, Haala
 js/fluids.js       working-fluid properties (PID_FLUIDS: water table today; glycol etc. await CoolProp)
 js/sim.js          live-sim demonstrator core (PID_SIM: single-circuit parametric pipe hydraulics)
 js/equipment.js    engineering component data + evaluation (PID_EQUIPMENT: chiller/pumps/tower/FCU/AHU/ACU/valves/strainer/accessories)
+js/deps.js         dependency engine Phase 1 — property registry (PID_DEPS: classified, validated, statused properties; graph/scheduler/app wiring in later phases)
 Formula.md         living register of every calculation formula (update with any calc change — AGENTS.md §4)
 Assumptions.md     living register of every calculation assumption and default value (update with any calc change)
 Research.md  every property classified User Input / Affected / Constant with dependencies + stale-risk map (Room→…→Tower)
+DEPENDENCY_ENGINE_PLAN.md universal engineering dependency engine — architecture + phased roadmap (governing plan)
+docs/dependency-engine-phase0-inspection.md  Phase 0 repo inspection: existing structures, reuse inventory, integration boundaries for the dependency engine
+docs/dependency-engine-phase1-report.md  Phase 1 property-registry report (plan §10 format): APIs, audit history/disposition, limits — graph (Phase 2), scheduler (Phase 3) and app wiring (Phase 4) still planned
 js/app.js          palette / toolbar / inspector wiring (browser shell)
 tests/test-logic.js  headless data/routing/standards tests
 docs/ecf-compatibility-audit.md  internal data-model audit (symbols, ports, routes, JSON, canvas separation)

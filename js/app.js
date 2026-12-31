@@ -541,6 +541,7 @@
       '<button id="insp-del" class="danger">Delete symbol</button>';
     $('insp-system').addEventListener('change', function (e) { editor.setElementsSystem([el.uid], e.target.value); });
     $('insp-eng-type').addEventListener('change', function (e) {
+      editor.pushUndo();
       if (e.target.value === 'auto') delete el.engType; else el.engType = e.target.value;
       if (e.target.value !== 'auto' && e.target.value !== 'none' && !el.eng) {
         el.eng = {};
@@ -553,6 +554,7 @@
       input.addEventListener('change', function () {
         var v = parseFloat(input.value);
         if (!Number.isFinite(v)) { renderInspector(); return; }
+        editor.pushUndo();
         if (!el.eng) el.eng = {};
         el.eng[input.getAttribute('data-eng-key')] = v;
         editor.render(); editor.onChange(); refreshLiveSim(); renderInspector();
@@ -566,6 +568,7 @@
       var pcSavePoints = function (pts) {
         var cleaned = window.PID_EQUIPMENT.cleanPumpCurvePoints(pts);
         if (!cleaned) { renderInspector(); return; }
+        editor.pushUndo();
         if (!el.eng) el.eng = {};
         el.eng.curveSource = 'points';
         el.eng.pumpCurvePoints = cleaned;
@@ -573,6 +576,7 @@
       };
       var pcSourceSel = $('insp-pump-source');
       if (pcSourceSel) pcSourceSel.addEventListener('change', function (e) {
+        editor.pushUndo();
         if (!el.eng) el.eng = {};
         el.eng.curveSource = e.target.value;
         if (e.target.value === 'points') {
@@ -592,6 +596,7 @@
       });
       var pcLabel = $('insp-pump-curve-label');
       if (pcLabel) pcLabel.addEventListener('change', function () {
+        editor.pushUndo();
         if (!el.eng) el.eng = {};
         el.eng.curveLabel = pcLabel.value.trim().slice(0, 80);
         editor.onChange();
@@ -674,11 +679,11 @@
         pcSvgEl.addEventListener('pointercancel', pcEndDrag);
       }
     }
-    $('insp-tag').addEventListener('change', function (e) { el.tag = e.target.value.trim(); editor.render(); editor.onChange(); });
-    $('insp-label').addEventListener('change', function (e) { el.label = e.target.value.trim(); editor.render(); editor.onChange(); });
-    $('insp-rot').addEventListener('change', function (e) { el.rotation = +e.target.value; editor.render(); editor.onChange(); });
-    $('insp-x').addEventListener('change', function (e) { el.x = +e.target.value || 0; editor.render(); editor.onChange(); });
-    $('insp-y').addEventListener('change', function (e) { el.y = +e.target.value || 0; editor.render(); editor.onChange(); });
+    $('insp-tag').addEventListener('change', function (e) { editor.pushUndo(); el.tag = e.target.value.trim(); editor.render(); editor.onChange(); });
+    $('insp-label').addEventListener('change', function (e) { editor.pushUndo(); el.label = e.target.value.trim(); editor.render(); editor.onChange(); });
+    $('insp-rot').addEventListener('change', function (e) { editor.pushUndo(); el.rotation = +e.target.value; editor.render(); editor.onChange(); });
+    $('insp-x').addEventListener('change', function (e) { editor.pushUndo(); el.x = +e.target.value || 0; editor.render(); editor.onChange(); });
+    $('insp-y').addEventListener('change', function (e) { editor.pushUndo(); el.y = +e.target.value || 0; editor.render(); editor.onChange(); });
     $('insp-port-mode').onclick = function () {
       editor.portEditMode = !editor.portEditMode; editor.addPortMode = false;
       editor.render(); renderInspector();
@@ -743,6 +748,7 @@
       var el = editor.getElement(editor.selectedId); if (!el) return;
       e.preventDefault();
       var step = e.shiftKey ? 1 : 10;
+      editor.pushUndo();
       if (e.key === 'ArrowLeft') el.x -= step;
       if (e.key === 'ArrowRight') el.x += step;
       if (e.key === 'ArrowUp') el.y -= step;

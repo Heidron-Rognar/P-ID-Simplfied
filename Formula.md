@@ -393,6 +393,39 @@ Status: retained for compatibility (`js/calc.js`); the simulator uses F8
 instead. Do not use F13 for new engineering work without re-deriving it
 under §4 accountability.
 
+## F18. Unit conversion (metric primary, imperial secondary) — Implemented (registry level)
+
+Converted value via per-dimension base-unit factors:
+
+```
+converted = value × factor[from] / factor[to]
+```
+
+(factors to each dimension's base unit in `PID_DEPS.UNIT_FACTORS`,
+`js/deps.js`; temperature is affine via Celsius: K = °C + 273.15,
+°F = °C × 9/5 + 32). Exact defining constants: 1 in = 25.4 mm,
+1 ft = 0.3048 m, 1 gal (US liquid) = 3.785411784 L, 1 lb =
+0.45359237 kg; 1 psi = 6894.757 Pa (this repo's established constant,
+cf. F8 and `js/equipment.js`); 1 hp = 745.6998715822702 W and
+1 BTU/h = 1055.05585/3600 W (conventional exact watt equivalents).
+Dimensionless: 1 (—) = 100%. Unknown units, cross-dimension requests,
+non-finite/non-numeric values, and overflowing results fail
+explicitly (no string coercion, no `Infinity` with `ok:true`).
+Registry values stay stored in their declared unit; conversion is
+on demand (`convert`, `getValueIn`). Temperature *differences*
+convert without the affine offset via `convertDelta` (a 5 K
+difference is a 5 °C difference and a 9 °F difference); absolute
+temperatures use `convert`. Engineering modules may extend the
+unit tables at runtime with `registerUnit(symbol, {system,
+dimension, factorToBase})` (custom temperature units are refused —
+affine conversion needs core support); the exported `UNITS` /
+`UNIT_FACTORS` are frozen snapshots refreshed on registration.
+See Assumptions.md A34/A35.
+
+Implementation: `js/deps.js` (`convert`, `convertDelta`,
+`registerUnit`, `UNIT_FACTORS`).
+
+
 ---
 
 *Update rule: any change to calculation code must add/revise the matching

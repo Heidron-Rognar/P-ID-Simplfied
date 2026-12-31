@@ -725,6 +725,8 @@
     var el = this.getElement(uid); if (!el) return;
     var extra = { rotation: el.rotation, tag: el.tag, label: el.label, labelOffsetX: el.labelOffsetX || 0,
       labelOffsetY: el.labelOffsetY || 0, system: el.system };
+    if (el.engType != null) extra.engType = el.engType;
+    if (el.eng && typeof el.eng === 'object') extra.eng = JSON.parse(JSON.stringify(el.eng));
     if (Array.isArray(el.ports)) extra.ports = el.ports.map(function (p) { return { id: p.id, x: p.x, y: p.y, dir: p.dir }; });
     var copy = this.addElement(el.symbolId, el.x + 20, el.y + 20, extra);
     return copy;
@@ -797,6 +799,11 @@
     if (this._undo.length > 60) this._undo.shift();
     this._redo = [];
   };
+
+  /* Public undo checkpoint for shell-side edits (inspector fields,
+   * arrow-key nudges) that mutate element state outside editor
+   * methods. Call BEFORE mutating so undo restores the prior state. */
+  Editor.prototype.pushUndo = function () { this._pushUndo(); };
   Editor.prototype._restore = function (json) {
     var s = JSON.parse(json), oldSheetScale = this.sheetScale || 50;
     this.elements = s.elements; this.connections = s.connections; this.texts = s.texts || []; this.dimensions = s.dimensions || [];
@@ -841,8 +848,10 @@
         return port;
       });
       if (SYSTEM_MAP[e.system]) el.system = e.system;
+      if (typeof e.engType === 'string' && e.engType) el.engType = e.engType;
+      if (e.eng && typeof e.eng === 'object' && !Array.isArray(e.eng)) el.eng = e.eng;
       copyUnknownFields(e, el, { uid: 1, symbolId: 1, x: 1, y: 1, rotation: 1, tag: 1, label: 1,
-        labelOffsetX: 1, labelOffsetY: 1, w: 1, h: 1, ports: 1, system: 1 });
+        labelOffsetX: 1, labelOffsetY: 1, w: 1, h: 1, ports: 1, system: 1, engType: 1, eng: 1 });
       return el;
     }, this);
     this.texts = (data.texts || []).map(function (item) {

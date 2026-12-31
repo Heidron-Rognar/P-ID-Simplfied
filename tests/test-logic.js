@@ -12,6 +12,7 @@ var CALC = require('../js/calc.js');
 var FLUIDS = require('../js/fluids.js');
 var SIM = require('../js/sim.js');
 var EQUIP = require('../js/equipment.js');
+var DEPS = require('../js/deps.js');
 
 var fails = 0, pass = 0;
 function ok(cond, msg) { if (cond) { pass++; } else { fails++; console.error('  FAIL: ' + msg); } }
@@ -795,6 +796,496 @@ ok(teeRunEntry && Math.abs(teeRunEntry.kFactor - 0.5) < 1e-9 &&
 var thetaTopo = SIM.detectTopology(thetaItems, thetaEls);
 ok(thetaTopo.kind === 'theta' && thetaTopo.branches.every(function (b) { return b.applyJunctionLoss === true; }),
   'parallel branch paths carry junction-end losses at both junctions');
+
+/* 10. dependency engine Phase 1 — property registry (js/deps.js) */
+var reg = DEPS.createRegistry();
+ok(DEPS.CLASSIFICATIONS.join(',') === 'input,derived,reference,constant' &&
+  DEPS.STATUSES.join(',') === 'valid,stale,missing,calculating,error,not-applicable',
+  'registry exposes the plan classifications and statuses');
+ok(reg.registerProperty({ id: 'demo.alpha', name: 'Alpha', classification: 'input',
+  dataType: 'number', unit: 'm3/h', value: 10, constraints: { min: 0 } }).ok,
+  'register an input property with unit and constraints');
+var alphaRec = reg.getProperty('demo.alpha');
+ok(alphaRec && alphaRec.classification === 'input' && alphaRec.unit === 'm3/h' &&
+  alphaRec.status === 'valid' && alphaRec.value === 10 && alphaRec.hasValue === true,
+  'registered property is retrievable with classification/unit/status/value');
+ok(!reg.registerProperty({ id: 'demo.alpha', classification: 'input' }).ok,
+  'duplicate property id is rejected');
+ok(!reg.registerProperty({ id: 'demo.bad', classification: 'bogus' }).ok,
+  'unknown classification is rejected');
+ok(!reg.registerProperty({ id: '', classification: 'input' }).ok &&
+  !reg.registerProperty({ id: '__proto__', classification: 'input' }).ok,
+  'empty and reserved property ids are rejected');
+var gammaReg = reg.registerProperty({ id: 'demo.gamma', classification: 'derived',
+  dataType: 'number', dependsOn: ['demo.alpha', 'demo.beta'] });
+ok(gammaReg.ok && gammaReg.property.status === 'missing' && gammaReg.property.hasValue === false &&
+  gammaReg.property.dependsOn.join(',') === 'demo.alpha,demo.beta',
+  'derived property without a value starts missing; dependsOn stored (existence is Phase 2)');
+var deltaReg = reg.registerProperty({ id: 'chiller.evaporator.delta_t',
+  name: 'Evaporator Temperature Difference', unit: 'K', classification: 'derived',
+  depends_on: ['chiller.actual.chwr', 'chiller.actual.chws'], calculation_id: 'chiller.evaporator.delta_t' });
+ok(deltaReg.ok && deltaReg.property.dependsOn.length === 2 &&
+  deltaReg.property.calculationId === 'chiller.evaporator.delta_t',
+  'plan §4 example shape registers (depends_on accepted, stored as dependsOn)');
+ok(!reg.registerProperty({ id: 'demo.self', classification: 'derived', dependsOn: ['demo.self'] }).ok,
+  'self-dependency is rejected at registration');
+ok(reg.setValue('demo.alpha', 20).ok && reg.getValue('demo.alpha') === 20 &&
+  reg.getProperty('demo.alpha').status === 'valid',
+  'setValue modifies an input and marks it valid');
+ok(!reg.setValue('demo.alpha', 'twenty').ok && reg.getValue('demo.alpha') === 20,
+  'type validation rejects a non-number and leaves the value unchanged');
+ok(!reg.setValue('demo.alpha', -1).ok && reg.getValue('demo.alpha') === 20,
+  'min constraint rejects an out-of-range value and leaves the value unchanged');
+ok(reg.validateValue('demo.alpha', 5).ok && !reg.validateValue('demo.alpha', -5).ok &&
+  reg.getValue('demo.alpha') === 20,
+  'validateValue checks without mutating');
+ok(reg.registerProperty({ id: 'demo.g', classification: 'constant', dataType: 'number', unit: 'm/s2', value: 9.80665 }).ok &&
+  !reg.setValue('demo.g', 9.81).ok && reg.getValue('demo.g') === 9.80665,
+  'constants are immutable after registration');
+ok(reg.registerProperty({ id: 'demo.beta', classification: 'input', dataType: 'number', defaultValue: 5 }).ok &&
+  reg.getValue('demo.beta') === 5 && reg.getProperty('demo.beta').hasValue === false,
+  'defaultValue supplies the value before any setValue');
+ok(reg.setValue('demo.beta', 7).ok && reg.resetValue('demo.beta').ok && reg.getValue('demo.beta') === 5,
+  'resetValue restores the default');
+ok(reg.registerProperty({ id: 'demo.density', classification: 'reference', dataType: 'number', unit: 'kg/m3', value: 998.2 }).ok &&
+  reg.getProperty('demo.density').classification === 'reference',
+  'reference properties register (property-library values)');
+ok(reg.registerProperty({ id: 'demo.mode', classification: 'input', dataType: 'string',
+  value: 'manual', constraints: { enum: ['manual', 'solve'] } }).ok &&
+  !reg.setValue('demo.mode', 'auto').ok && reg.getValue('demo.mode') === 'manual',
+  'enum constraint restricts string values');
+ok(reg.setStatus('demo.gamma', 'calculating').ok && !reg.setStatus('demo.gamma', 'stale').ok &&
+  reg.getProperty('demo.gamma').status === 'calculating' && !reg.setStatus('demo.gamma', 'valid').ok &&
+  !reg.setStatus('demo.gamma', 'bogus').ok,
+  'status transitions are policed (missing->calculating ok; stale-without-value, calculating->valid and bogus rejected)');
+var alphaCopy = reg.getProperty('demo.alpha');
+alphaCopy.value = 999; alphaCopy.dependsOn.push('demo.hack');
+ok(reg.getValue('demo.alpha') === 20 && reg.getProperty('demo.alpha').dependsOn.length === 0,
+  'registry returns copies — mutating a copy does not corrupt stored state');
+ok(reg.unregisterProperty('demo.gamma').ok && reg.getProperty('demo.gamma') === null &&
+  !reg.setValue('demo.gamma', 1).ok && !reg.getValue('demo.unknown'),
+  'unregistered/unknown properties cannot be read or written');
+var reg2 = DEPS.createRegistry();
+ok(!reg2.hasProperty('demo.alpha') && reg2.listProperties().length === 0 &&
+  reg.listProperties('input').length === 3,
+  'registries are independent instances; listProperties filters by classification');
+
+/* 10b. Phase 1 double-check fixes (audit probes, 2026-12-30) */
+ok(!reg.resetValue('demo.g').ok && reg.getValue('demo.g') === 9.80665 &&
+  reg.getProperty('demo.g').status === 'valid',
+  'resetValue on a constant is rejected and cannot destroy its value');
+ok(!reg.registerProperty({ id: 'demo.emptyenum', classification: 'input', dataType: 'string',
+  constraints: { enum: [] } }).ok,
+  'empty enum constraint is rejected at registration');
+ok(!reg.registerProperty({ id: 'demo.undef', classification: 'input', value: undefined }).ok &&
+  !reg.setValue('demo.alpha', undefined).ok && reg.getValue('demo.alpha') === 20,
+  'explicit undefined values are rejected (omit the value instead)');
+ok(!reg.registerProperty({ id: 'demo.validless', classification: 'derived',
+  dataType: 'number', status: 'valid' }).ok,
+  'explicit status valid without a value or default is rejected');
+var assumpArr = ['A1'];
+ok(reg.registerProperty({ id: 'demo.assump', classification: 'derived', assumptions: assumpArr }).ok &&
+  (assumpArr.push('A2'), reg.getProperty('demo.assump').assumptions.length === 1),
+  'assumptions metadata is preserved (cloned) whatever its shape');
+ok(reg.registerProperty({ id: 'demo.zero', classification: 'input', dataType: 'number', value: 0 }).ok &&
+  reg.setValue('demo.zero', 0).ok && reg.getProperty('demo.zero').status === 'valid' &&
+  !reg.setValue('demo.zero', NaN).ok && !reg.setValue('demo.zero', Infinity).ok,
+  'falsy-but-valid values (0) round-trip; NaN/Infinity are rejected');
+
+/* 10c. Phase 1 triple-check fixes (adversarial leak probes, 2026-12-30) */
+var assumpCopy = reg.getProperty('demo.assump');
+assumpCopy.assumptions.push('HACKED');
+ok(reg.getProperty('demo.assump').assumptions.length === 1,
+  'getProperty copies assumptions — mutating the copy cannot leak into the registry');
+ok(reg.registerProperty({ id: 'demo.ownerobj', classification: 'input', ownerId: { uid: 'el1' },
+  calculationId: { x: 1 }, value: 1 }).ok,
+  'object-shaped ownerId/calculationId metadata registers');
+var ownerCopy = reg.getProperty('demo.ownerobj');
+ownerCopy.ownerId.uid = 'HACKED'; ownerCopy.calculationId.x = 999;
+ok(reg.getProperty('demo.ownerobj').ownerId.uid === 'el1' &&
+  reg.getProperty('demo.ownerobj').calculationId.x === 1,
+  'getProperty copies ownerId and calculationId too');
+var enumEntries = [{ mode: 'a' }];
+ok(reg.registerProperty({ id: 'demo.enumobj', classification: 'input', dataType: 'object',
+  constraints: { enum: enumEntries } }).ok,
+  'object enum constraint registers');
+enumEntries[0].mode = 'b';
+ok(reg.getProperty('demo.enumobj').constraints.enum[0].mode === 'a',
+  'enum entries are deep-cloned at registration — caller mutation cannot rewrite constraints');
+var circVal = { n: 1 }; circVal.self = circVal;
+ok(reg.registerProperty({ id: 'demo.circ', classification: 'input', value: 1 }).ok &&
+  !reg.setValue('demo.circ', circVal).ok && reg.getValue('demo.circ') === 1 &&
+  !reg.registerProperty({ id: 'demo.circ2', classification: 'input', value: circVal }).ok,
+  'circular values are rejected and never stored by reference');
+ok(reg.registerProperty({ id: 'demo.nested', classification: 'input', dataType: 'array', value: [{ q: 1 }] }).ok,
+  'nested array value registers');
+var nestedVal = reg.getValue('demo.nested');
+nestedVal[0].q = 999;
+ok(reg.getValue('demo.nested')[0].q === 1,
+  'getValue deep-copies nested values');
+var detachedSet = reg.setValue;
+ok(detachedSet('demo.nested', [{ q: 2 }]).ok && reg.getValue('demo.nested')[0].q === 2 &&
+  reg.getProperty(null) === null && reg.getValue(undefined) === null && !reg.hasProperty(42),
+  'methods work detached; non-string id lookups return null/false without throwing');
+
+/* 10d. Phase 0 audit locks (2026-12-30): behaviours the inspection doc now states precisely */
+var regOrd = DEPS.createRegistry();
+regOrd.registerProperty({ id: 'ord.a', classification: 'input', value: 1 });
+regOrd.registerProperty({ id: 'ord.b', classification: 'input', value: 2 });
+regOrd.unregisterProperty('ord.a');
+regOrd.registerProperty({ id: 'ord.a', classification: 'input', value: 11 });
+ok(regOrd.listProperties().map(function (p) { return p.id; }).join(',') === 'ord.b,ord.a',
+  'registration order: re-registering after unregister appends at the end');
+ok(reg.registerProperty({ id: 'demo.explicitstale', classification: 'input', dataType: 'number', value: 3, status: 'stale' }).ok &&
+  reg.getProperty('demo.explicitstale').status === 'stale' &&
+  !reg.registerProperty({ id: 'demo.staleempty', classification: 'derived', dataType: 'number', status: 'stale' }).ok,
+  'an explicit initial stale status is accepted as given when a value exists (never auto-assigned); stale without a value is rejected');
+
+/* 10e. Phase 0 triple-check locks (2026-12-30): probe-verified behaviours now test-locked */
+var regSrcArr = [{ q: 1 }];
+ok(reg.registerProperty({ id: 'demo.regclone', classification: 'input', dataType: 'array', value: regSrcArr }).ok,
+  'array value with nested objects registers');
+regSrcArr[0].q = 999;
+ok(reg.getValue('demo.regclone')[0].q === 1,
+  'values are deep-cloned at registration — mutating the caller array cannot leak in');
+ok(reg.registerProperty({ id: 'demo.falsy', classification: 'input', dataType: 'boolean', value: true }).ok &&
+  reg.setValue('demo.falsy', false).ok && reg.getValue('demo.falsy') === false &&
+  reg.getProperty('demo.falsy').status === 'valid',
+  'boolean false round-trips as a valid value');
+ok(reg.registerProperty({ id: 'demo.emptystr', classification: 'input', dataType: 'string', value: 'x' }).ok &&
+  reg.setValue('demo.emptystr', '').ok && reg.getValue('demo.emptystr') === '',
+  'empty string round-trips as a valid value');
+
+/* 10f. Phase 1 brutally-honest audit locks (2026-12-30): silent-corruption class */
+var regDeep = DEPS.createRegistry();
+ok(regDeep.registerProperty({ id: 'deep.o', classification: 'input', dataType: 'object', value: { a: 1 } }).ok,
+  'plain nested object registers');
+ok(!regDeep.setValue('deep.o', { a: NaN }).ok && regDeep.getValue('deep.o').a === 1,
+  'nested NaN is rejected — never silently stored as null');
+ok(!regDeep.setValue('deep.o', { a: undefined }).ok &&
+  !regDeep.setValue('deep.o', { f: function () { return 1; } }).ok,
+  'nested undefined/function members are rejected, not silently dropped');
+ok(!regDeep.setValue('deep.o', new Date()).ok,
+  'non-plain objects (Date) are rejected instead of being mangled to strings');
+ok(!regDeep.registerProperty({ id: 'deep.arr', classification: 'input', dataType: 'array', value: [1, Infinity] }).ok,
+  'non-finite numbers inside arrays are rejected at registration');
+ok(regDeep.registerProperty({ id: 'deep.enum', classification: 'input', dataType: 'object', value: { mode: 'a' },
+  constraints: { enum: [{ mode: 'a' }] } }).ok &&
+  regDeep.validateValue('deep.enum', { mode: 'a' }).ok &&
+  !regDeep.validateValue('deep.enum', { mode: 'b' }).ok,
+  'object enum entries match by deep equality, not reference');
+ok(regDeep.registerProperty({ id: 'deep.g', classification: 'constant', dataType: 'number', value: 9.80665 }).ok &&
+  !regDeep.unregisterProperty('deep.g').ok && regDeep.hasProperty('deep.g'),
+  'constants cannot be unregistered');
+
+/* 10g. Unit systems (2026-12-30 decision): metric primary, imperial secondary */
+ok(DEPS.PRIMARY_UNIT_SYSTEM === 'metric' && DEPS.UNIT_SYSTEMS.join(',') === 'metric,imperial',
+  'metric is the primary unit system, imperial secondary');
+var regUnits = DEPS.createRegistry();
+ok(regUnits.registerProperty({ id: 'u.kpa', classification: 'input', dataType: 'number', unit: 'kPa', value: 50 }).ok &&
+  regUnits.getProperty('u.kpa').unitSystem === 'metric',
+  'metric unit registers and derives unitSystem metric');
+ok(regUnits.registerProperty({ id: 'u.psi', classification: 'input', dataType: 'number', unit: 'psi', value: 7.25 }).ok &&
+  regUnits.getProperty('u.psi').unitSystem === 'imperial',
+  'imperial unit registers and derives unitSystem imperial');
+ok(!regUnits.registerProperty({ id: 'u.bad', classification: 'input', dataType: 'number', unit: 'furlongs/fortnight', value: 3 }).ok &&
+  !regUnits.hasProperty('u.bad'),
+  'unknown units are rejected at registration');
+ok(regUnits.registerProperty({ id: 'u.dimless', classification: 'input', dataType: 'number', unit: '—', value: 0.5 }).ok &&
+  DEPS.unitSystemOf('°F') === 'imperial' && DEPS.unitSystemOf('m³/h') === 'metric' &&
+  DEPS.isKnownUnit('m3/h') && DEPS.isKnownUnit('gpm/√psi') && !DEPS.isKnownUnit('furlong'),
+  'dimensionless unit belongs to the primary set; helpers recognise metric, imperial, and ASCII aliases');
+ok(regUnits.registerProperty({ id: 'u.none', classification: 'input', dataType: 'number', value: 1 }).ok &&
+  regUnits.getProperty('u.none').unit === null && regUnits.getProperty('u.none').unitSystem === null,
+  'unit is optional (null unit, null unitSystem)');
+
+/* 10h. Remaining-debts fixes (2026-12-30): transitions, write protection, events/propagation, conversion */
+var regT = DEPS.createRegistry();
+regT.registerProperty({ id: 't.in', classification: 'input', dataType: 'number', unit: 'kPa', value: 100 });
+regT.registerProperty({ id: 't.mid', classification: 'derived', dataType: 'number', unit: 'kPa', dependsOn: ['t.in'] });
+regT.registerProperty({ id: 't.out', classification: 'derived', dataType: 'number', unit: 'psi', dependsOn: ['t.mid'] });
+ok(!regT.setValue('t.mid', 5).ok,
+  'derived properties reject direct setValue (hand-written dials blocked)');
+ok(!regT.registerProperty({ id: 't.seeded', classification: 'derived', dataType: 'number', value: 1 }).ok,
+  'derived properties cannot be seeded with a value at registration');
+ok(regT.setCalculatedValue('t.mid', 90, 'calc.mid').ok && regT.getProperty('t.mid').status === 'valid' &&
+  regT.getProperty('t.mid').lastCalculationId === 'calc.mid' && regT.setCalculatedValue('t.out', 13, 'calc.out').ok,
+  'setCalculatedValue writes derived values with provenance and marks them valid');
+ok(!regT.setCalculatedValue('t.in', 1).ok,
+  'setCalculatedValue rejects non-derived properties');
+var tEvents = [];
+var unsubT = regT.subscribe(function (ev) { tEvents.push(ev.type + ':' + ev.id); });
+ok(regT.setValue('t.in', 120).ok && regT.getProperty('t.mid').status === 'stale' &&
+  regT.getProperty('t.out').status === 'stale',
+  'changing an input marks transitive derived dependents stale');
+ok(tEvents.indexOf('value:t.in') >= 0 && tEvents.indexOf('stale:t.mid') >= 0 && tEvents.indexOf('stale:t.out') >= 0,
+  'subscribers receive value and stale events');
+unsubT();
+regT.setValue('t.in', 130);
+ok(tEvents.length === 3,
+  'unsubscribe stops events (exactly value+2 stale were delivered)');
+ok(!regT.setStatus('t.in', 'missing').ok && regT.setStatus('t.in', 'valid').ok,
+  'status transitions are policed (valid->missing denied; same-status is a no-op)');
+var convCF = DEPS.convert(100, '°C', '°F');
+ok(convCF.ok && Math.abs(convCF.value - 212) < 1e-9,
+  'temperature conversion is affine (100 °C = 212 °F)');
+ok(Math.abs(DEPS.convert(0, '°C', 'K').value - 273.15) < 1e-9 &&
+  Math.abs(DEPS.convert(1, 'm', 'ft').value - 3.280839895) < 1e-6 &&
+  Math.abs(DEPS.convert(100, 'kPa', 'psi').value - 14.503774) < 1e-5,
+  'metric<->imperial factors (K offset, exact ft, repo psi constant)');
+ok(!DEPS.convert(1, 'm', 'kPa').ok && !DEPS.convert(1, 'furlong', 'm').ok && !DEPS.convert(NaN, 'm', 'ft').ok,
+  'conversion rejects dimension mismatch, unknown units, and non-finite values');
+ok(regT.getValueIn('t.in', 'psi').ok && Math.abs(regT.getValueIn('t.in', 'psi').value - 130 / 6.894757) < 1e-6 &&
+  !regT.getValueIn('t.in', 'm').ok,
+  'getValueIn converts a stored property value on demand (130 kPa in psi); stored value untouched');
+
+/* 10i. Brutal audit round 3 locks (2026-12-30): holes in the new fixes themselves */
+var regR = DEPS.createRegistry();
+regR.registerProperty({ id: 'r.d', classification: 'derived', dataType: 'number' });
+ok(regR.setStatus('r.d', 'calculating').ok && !regR.setStatus('r.d', 'valid').ok &&
+  regR.getProperty('r.d').status === 'calculating' && regR.getProperty('r.d').hasValue === false,
+  'setStatus cannot manufacture valid — only writes can (calculating->valid denied)');
+ok(!DEPS.convert('100', '°C', '°F').ok && !DEPS.convert('', 'm', 'ft').ok && DEPS.convert(100, '°C', '°F').ok,
+  'convert is strict about numbers (no string coercion, no empty-string-as-zero)');
+try { DEPS.UNITS['m'].system = 'imperial'; } catch (e) { /* strict mode throws on frozen objects — also fine */ }
+ok(DEPS.UNITS['m'].system === 'metric' && DEPS.unitSystemOf('m') === 'metric',
+  'exported unit/status tables are frozen against caller mutation');
+var regEv = DEPS.createRegistry();
+regEv.registerProperty({ id: 'r.x', classification: 'input', dataType: 'number', value: 1 });
+var seenType = null;
+regEv.subscribe(function (ev) { ev.type = 'HACKED'; });
+regEv.subscribe(function (ev) { seenType = ev.type; });
+regEv.setValue('r.x', 2);
+ok(seenType === 'value',
+  'each listener receives its own event copy');
+var regChain = DEPS.createRegistry();
+regChain.registerProperty({ id: 'r.in', classification: 'input', dataType: 'number', unit: 'kPa', value: 1 });
+regChain.registerProperty({ id: 'r.mid', classification: 'derived', dataType: 'number', unit: 'kPa', dependsOn: ['r.in'] });
+regChain.registerProperty({ id: 'r.out', classification: 'derived', dataType: 'number', unit: 'kPa', dependsOn: ['r.mid'] });
+regChain.setCalculatedValue('r.out', 5, 'calc.r');
+regChain.setValue('r.in', 2);
+ok(regChain.getProperty('r.mid').status === 'missing' && regChain.getProperty('r.out').status === 'stale',
+  'propagation traverses through a missing intermediate to mark valid dependents stale');
+var givR = regChain.getValueIn('r.out', 'psi');
+ok(givR.ok && givR.status === 'stale',
+  'getValueIn exposes the source property status so stale conversions cannot pass silently');
+
+/* 10j. External audit round (2026-12-31): stale propagation, event ordering,
+ * validation strictness, units, equipment coercion, duplicate/undo */
+function makeAuditChain() {
+  var r = DEPS.createRegistry();
+  r.registerProperty({ id: 'in', classification: 'input', dataType: 'number', unit: 'kPa', value: 1 });
+  r.registerProperty({ id: 'mid', classification: 'derived', dataType: 'number', unit: 'kPa', dependsOn: ['in'] });
+  r.registerProperty({ id: 'out', classification: 'derived', dataType: 'number', unit: 'kPa', dependsOn: ['mid'] });
+  r.setCalculatedValue('mid', 2, 'c1');
+  r.setCalculatedValue('out', 3, 'c2');
+  return r;
+}
+var regU1 = makeAuditChain();
+regU1.unregisterProperty('in');
+ok(regU1.getProperty('mid').status === 'stale' && regU1.getProperty('out').status === 'stale',
+  'unregistering a dependency marks its dependents stale');
+regU1.registerProperty({ id: 'in', classification: 'input', dataType: 'number', value: 9 });
+ok(regU1.getProperty('out').status === 'stale',
+  're-registering the id does not resurrect stale dependents as valid');
+var regA2 = makeAuditChain();
+regA2.subscribe(function (ev) {
+  if (ev.type === 'value' && ev.id === 'in') regA2.setCalculatedValue('mid', 20, 'recalc');
+});
+regA2.setValue('in', 5);
+ok(regA2.getProperty('a.mid') === null && regA2.getProperty('mid').status === 'valid' && regA2.getValue('mid') === 20 &&
+  regA2.getProperty('out').status === 'stale',
+  'recalculation inside a value listener survives (state settles before listeners run)');
+var regA3 = DEPS.createRegistry();
+regA3.registerProperty({ id: 'b.in', classification: 'input', dataType: 'number', value: 1 });
+regA3.registerProperty({ id: 'b.x', classification: 'derived', dataType: 'number', dependsOn: ['b.in'] });
+regA3.registerProperty({ id: 'b.y', classification: 'derived', dataType: 'number', dependsOn: ['b.in'] });
+regA3.setCalculatedValue('b.x', 1, 'cx'); regA3.setCalculatedValue('b.y', 2, 'cy');
+var unregOnce = false;
+regA3.subscribe(function (ev) {
+  if (ev.type === 'stale' && ev.id === 'b.x' && !unregOnce) { unregOnce = true; regA3.unregisterProperty('b.x'); }
+});
+regA3.setValue('b.in', 7);
+ok(regA3.getProperty('b.x') === null && regA3.getProperty('b.y').status === 'stale',
+  'a listener unregistering a dependent mid-propagation does not skip the others');
+var regA4 = makeAuditChain();
+var fifoSeen = [];
+regA4.subscribe(function (ev) { if (ev.type === 'value' && ev.id === 'in') regA4.setValue('in', 99); });
+regA4.subscribe(function (ev) { if (ev.type === 'value' && ev.id === 'in') fifoSeen.push(ev.value); });
+regA4.setValue('in', 5);
+ok(fifoSeen.join(',') === '5,99',
+  'writes inside listeners are queued FIFO — later listeners see values in order, ending on the newest');
+var regA5 = makeAuditChain();
+ok(regA5.setStatus('in', 'error').ok && regA5.getProperty('mid').status === 'stale' &&
+  regA5.getProperty('out').status === 'stale' && /error/.test(regA5.getProperty('mid').statusReason || ''),
+  'setStatus to error/not-applicable/stale propagates downstream stale with a reason');
+var regM = DEPS.createRegistry();
+regM.registerProperty({ id: 'm.d', classification: 'derived', dataType: 'number', dependsOn: ['ghost'] });
+ok(!regM.setCalculatedValue('m.d', 1, 'c').ok && regM.getProperty('m.d').status === 'missing',
+  'setCalculatedValue refuses to mark valid while a dependency is not registered');
+var regArr = makeAuditChain();
+ok(!regArr.setValue(['in'], 5).ok && regArr.getValue('in') === 1 && regArr.getProperty('mid').status === 'valid',
+  'non-string property ids are rejected instead of coercing to a real id');
+ok(DEPS.convertDelta(5, 'K', '°C').value === 5 && DEPS.convertDelta(9, '°F', '°C').value === 5 &&
+  DEPS.convert(100, '°C', '°F').value === 212 && !DEPS.convertDelta(5, 'K', 'm').ok,
+  'temperature differences convert without the affine offset; absolute temperatures stay affine');
+ok(['kg/s', 'kJ/kg', 'kJ/(kg·K)', 'W/(m·K)', 'kg/kg', 'rpm', 'Hz', 'kWh', 'TR', 'ft²'].every(function (u) { return DEPS.isKnownUnit(u); }) &&
+  DEPS.unitSystemOf('cP') === 'metric' && !DEPS.convert(1e308, 'm', 'mm').ok,
+  'audited HVAC units are registered, cP is metric, and conversion overflow is rejected');
+ok(DEPS.registerUnit('furlong', { system: 'imperial', dimension: 'length', factorToBase: 201.168 }).ok &&
+  Math.abs(DEPS.convert(1, 'furlong', 'm').value - 201.168) < 1e-9 && !!DEPS.UNITS['furlong'] && Object.isFrozen(DEPS.UNITS) &&
+  !DEPS.registerUnit('furlong', { system: 'imperial', dimension: 'length', factorToBase: 1 }).ok &&
+  !DEPS.registerUnit('°Ré', { system: 'metric', dimension: 'temperature', factorToBase: 1.25 }).ok,
+  'modules can register units at runtime; exports stay frozen snapshots; duplicates and custom temperatures are rejected');
+var regB = DEPS.createRegistry();
+regB.registerProperty({ id: 'b.any', classification: 'input', constraints: { min: 0 } });
+ok(!regB.setValue('b.any', '-5').ok && !regB.setValue('b.any', null).ok && regB.setValue('b.any', 5).ok,
+  'numeric bounds apply even when dataType is any (string and null values rejected)');
+regB.registerProperty({ id: 'b.gt', classification: 'input', dataType: 'number', constraints: { gt: 0 } });
+ok(!regB.setValue('b.gt', 0).ok && regB.setValue('b.gt', 0.5).ok &&
+  !regB.registerProperty({ id: 'b.typo', classification: 'input', constraints: { minimum: 0 } }).ok,
+  'gt constraints work (greater-than-zero expressible) and misspelled constraint keys are rejected');
+ok(!regB.registerProperty({ id: 'en.nan', classification: 'input', constraints: { enum: [NaN] } }).ok &&
+  regB.registerProperty({ id: 'en.obj', classification: 'input', constraints: { enum: [{ a: 1, b: 2 }] } }).ok &&
+  regB.setValue('en.obj', { b: 2, a: 1 }).ok && !regB.setValue('en.obj', { a: 1 }).ok,
+  'enum entries are validated at registration and object enums match regardless of key order');
+var regMeta = DEPS.createRegistry();
+ok(!regMeta.registerProperty({ id: 'meta.bad', classification: 'input', assumptions: { x: NaN } }).ok,
+  'metadata containing NaN is rejected instead of being silently mangled to null');
+var ownerObj = { uid: 'el1' };
+regMeta.registerProperty({ id: 'meta.owner', classification: 'input', ownerId: ownerObj });
+ownerObj.uid = 'elX';
+ok(regMeta.getProperty('meta.owner').ownerId.uid === 'el1',
+  'ownerId metadata is cloned at registration (no live reference into the registry)');
+var regEv2 = DEPS.createRegistry();
+regEv2.registerProperty({ id: 'ev.o', classification: 'input', dataType: 'object', value: { q: 1 } });
+var evSeenQ = null;
+regEv2.subscribe(function (ev) { if (ev.type === 'value' && ev.value) ev.value.q = 999; });
+regEv2.subscribe(function (ev) { if (ev.type === 'value') evSeenQ = ev.value.q; });
+regEv2.setValue('ev.o', { q: 2 });
+ok(evSeenQ === 2 && regEv2.getValue('ev.o').q === 2,
+  'each listener gets its own event copy including the value payload');
+var regK = DEPS.createRegistry();
+ok(!regK.registerProperty({ id: 'k.empty', classification: 'constant', dataType: 'number' }).ok,
+  'a constant without a value is rejected at registration');
+regK.registerProperty({ id: 'k.g', classification: 'constant', dataType: 'number', value: 9.80665 });
+ok(!regK.setStatus('k.g', 'error').ok && regK.getProperty('k.g').status === 'valid',
+  'setStatus cannot move a constant into error');
+var regP = makeAuditChain();
+regP.setCalculatedValue('mid', 7);
+var provCleared = regP.getProperty('mid').lastCalculationId === null;
+regP.setCalculatedValue('mid', 8, 'calc.x');
+regP.resetValue('mid');
+ok(provCleared && regP.getProperty('mid').lastCalculationId === null,
+  'provenance never survives a new value silently (omitted calculationId and reset clear it)');
+var regS = makeAuditChain();
+var sameStatusEvents = 0;
+regS.subscribe(function () { sameStatusEvents++; });
+ok(regS.setStatus('in', 'valid').ok && sameStatusEvents === 0,
+  'setting the status a property already has is a silent no-op (no event loop fuel)');
+var regSame = makeAuditChain();
+var sameRes = regSame.setValue('in', 1);
+ok(sameRes.ok && sameRes.unchanged === true && regSame.getProperty('mid').status === 'valid',
+  'rewriting the identical value does not mark downstream stale');
+var regL = makeAuditChain();
+var reachedAfterThrow = false;
+regL.subscribe(function () { throw new Error('boom'); });
+regL.subscribe(function () { reachedAfterThrow = true; });
+var lres = regL.setValue('in', 3);
+ok(lres.ok && reachedAfterThrow && regL.listenerErrors.length === 3 && /boom/.test(regL.listenerErrors[0].error),
+  'listener faults are isolated, recorded in listenerErrors, and never break the operation');
+var regU2 = makeAuditChain();
+var twinHits = 0, otherHits = 0;
+var sharedListener = function () { twinHits++; };
+var un1 = regU2.subscribe(sharedListener);
+regU2.subscribe(sharedListener);
+regU2.subscribe(function () { otherHits++; });
+un1(); un1();
+regU2.setValue('in', 9);
+ok(twinHits === 3 && otherHits === 3,
+  'unsubscribe is token-based: double-unsubscribe cannot remove a second subscription of the same function');
+var regD = DEPS.createRegistry();
+regD.registerProperty({ id: 'd.i1', classification: 'input', dataType: 'number', value: 1 });
+regD.registerProperty({ id: 'd.i2', classification: 'input', dataType: 'number', value: 2 });
+regD.registerProperty({ id: 'd.x', classification: 'derived', dataType: 'number', dependsOn: ['d.i1'] });
+regD.setCalculatedValue('d.x', 10, 'c');
+var depRes = regD.setDependencies('d.x', ['d.i2']);
+var depStale = depRes.ok && regD.getProperty('d.x').status === 'stale';
+regD.setCalculatedValue('d.x', 11, 'c2');
+regD.setValue('d.i1', 100);
+var oldDepSilent = regD.getProperty('d.x').status === 'valid';
+regD.setValue('d.i2', 200);
+ok(depStale && oldDepSilent && regD.getProperty('d.x').status === 'stale' &&
+  !regD.setDependencies('d.x', ['d.x']).ok,
+  'setDependencies rewires the reverse index (old dependency silent, new one propagates) and stales the value');
+var regC = makeAuditChain();
+regC.registerProperty({ id: 'g', classification: 'constant', dataType: 'number', value: 9.80665 });
+var sawClear = false;
+regC.subscribe(function (ev) { if (ev.type === 'clear') sawClear = true; });
+regC.clear();
+ok(sawClear && regC.listProperties().length === 0 && !regC.hasProperty('in') && !regC.hasProperty('g'),
+  'clear() empties the registry (drawing load must call it — ids repeat across drawings)');
+var regV = makeAuditChain();
+regV.setValue('in', 5);
+var gv = regV.getValueIn('mid', 'psi');
+ok(gv.ok && gv.status === 'stale' && /changed/.test(gv.statusReason || ''),
+  'getValueIn carries status and statusReason so stale conversions cannot pass silently');
+var regBig = DEPS.createRegistry();
+regBig.registerProperty({ id: 'n0', classification: 'input', dataType: 'number', value: 0 });
+for (var ni = 1; ni <= 8000; ni++) {
+  regBig.registerProperty({ id: 'n' + ni, classification: 'derived', dataType: 'number', dependsOn: ['n' + (ni - 1)] });
+  regBig.setCalculatedValue('n' + ni, ni, 'calc');
+}
+var bigT0 = Date.now();
+regBig.setValue('n0', 1);
+var bigMs = Date.now() - bigT0;
+ok(bigMs < 2000 && regBig.getProperty('n8000').status === 'stale',
+  'an 8000-property chain propagates through the reverse index in ' + bigMs + 'ms');
+function flowOf(eng) {
+  return EQUIP.valuesFor({ symbolId: 'chiller', engType: 'chiller', eng: eng }).values.ratedFlowM3h;
+}
+ok(flowOf({ ratedFlowM3h: null }) === 50 && flowOf({ ratedFlowM3h: '' }) === 50 &&
+  flowOf({ ratedFlowM3h: '25' }) === 50 && flowOf({ ratedFlowM3h: true }) === 50 && flowOf({ ratedFlowM3h: 25 }) === 25,
+  'valuesFor ignores non-numeric eng overrides instead of coercing null/empty/string to numbers');
+function makeEditorHarness() {
+  var ed = Object.create(Editor.prototype);
+  ed.elements = []; ed.connections = []; ed.texts = []; ed.dimensions = [];
+  ed._uid = 1; ed._connUid = 1; ed._textUid = 1; ed._dimensionUid = 1;
+  ed._undo = []; ed._redo = []; ed.snap = false; ed.gridSize = 10; ed.sheetScale = 50;
+  ed.selectedId = null; ed.selectedIds = []; ed.selectedConnId = null;
+  ed.selectedTextId = null; ed.selectedTextIds = []; ed.selectedPort = null; ed.selectedDimensionId = null;
+  ed.render = function () {}; ed.onChange = function () {}; ed.onSelect = function () {};
+  ed.onStatus = function () {}; ed.fit = function () {};
+  return ed;
+}
+var dupEd = makeEditorHarness();
+dupEd.loadJSON({ elements: [{ uid: 'el1', symbolId: 'centrifugal-pump', x: 0, y: 0, engType: 'pump-centrifugal',
+  eng: { ratedFlowM3h: 33, curveSource: 'points', pumpCurvePoints: [{ qM3h: 0, hM: 40 }, { qM3h: 10, hM: 30 }] } }],
+  connections: [], texts: [], dimensions: [] });
+var dupCopy = dupEd.duplicate('el1');
+ok(dupCopy && dupCopy.engType === 'pump-centrifugal' && dupCopy.eng.ratedFlowM3h === 33 &&
+  dupCopy.eng.pumpCurvePoints.length === 2,
+  'duplicate() carries engType and eng overrides to the copy');
+dupCopy.eng.ratedFlowM3h = 99;
+dupCopy.eng.pumpCurvePoints.push({ qM3h: 5, hM: 5 });
+ok(dupEd.getElement('el1').eng.ratedFlowM3h === 33 && dupEd.getElement('el1').eng.pumpCurvePoints.length === 2,
+  'duplicate() deep-clones eng (editing the copy leaves the original untouched)');
+var loadEd = makeEditorHarness();
+loadEd.loadJSON({ elements: [
+  { uid: 'e1', symbolId: 'gate-valve', x: 0, y: 0, engType: 42, eng: 'not-an-object' },
+  { uid: 'e2', symbolId: 'gate-valve', x: 10, y: 0, engType: 'valve-gate', eng: { kFactor: 0.2 }, customExt: 7 }],
+  connections: [], texts: [], dimensions: [] });
+ok(loadEd.elements[0].engType === undefined && loadEd.elements[0].eng === undefined &&
+  loadEd.elements[1].engType === 'valve-gate' && loadEd.elements[1].eng.kFactor === 0.2 &&
+  loadEd.elements[1].customExt === 7,
+  'loadJSON sanitises the modelled eng/engType fields and still preserves unknown extensions');
+var undoEd = makeEditorHarness();
+undoEd.elements = [{ uid: 'u1', symbolId: 'gate-valve', x: 5, y: 5, rotation: 0, tag: '', label: 'V', w: 80, h: 80 }];
+undoEd.pushUndo();
+undoEd.elements[0].eng = { kFactor: 9 };
+undoEd.undo();
+ok(undoEd.getElement('u1') && !undoEd.getElement('u1').eng,
+  'pushUndo() checkpoints shell-side edits so undo restores the pre-edit state');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

@@ -7,6 +7,16 @@ Turn this P&ID editor into an HVAC multi-sim: rearrange chillers and pumps
 Fluid and moist-air properties come from CoolProp. Build in stages; this
 file covers stage 1.
 
+The universal dependency engine is governed by
+`DEPENDENCY_ENGINE_PLAN.md`: property registry, dependency graph,
+change propagation, calculation scheduler, and traceability as
+separate subsystems, built in its phases (Phase 0 inspection first,
+generic demonstration graph before any HVAC calculation modules).
+Its classifications (Primary Input / Derived / Reference / Constant)
+map onto the property map in `Research.md`; do not hardcode
+HVAC-specific relationships into the engine core, and do not embed
+dependency logic in canvas components.
+
 ## Repo facts
 
 - Plain HTML/CSS/JS. No build step, no dependencies.
