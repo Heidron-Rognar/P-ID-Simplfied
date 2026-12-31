@@ -407,7 +407,10 @@ converted = value × factor[from] / factor[to]
 1 ft = 0.3048 m, 1 gal (US liquid) = 3.785411784 L, 1 lb =
 0.45359237 kg; 1 psi = 6894.757 Pa (this repo's established constant,
 cf. F8 and `js/equipment.js`); 1 hp = 745.6998715822702 W and
-1 BTU/h = 1055.05585/3600 W (conventional exact watt equivalents).
+1 BTU/h = 1055.05585/3600 W (conventional exact watt equivalents). Rotational
+speed is locked exactly: 1 rps = 2π rad/s and 1 rpm = 1/60 rps
+(the 2π between cycle frequency and angular velocity is deliberate
+and test-locked, not approximate).
 Dimensionless: 1 (—) = 100%. Unknown units, cross-dimension requests,
 non-finite/non-numeric values, and overflowing results fail
 explicitly (no string coercion, no `Infinity` with `ok:true`).

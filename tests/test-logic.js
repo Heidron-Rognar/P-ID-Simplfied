@@ -1431,5 +1431,64 @@ var afterBudget = regF14.setValue('a', 42);
 ok(budgetHit && afterBudget.ok && regF14.getValue('a') === 42,
   'F-14 runaway listener loops are stopped by the dispatch budget, recorded, and the registry stays usable');
 
+/* 10l. Second gap audit (2026-12-31): reserved-key scope, index retention
+ * hygiene, default distinguishability, validator depth/edge cases, units */
+var regL1 = DEPS.createRegistry();
+ok(regL1.registerProperty({ id: 'toString', classification: 'input', dataType: 'number', value: 1 }).ok &&
+  regL1.setValue('toString', 2).ok && regL1.getValue('toString') === 2 &&
+  regL1.registerProperty({ id: 'valueOf', classification: 'input', dataType: 'number', value: 3 }).ok &&
+  !regL1.registerProperty({ id: '__proto__', classification: 'input' }).ok &&
+  !regL1.registerProperty({ id: 'constructor', classification: 'input' }).ok,
+  'gap-1 ids colliding with Object.prototype members work safely; truly reserved ids still rejected');
+ok(DEPS.registerUnit('toString', { system: 'metric', dimension: 'length', factorToBase: 2 }).ok &&
+  DEPS.convert(3, 'toString', 'm').value === 6 && DEPS.unitSystemOf('toString') === 'metric' &&
+  !DEPS.registerUnit('someunit2', { system: 'metric', dimension: 'valueOf', factorToBase: 1 }).ok,
+  'gap-1 unit symbol "toString" registers and converts; colliding dimension names stay rejected');
+var regL2 = DEPS.createRegistry();
+regL2.registerProperty({ id: 'A', classification: 'input', dataType: 'number', value: 1 });
+regL2.registerProperty({ id: 'B', classification: 'derived', dataType: 'number', dependsOn: ['A'] });
+regL2.setCalculatedValue('B', 1, 'cb');
+regL2.unregisterProperty('A');
+regL2.unregisterProperty('B');
+regL2.registerProperty({ id: 'B', classification: 'derived', dataType: 'number' });
+regL2.setCalculatedValue('B', 3, 'cnew');
+regL2.registerProperty({ id: 'A', classification: 'input', dataType: 'number', value: 7 });
+regL2.setValue('A', 8);
+ok(regL2.getProperty('B').status === 'valid',
+  'gap-2 a re-registered property with new semantics inherits no zombie edges from its predecessor');
+var regL3 = DEPS.createRegistry();
+regL3.registerProperty({ id: 'dflt', classification: 'input', dataType: 'number', defaultValue: 7 });
+regL3.registerProperty({ id: 'none', classification: 'derived', dataType: 'number' });
+var srcNone = regL3.getProperty('none').valueSource === 'none';
+var srcDefault = regL3.getProperty('dflt').valueSource === 'default';
+regL3.setValue('dflt', 7);
+ok(srcNone && srcDefault && regL3.getProperty('dflt').valueSource === 'value',
+  'gap-3 valueSource distinguishes default-backed, explicit, and absent values');
+var regL4 = DEPS.createRegistry();
+regL4.registerProperty({ id: 'v', classification: 'input' });
+ok(!regL4.setValue('v', NaN).ok && !regL4.setValue('v', Infinity).ok && !regL4.setValue('v', -Infinity).ok,
+  'gap-4 non-finite numbers are rejected');
+var nullProtoVal = Object.create(null);
+nullProtoVal.x = 1;
+nullProtoVal.nested = Object.create(null);
+nullProtoVal.nested.y = 2;
+ok(regL4.setValue('v', nullProtoVal).ok && regL4.getValue('v').nested.y === 2,
+  'gap-4 null-prototype plain objects are accepted and stored faithfully');
+var deepVal = { leaf: 1 };
+for (var di = 0; di < 5000; di++) deepVal = { a: deepVal };
+var deepRejected = false;
+try { deepRejected = regL4.setValue('v', deepVal).ok === false; } catch (e) { deepRejected = false; }
+ok(deepRejected, 'gap-4 excessively deep values are rejected gracefully instead of throwing');
+var regNegZero = DEPS.createRegistry();
+regNegZero.registerProperty({ id: 'z', classification: 'input', dataType: 'number' });
+regNegZero.setValue('z', -0);
+var negZeroRes = regNegZero.setValue('z', 0);
+ok(Object.is(regNegZero.getValue('z'), -0) && negZeroRes.unchanged === true,
+  'gap-7 -0 is stored as written; 0 compares identical to it (documented equality)');
+ok(Math.abs(DEPS.convert(1, 'rps', 'rad/s').value - 2 * Math.PI) < 1e-12 &&
+  Math.abs(DEPS.convert(60, 'rpm', 'rps').value - 1) < 1e-12 &&
+  Math.abs(DEPS.convert(1, 'rad/s', 'rpm').value - 60 / (2 * Math.PI)) < 1e-9,
+  'gap-9 rotational conversions lock the exact 2π factor (rps↔rad/s, rpm↔rps)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

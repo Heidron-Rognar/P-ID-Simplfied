@@ -266,7 +266,10 @@
     return { ok: true, unit: symbol, system: def.system, dimension: def.dimension };
   }
 
-  var RESERVED_IDS = { '__proto__': 1, 'constructor': 1, 'prototype': 1 };
+  var RESERVED_IDS = Object.create(null);
+  RESERVED_IDS['__proto__'] = 1;
+  RESERVED_IDS['constructor'] = 1;
+  RESERVED_IDS['prototype'] = 1;
 
   function isNonEmptyString(v) { return typeof v === 'string' && v.length > 0; }
 
@@ -337,7 +340,9 @@
    * undefined/function/symbol/bigint members, class instances such as
    * Date, circular structures, sparse holes) is rejected here instead
    * of being silently mangled into nulls, dropped keys, or strings. */
-  function plainDataProblem(value, seen) {
+  function plainDataProblem(value, seen, depth) {
+    depth = depth || 0;
+    if (depth > 100) return 'value nested too deeply (max 100 levels)';
     if (value === null || typeof value === 'string' || typeof value === 'boolean') return null;
     if (typeof value === 'number') return Number.isFinite(value) ? null : 'numbers must be finite';
     if (Array.isArray(value)) {
@@ -346,7 +351,7 @@
       if (Object.keys(value).length !== value.length) return 'arrays must be dense and carry no extra properties';
       seen.push(value);
       for (var i = 0; i < value.length; i++) {
-        var ap = plainDataProblem(value[i], seen);
+        var ap = plainDataProblem(value[i], seen, depth + 1);
         if (ap) { seen.pop(); return ap; }
       }
       seen.pop();
@@ -367,7 +372,7 @@
       seen.push(value);
       var keys = Object.keys(value);
       for (var j = 0; j < keys.length; j++) {
-        var op = plainDataProblem(value[keys[j]], seen);
+        var op = plainDataProblem(value[keys[j]], seen, depth + 1);
         if (op) { seen.pop(); return op; }
       }
       seen.pop();
@@ -402,6 +407,7 @@
         dataType: rec.dataType, unit: rec.unit, unitSystem: rec.unitSystem, classification: rec.classification,
         value: clone(rec.value), defaultValue: clone(rec.defaultValue),
         hasValue: rec.hasValue, hasDefault: rec.hasDefault,
+        valueSource: rec.hasValue ? 'value' : (rec.hasDefault ? 'default' : 'none'),
         constraints: clone(rec.constraints), dependsOn: rec.dependsOn.slice(),
         calculationId: clone(rec.calculationId), lastCalculationId: clone(rec.lastCalculationId),
         assumptions: clone(rec.assumptions),
@@ -834,6 +840,7 @@
         if (arr) {
           var ix = arr.indexOf(id);
           if (ix >= 0) arr.splice(ix, 1);
+          if (arr.length === 0 && !props[d]) delete dependents[d];
         }
       });
       /* dependents[id] is intentionally retained: registered
@@ -872,6 +879,7 @@
         if (arr) {
           var ix = arr.indexOf(id);
           if (ix >= 0) arr.splice(ix, 1);
+          if (arr.length === 0 && !props[d]) delete dependents[d];
         }
       });
       deps.forEach(function (d) {
