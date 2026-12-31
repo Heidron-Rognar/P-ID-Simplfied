@@ -147,13 +147,15 @@
   function cleanPumpCurvePoints(raw) {
     if (!Array.isArray(raw)) return null;
     var pts = [];
-    for (var i = 0; i < raw.length; i++) {
-      var p = raw[i];
-      if (!p || typeof p !== 'object') return null;
-      var q = num(p.qM3h != null ? p.qM3h : p.q), h = num(p.hM != null ? p.hM : p.h);
-      if (q == null || h == null || q < 0 || h < 0) return null;
-      pts.push({ qM3h: q, hM: h });
-    }
+    try {
+      for (var i = 0; i < raw.length; i++) {
+        var p = raw[i];
+        if (!p || typeof p !== 'object') return null;
+        var q = num(p.qM3h != null ? p.qM3h : p.q), h = num(p.hM != null ? p.hM : p.h);
+        if (q == null || h == null || q < 0 || h < 0) return null;
+        pts.push({ qM3h: q, hM: h });
+      }
+    } catch (e) { return null; } /* hostile points (throwing getters, Proxies) invalidate the curve */
     pts.sort(function (a, b) { return a.qM3h - b.qM3h; });
     var out = [];
     for (var j = 0; j < pts.length; j++) {
@@ -303,6 +305,15 @@
    * headM + pressureRisePa + shaftPowerKw; rated kinds also flowRatio.
    * Formulas: see Formula.md (F6–F12). */
   function evaluateComponent(typeId, values, ctx) {
+    /* Audit R17: computed magnitudes must stay finite — a 1e308 rated
+     * value passes the ≥0 gates but overflows the ×1000 / rho·g·H scalings. */
+    function finish(out) {
+      for (var k in out) {
+        var vv = out[k];
+        if (typeof vv === 'number' && !Number.isFinite(vv)) return skipped('computed value out of range');
+      }
+      return out;
+    }
     var type = byId(typeId);
     if (!type) return skipped('unknown component type');
     values = values || {};
@@ -312,8 +323,8 @@
     if (type.kind === 'rated-dp') {
       var ratedQ = num(values.ratedFlowM3h), ratedDp = num(values.ratedDpKpa);
       if (!(ratedQ > 0) || !(ratedDp >= 0)) return skipped('rated flow / pressure drop not set');
-      return { kind: type.kind, pressureDropPa: ratedDp * 1000 * Math.pow(Q / ratedQ, 2),
-        flowRatio: Q / ratedQ };
+      return finish({ kind: type.kind, pressureDropPa: ratedDp * 1000 * Math.pow(Q / ratedQ, 2),
+        flowRatio: Q / ratedQ });
     }
     if (type.kind === 'k-factor' || type.kind === 'orifice') {
       var K, tapK = null, permRatio = null;
@@ -335,7 +346,7 @@
       if (v == null || !(v >= 0)) return skipped('no adjacent completed pipe to take velocity from');
       var out = { kind: type.kind, kFactor: K, pressureDropPa: K * rho * v * v / 2 };
       if (tapK != null) { out.orificeTapK = tapK; out.permanentLossRatio = permRatio; }
-      return out;
+      return finish(out);
     }
     if (type.kind === 'control-valve') {
       var cv = num(values.cv);
@@ -344,7 +355,7 @@
       var sg = rho / 1000;
       var dpPa = sg * Math.pow(qGpm / cv, 2) * PA_PER_PSI;
       var equivK = v != null && v > 0 ? dpPa / (rho * v * v / 2) : null;
-      return { kind: type.kind, pressureDropPa: dpPa, kFactor: equivK };
+      return finish({ kind: type.kind, pressureDropPa: dpPa, kFactor: equivK });
     }
     if (type.kind === 'pump-curve') {
       var eta = num(values.efficiency);
@@ -359,9 +370,9 @@
           : 'operating flow is outside the pump curve (head ≤ 0)');
       }
       var risePa = rho * G * headM;
-      return { kind: type.kind, curveSource: src, headM: headM, pressureRisePa: risePa,
+      return finish({ kind: type.kind, curveSource: src, headM: headM, pressureRisePa: risePa,
         shaftPowerKw: (Q / 3600) * risePa / eta / 1000,
-        flowRatio: src === 'parametric' ? Q / num(values.ratedFlowM3h) : null };
+        flowRatio: src === 'parametric' ? Q / num(values.ratedFlowM3h) : null });
     }
     if (type.kind === 'pump-pd') {
       /* Fixed-flow model (F11/A14): a PD pump delivers (≈) its rated
@@ -372,9 +383,9 @@
        * flow in solve mode. */
       var pdEta2 = num(values.efficiency);
       if (pdEta2 != null && !(pdEta2 > 0 && pdEta2 <= 1)) return skipped('PD pump efficiency must be in (0, 1]');
-      return { kind: type.kind, pressureRisePa: null, headM: null,
+      return finish({ kind: type.kind, pressureRisePa: null, headM: null,
         ratedFlowM3h: num(values.ratedFlowM3h),
-        flowRatio: num(values.ratedFlowM3h) > 0 ? Q / num(values.ratedFlowM3h) : null };
+        flowRatio: num(values.ratedFlowM3h) > 0 ? Q / num(values.ratedFlowM3h) : null });
     }
     return skipped('unsupported component kind');
   }

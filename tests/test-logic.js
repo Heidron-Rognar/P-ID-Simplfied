@@ -2847,22 +2847,39 @@ function finiteWalk30(o) {
 }
 var ctx30 = { flowM3h: 20, densityKgM3: 998, rhoG: 998 * 9.80665 };
 var defaultsFinite30 = EQUIP.TYPES.every(function (t) {
-  return finiteWalk30(EQUIP.evaluateComponent(t, Object.assign({}, t.defaults), ctx30));
+  return finiteWalk30(EQUIP.evaluateComponent(t.id, Object.assign({}, t.defaults), ctx30));
 });
 var poisonFinite30 = EQUIP.TYPES.every(function (t) {
   var v = Object.assign({}, t.defaults);
   var numKey = Object.keys(v).find(function (k) { return typeof v[k] === 'number'; });
   if (!numKey) return true;
   v[numKey] = 1e308;
-  return finiteWalk30(EQUIP.evaluateComponent(t, v, ctx30));
+  return finiteWalk30(EQUIP.evaluateComponent(t.id, v, ctx30));
 });
-ok(defaultsFinite30 && poisonFinite30 && EQUIP.TYPES.length === 20,
-  'every component type returns only finite numbers at defaults and under 1e308 poison (R17 lock)');
+var globeLive30 = EQUIP.evaluateComponent('valve-globe', { kFactor: 10 },
+  { flowM3h: 20, densityKgM3: 998, velocityMps: 2 });
+ok(defaultsFinite30 && poisonFinite30 && EQUIP.TYPES.length === 20 && globeLive30.skipped !== true &&
+  Number.isFinite(globeLive30.pressureDropPa),
+  'every component type returns only finite numbers at defaults and under 1e308 poison (R17 lock, non-vacuous)');
 var pumpType30 = EQUIP.TYPES.find(function (t) { return t.id === 'pump-centrifugal'; });
 var dupCurveVals30 = Object.assign({}, pumpType30.defaults, { curveSource: 'points', ratedFlowM3h: 50,
   pumpCurvePoints: [{ qM3h: 10, hM: 30 }, { qM3h: 10, hM: 25 }, { qM3h: 20, hM: 20 }] });
-ok(finiteWalk30(EQUIP.evaluateComponent(pumpType30, dupCurveVals30, ctx30)),
+ok(finiteWalk30(EQUIP.evaluateComponent('pump-centrifugal', dupCurveVals30, ctx30)),
   'depicted pump curve with duplicate-q points evaluates to finite output (R17 lock)');
+
+/* §31 Audit round 18 — pump-curve sanitization + computed-overflow guard:
+ * R17's first pass was vacuous (type objects instead of ids); the honest
+ * rerun exposed ratedDpKpa=1e308 → pressureDropPa=Infinity across the
+ * rated kinds, and a throwing point getter crashed evaluateComponent. */
+var overflow31 = EQUIP.evaluateComponent('chiller', { ratedFlowM3h: 10, ratedDpKpa: 1e308 }, ctx30);
+ok(overflow31.skipped === true && /out of range/.test(overflow31.skipReason),
+  'ratedDpKpa=1e308 overflows to an honest skip, never Infinity pressureDropPa (R18 lock)');
+var getterPts31 = [{ get qM3h() { throw new Error('hostile'); }, hM: 40 }, { qM3h: 20, hM: 25 }];
+var getterVals31 = Object.assign({}, pumpType30.defaults, { curveSource: 'points', pumpCurvePoints: getterPts31 });
+var getterRes31 = null, getterThrew31 = false;
+try { getterRes31 = EQUIP.evaluateComponent('pump-centrifugal', getterVals31, ctx30); } catch (e) { getterThrew31 = true; }
+ok(getterThrew31 === false && getterRes31.skipped === true,
+  'throwing getter in a depicted-curve point invalidates the curve, never crashes (R18 lock)');
 
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
