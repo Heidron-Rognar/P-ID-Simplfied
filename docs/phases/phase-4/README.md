@@ -1,7 +1,13 @@
 # Phase 4 — App wiring
 
-**Status: planned, not started.** The registry (`js/deps.js`) is not
-yet used by editor/sim/app.
+**Status: in progress — slice 1 landed (2026-12-31, A44/§62).**
+`js/adapter.js` owns one registry+scheduler per drawing: port/element/
+scenario id scheme defined (B0-7), `loadDrawing()` clears on every
+load path (B0-6), diff-based `refresh()` on edits/undo restores.
+Remaining slices: inspector edits through registry write paths
+(+ provenance/status display), sim reads from the registry,
+sim-bar scenario-input registration (B0-5), metric/imperial UI
+toggle.
 
 Scope (per `DEPENDENCY_ENGINE_PLAN.md` + Phase 0 §6.4): one registry
 per drawing owned by an adapter; `el.eng` backstops Primary Inputs,

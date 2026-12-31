@@ -1,0 +1,320 @@
+/* Drawing adapter — Phase 4 slice 1 (PID_ADAPTER).
+ *
+ * Owns the ONE property registry (+ scheduler) for the current
+ * drawing and keeps it in sync with the editor model. The canvas
+ * and sim contain no dependency-engine logic; they talk to this
+ * adapter (slice 1: port-property registration + lifecycle only —
+ * inspector edits syncing through registry write paths and sim
+ * reads land in later slices; see Assumptions A44).
+ *
+ * Property id scheme (B0-7, defined here):
+ *   element:  el:<enc(uid)>
+ *   port:     port:<enc(uid)>:<enc(portId)>
+ *   scenario: scenario:<enc(name)>          (B0-5; reserved now,
+ *                                            sim-bar registration is a
+ *                                            later slice — until then the
+ *                                            adapter would supply scenario
+ *                                            inputs per run, never persist
+ *                                            them in drawing JSON)
+ * <enc> is encodeURIComponent, so uids/port ids containing ':' or
+ * other separators cannot collide across namespaces, and parse is
+ * the exact inverse. Ids are drawing-scoped: element uids repeat
+ * across drawings (B0-6), which is why loadDrawing() CLEARS the
+ * registry before registering the new drawing — never "mark the
+ * previous drawing's values stale", they would resurrect under
+ * recycled ids.
+ *
+ * Port properties (slice 1): one 'input' property per element port,
+ * dataType 'any' (a port's quantity — temperature, flow, pressure —
+ * is a Phase 5 module contract, not decided here), named by label
+ * and carrying role/owner metadata. Chiller presets follow the
+ * Research §5/§11 convention: `in` = CHWR (return), `out` = CHWS
+ * (supply). Refresh is diff-based: properties whose meta is
+ * unchanged keep their values across edits and undo/redo snapshot
+ * restores (restore replaces the model; the registry resyncs to
+ * the restored model, it does not replay edits).
+ *
+ * Pure and DOM-free (window.PID_ADAPTER / module.exports). The
+ * editor is duck-typed: { elements, portsFor(el) }.
+ */
+(function (global) {
+  'use strict';
+
+  var DEPSMOD = null;
+  function depsApi() {
+    if (global.PID_DEPS) return global.PID_DEPS;
+    if (!DEPSMOD && typeof module !== 'undefined' && module.exports) {
+      try { DEPSMOD = require('./deps.js'); } catch (e) { DEPSMOD = null; }
+    }
+    return DEPSMOD;
+  }
+  var SCHEDMOD = null;
+  function schedulerApi() {
+    if (global.PID_SCHEDULER) return global.PID_SCHEDULER;
+    if (!SCHEDMOD && typeof module !== 'undefined' && module.exports) {
+      try { SCHEDMOD = require('./scheduler.js'); } catch (e) { SCHEDMOD = null; }
+    }
+    return SCHEDMOD;
+  }
+
+  function encSeg(v) {
+    if (typeof v !== 'string' || !v) return null;
+    try { return encodeURIComponent(v); } catch (e) { return null; }
+  }
+  function decSeg(v) {
+    try { var d = decodeURIComponent(v); return d ? d : null; } catch (e) { return null; }
+  }
+  function namespacedId(prefix, segments) {
+    var out = prefix;
+    for (var i = 0; i < segments.length; i++) {
+      var e = encSeg(segments[i]);
+      if (e === null) return null;
+      out += ':' + e;
+    }
+    return out;
+  }
+  function parseNamespaced(id, prefix, count) {
+    if (typeof id !== 'string') return null;
+    var parts = id.split(':');
+    if (parts.length !== count + 1 || parts[0] !== prefix) return null;
+    var segs = [];
+    for (var i = 1; i < parts.length; i++) {
+      var d = decSeg(parts[i]);
+      if (d === null) return null;
+      segs.push(d);
+    }
+    return segs;
+  }
+
+  function elementPropertyId(uid) { return namespacedId('el', [uid]); }
+  function portPropertyId(uid, portId) { return namespacedId('port', [uid, portId]); }
+  function scenarioPropertyId(name) { return namespacedId('scenario', [name]); }
+  function parseElementPropertyId(id) {
+    var s = parseNamespaced(id, 'el', 1);
+    return s ? { uid: s[0] } : null;
+  }
+  function parsePortPropertyId(id) {
+    var s = parseNamespaced(id, 'port', 2);
+    return s ? { uid: s[0], portId: s[1] } : null;
+  }
+  function parseScenarioPropertyId(id) {
+    var s = parseNamespaced(id, 'scenario', 1);
+    return s ? { name: s[0] } : null;
+  }
+
+  /* Port role/label conventions (Research §5/§11). Generic names map
+   * to a role; the chiller evaporator-side ports carry the CHWS/CHWR
+   * labels (out = supply leaving the evaporator, in = return). */
+  var PORT_ROLES = {
+    suction: 'suction', discharge: 'discharge', supply: 'supply', return: 'return',
+    inlet: 'inlet', outlet: 'outlet', in: 'inlet', out: 'outlet'
+  };
+  var CHILLER_PORT_PRESETS = {
+    in: { label: 'CHWR', role: 'return' },
+    out: { label: 'CHWS', role: 'supply' }
+  };
+  function portRole(portId) { return PORT_ROLES[portId] || 'port'; }
+  function portLabel(symbolId, portId) {
+    if (symbolId === 'chiller' && CHILLER_PORT_PRESETS[portId]) {
+      var p = CHILLER_PORT_PRESETS[portId];
+      return { label: p.label, role: p.role };
+    }
+    return { label: portId, role: portRole(portId) };
+  }
+
+  function safeString(v) { try { return typeof v === 'string' ? v : ''; } catch (e) { return ''; } }
+
+  function createAdapter(opts) {
+    opts = opts || {};
+    var deps = opts.deps || depsApi();
+    var registry = null, scheduler = null, usable = false;
+    try {
+      if (deps && typeof deps.createRegistry === 'function') {
+        registry = deps.createRegistry();
+        usable = !!registry;
+      }
+    } catch (e) { registry = null; usable = false; }
+    if (usable) {
+      try {
+        var schApi = opts.scheduler || schedulerApi();
+        if (schApi && typeof schApi.createScheduler === 'function') {
+          scheduler = schApi.createScheduler(registry);
+        }
+      } catch (e) { scheduler = null; } /* registry sync still works without a scheduler */
+    }
+
+    var attachedEditor = null;
+    var lastSignature = null;
+
+    function fail(error) { return { ok: false, error: error }; }
+
+    /* Desired port properties for a drawing's elements. Junk entries
+     * (non-objects, missing/duplicate uids, throwing getters, ports
+     * without string ids) are skipped with reasons, never thrown. */
+    function desiredPorts(elements, portsFor) {
+      var defs = Object.create(null), skipped = [];
+      var seenUid = Object.create(null);
+      var list = Array.isArray(elements) ? elements : [];
+      list.forEach(function (el, idx) {
+        var uid = null;
+        try { uid = el && typeof el === 'object' ? el.uid : null; }
+        catch (e) { skipped.push({ reason: 'element ' + idx + ' could not be read' }); return; }
+        if (typeof uid !== 'string' || !uid) {
+          skipped.push({ reason: 'element ' + idx + ' has no string uid' });
+          return;
+        }
+        if (seenUid[uid]) {
+          skipped.push({ uid: uid, reason: 'duplicate element uid "' + uid + '"' });
+          return;
+        }
+        seenUid[uid] = true;
+        var symbolId = safeString(el.symbolId);
+        var ports = [];
+        try { ports = typeof portsFor === 'function' ? portsFor(el) : (Array.isArray(el.ports) ? el.ports : []); }
+        catch (e) { ports = []; }
+        if (!Array.isArray(ports)) ports = [];
+        ports.forEach(function (port) {
+          var pid = null;
+          try { pid = port && typeof port === 'object' ? port.id : null; } catch (e) { pid = null; }
+          if (typeof pid !== 'string' || !pid) {
+            skipped.push({ uid: uid, reason: 'element "' + uid + '" has a port without a string id' });
+            return;
+          }
+          var id = portPropertyId(uid, pid);
+          if (!id || defs[id]) return;
+          var meta = portLabel(symbolId, pid);
+          defs[id] = {
+            id: id, uid: uid, portId: pid, symbolId: symbolId,
+            name: meta.label, role: meta.role,
+            description: 'Port ' + pid + ' of ' + uid + (symbolId ? ' (' + symbolId + ')' : '') + ' — role: ' + meta.role,
+            ownerId: uid
+          };
+        });
+      });
+      var signature = JSON.stringify(Object.keys(defs).sort().map(function (id) {
+        var d = defs[id];
+        return [d.id, d.name, d.description, d.ownerId];
+      }));
+      return { defs: defs, skipped: skipped, signature: signature };
+    }
+
+    function portsForOf(drawing, portsFor) {
+      if (typeof portsFor === 'function') return portsFor;
+      if (drawing && typeof drawing.portsFor === 'function') {
+        var src = drawing;
+        return function (el) { return src.portsFor(el); }; /* method call: keeps `this` */
+      }
+      return null;
+    }
+
+    function applyDefs(desired, clearFirst, skipped) {
+      if (clearFirst) registry.clear();
+      /* Unregister adapter-owned (port:) properties no longer desired.
+       * Other namespaces (future scenario/element props) are not
+       * touched by refresh; loadDrawing's clear() already reset all. */
+      registry.listProperties().forEach(function (rec) {
+        if (parsePortPropertyId(rec.id) && !desired.defs[rec.id]) {
+          registry.unregisterProperty(rec.id);
+        }
+      });
+      Object.keys(desired.defs).forEach(function (id) {
+        var def = desired.defs[id];
+        var existing = registry.getProperty(id);
+        if (existing && (existing.name !== def.name || existing.description !== def.description ||
+            existing.ownerId !== def.ownerId)) {
+          registry.unregisterProperty(id);
+          existing = null;
+        }
+        if (!existing) {
+          var r = registry.registerProperty({
+            id: id, name: def.name, description: def.description, ownerId: def.ownerId,
+            classification: 'input', dataType: 'any'
+          });
+          if (!r.ok) skipped.push({ uid: def.uid, portId: def.portId, reason: r.error });
+        }
+      });
+    }
+
+    /* New drawing lifecycle (B0-6): clear EVERYTHING first, then
+     * register this drawing's port properties. Call after every
+     * loadJSON / new-sheet path in the shell. */
+    function loadDrawing(drawing, portsFor) {
+      if (!usable) return fail('adapter has no usable registry');
+      try {
+        var desired = desiredPorts(drawing && drawing.elements, portsForOf(drawing, portsFor));
+        var skipped = desired.skipped.slice();
+        applyDefs(desired, true, skipped);
+        lastSignature = desired.signature;
+        return { ok: true, cleared: true, registered: Object.keys(desired.defs),
+          skipped: skipped };
+      } catch (e) {
+        return fail('adapter loadDrawing failed: ' + (e && e.message ? e.message : e));
+      }
+    }
+
+    /* Same-drawing resync (edits, undo/redo snapshot restores):
+     * diff-based, signature-guarded so drag-time onChange bursts
+     * with unchanged topology cost one stringify. */
+    function refresh() {
+      if (!usable) return fail('adapter has no usable registry');
+      if (!attachedEditor) return fail('adapter is not attached to an editor');
+      /* Runs inside the editor's onChange chain — must never throw
+       * into an editor mutation (QA-hardening rule for shell hooks). */
+      try {
+        var desired = desiredPorts(attachedEditor.elements, portsForOf(attachedEditor, null));
+        if (desired.signature === lastSignature) {
+          return { ok: true, unchanged: true, registered: Object.keys(desired.defs), skipped: desired.skipped };
+        }
+        var skipped = desired.skipped.slice();
+        applyDefs(desired, false, skipped);
+        lastSignature = desired.signature;
+        return { ok: true, unchanged: false, registered: Object.keys(desired.defs), skipped: skipped };
+      } catch (e) {
+        return fail('adapter refresh failed: ' + (e && e.message ? e.message : e));
+      }
+    }
+
+    function attach(editor) {
+      if (!editor || typeof editor !== 'object') return fail('attach needs an editor-like object');
+      attachedEditor = editor;
+      return loadDrawing(editor);
+    }
+    function detach() { attachedEditor = null; lastSignature = null; }
+
+    function portProperties() {
+      if (!usable) return [];
+      return registry.listProperties().filter(function (rec) { return !!parsePortPropertyId(rec.id); });
+    }
+    function getPortProperty(uid, portId) {
+      if (!usable) return null;
+      var id = portPropertyId(uid, portId);
+      return id ? registry.getProperty(id) : null;
+    }
+
+    return {
+      usable: usable,
+      registry: registry,
+      scheduler: scheduler,
+      loadDrawing: loadDrawing,
+      refresh: refresh,
+      attach: attach,
+      detach: detach,
+      portProperties: portProperties,
+      getPortProperty: getPortProperty
+    };
+  }
+
+  var api = {
+    createAdapter: createAdapter,
+    elementPropertyId: elementPropertyId,
+    portPropertyId: portPropertyId,
+    scenarioPropertyId: scenarioPropertyId,
+    parseElementPropertyId: parseElementPropertyId,
+    parsePortPropertyId: parsePortPropertyId,
+    parseScenarioPropertyId: parseScenarioPropertyId,
+    portRole: portRole,
+    portLabel: portLabel
+  };
+  global.PID_ADAPTER = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

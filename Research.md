@@ -249,6 +249,9 @@ left silently disconnected.
    add per-port `label` + `role` (Supply/Return/Suction/Discharge) +
    optional temperature setpoint, edited in the connector inspector,
    shown on canvas. Presets: chiller `in`=CHWR, `out`=CHWS.
+   *(Phase 4 slice 1 landed the id scheme + registry registration —
+   `js/adapter.js`, Assumptions A44; inspector editing of
+   label/role/setpoint is a later slice.)*
 2. **Room element/type**: design T, humidity (RH *or* W), sensible/
    latent loads, outdoor-air state — the 🔭 root inputs of §1.
 3. **Coil thermal model** (FCU/AHU/HX): UA–LMTD or NTU-effectiveness

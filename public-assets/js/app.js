@@ -3,8 +3,10 @@
   'use strict';
 
   var SYM = window.PID_SYMBOLS;
+  var adapter = null; /* Phase 4 slice 1: dependency-engine adapter, created below */
   var editor = new window.PID_EDITOR(document.getElementById('canvas'), {
-    onChange: function () { updateStatus(); if (!editor._placement) clearPalettePlacing(); scheduleAutosave(); },
+    onChange: function () { updateStatus(); if (!editor._placement) clearPalettePlacing(); scheduleAutosave();
+      if (adapter) adapter.refresh(); },
     onViewChange: function () { updateStatusText(); }, /* zoom/fit: status text only — no sim/autosave churn (UI-06) */
     onSelect: renderInspector,
     onStatus: setStatus
@@ -13,6 +15,20 @@
   var storedTheme = null;
   try { storedTheme = localStorage.getItem('pid-theme'); } catch (ignore) { /* storage is optional */ }
   editor.setTheme(themeNames.indexOf(storedTheme) >= 0 ? storedTheme : 'cassette');
+  /* Phase 4 slice 1 (A44): one registry+scheduler per drawing, owned
+   * by PID_ADAPTER. attach() registers the initial drawing's port
+   * properties; onChange refresh keeps them diff-synced through
+   * edits and undo/redo restores; every loadJSON path below calls
+   * loadDrawing() (clear-then-register, B0-6). Failure-degraded:
+   * the editor/sim keep working exactly as before if the engine
+   * modules are unavailable. */
+  try {
+    if (window.PID_ADAPTER) {
+      adapter = window.PID_ADAPTER.createAdapter();
+      if (adapter && adapter.usable) { adapter.attach(editor); window.PID_ADAPTER_INSTANCE = adapter; }
+      else adapter = null;
+    }
+  } catch (err) { adapter = null; }
   $('theme-select').value = editor.themeName;
 
   /* ---------- palette ---------- */
@@ -200,7 +216,7 @@
   $('scale-select').addEventListener('change', function (e) {
     if (editor.setSheetScale(+e.target.value)) setStatus('On-screen drawing scale changed to 1:' + editor.sheetScale + '; dimension values and geometry are unchanged.');
   });
-  $('btn-clear').onclick = function () { if (confirm('Clear the whole sheet?')) editor.clearAll(); };
+  $('btn-clear').onclick = function () { if (confirm('Clear the whole sheet?')) { editor.clearAll(); if (adapter) adapter.loadDrawing(editor); } };
   $('btn-export-svg').onclick = function () { closeSettingsMenu(); download('pid-drawing.svg', editor.exportSVG(), 'image/svg+xml'); };
   $('btn-export-png').onclick = function () {
     closeSettingsMenu();
@@ -247,7 +263,7 @@
   $('file-load').addEventListener('change', function (e) {
     var f = e.target.files[0]; if (!f) return;
     f.text().then(function (txt) {
-      try { editor.loadJSON(JSON.parse(txt)); setStatus('Loaded "' + f.name + '".'); }
+      try { editor.loadJSON(JSON.parse(txt)); if (adapter) adapter.loadDrawing(editor); setStatus('Loaded "' + f.name + '".'); }
       catch (err) { alert('Could not parse that file: ' + err.message); }
     });
     e.target.value = '';
@@ -916,6 +932,7 @@
     var autosaveText = localStorage.getItem(AUTOSAVE_KEY);
     if (autosaveText) {
       editor.loadJSON(JSON.parse(autosaveText));
+      if (adapter) adapter.loadDrawing(editor); /* B0-6: new drawing, clear first */
       restoredAutosave = editor.elements.length > 0 || editor.connections.length > 0 ||
         editor.texts.length > 0 || editor.dimensions.length > 0;
     }

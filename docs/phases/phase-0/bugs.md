@@ -27,11 +27,18 @@ each was fixed. Read before touching editor duplicate/undo/load paths.
 - **B0-5 Scenario inputs are DOM state.** Sim-bar inputs live in the
   shell, not saved JSON, so they cannot be registered properties yet.
   Needs the Phase 4 decision (adapter supplies them per run until then).
+  *Update (Phase 4 slice 1, A44): the `scenario:<name>` id namespace
+  is defined; registering the inputs lands in a later slice.*
 - **B0-6 Element ids repeat across drawings.** `el1`, … recur per
   drawing. Registry side exists (`clear()`); drawing-load wiring is
   Phase 4 — load **must** clear, never just mark stale.
+  *Resolved (Phase 4 slice 1): `adapter.loadDrawing()` clears before
+  registering and the shell calls it after every loadJSON/clear;
+  §62 lock.*"
 - **B0-7 No port-property id scheme.** Ports have no property ids yet
   (`Research.md` names this the first next step — Phase 4 naming).
+  *Resolved (Phase 4 slice 1): scheme defined in `js/adapter.js`
+  (`port:<enc(uid)>:<enc(portId)>`, el:/scenario: siblings), §62 lock.*"
 
 ## Tertiary audit batch 2 (2026-12-31, §12b) — Gemini report items
 
