@@ -418,7 +418,10 @@ difference is a 5 °C difference and a 9 °F difference); absolute
 temperatures use `convert`. Engineering modules may extend the
 unit tables at runtime with `registerUnit(symbol, {system,
 dimension, factorToBase})` (custom temperature units are refused —
-affine conversion needs core support); the exported `UNITS` /
+affine conversion needs core support; reserved names such as
+`__proto__`/`constructor`/`prototype` are refused for symbols and
+dimension names alike, as are dimension names colliding with
+`Object.prototype` members); the exported `UNITS` /
 `UNIT_FACTORS` are frozen snapshots refreshed on registration.
 See Assumptions.md A34/A35.
 

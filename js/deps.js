@@ -120,8 +120,8 @@
     'kg/kg': { system: 'metric', dimension: 'dimensionless' },
     'lb/lb': { system: 'imperial', dimension: 'dimensionless' },
     'rad/s': { system: 'metric', dimension: 'rotational-speed' },
-    'rpm': { system: 'imperial', dimension: 'rotational-speed' },
-    'rps': { system: 'imperial', dimension: 'rotational-speed' },
+    'rpm': { system: 'metric', dimension: 'rotational-speed' },
+    'rps': { system: 'metric', dimension: 'rotational-speed' },
     'Hz': { system: 'metric', dimension: 'frequency' },
     'kHz': { system: 'metric', dimension: 'frequency' },
     'Wh': { system: 'metric', dimension: 'energy' },
@@ -237,12 +237,22 @@
    * (affine conversion needs core support). */
   function registerUnit(symbol, def) {
     if (!isNonEmptyString(symbol)) return { ok: false, error: 'registerUnit: symbol must be a non-empty string' };
+    if (RESERVED_IDS[symbol]) return { ok: false, error: 'registerUnit: unit symbol "' + symbol + '" is reserved' };
     if (isKnownUnit(symbol)) return { ok: false, error: 'registerUnit: unit "' + symbol + '" is already registered' };
     def = def || {};
     if (UNIT_SYSTEMS.indexOf(def.system) < 0) {
       return { ok: false, error: 'registerUnit: system must be one of ' + UNIT_SYSTEMS.join(', ') };
     }
     if (!isNonEmptyString(def.dimension)) return { ok: false, error: 'registerUnit: dimension must be a non-empty string' };
+    if (RESERVED_IDS[def.dimension]) {
+      return { ok: false, error: 'registerUnit: dimension name "' + def.dimension + '" is reserved' };
+    }
+    if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(def.dimension)) {
+      return { ok: false, error: 'registerUnit: dimension must be a plain identifier (letters, digits, "-" or "_", starting with a letter)' };
+    }
+    if (!Object.prototype.hasOwnProperty.call(UNIT_FACTORS, def.dimension) && def.dimension in Object.prototype) {
+      return { ok: false, error: 'registerUnit: dimension name "' + def.dimension + '" collides with Object.prototype members' };
+    }
     if (def.dimension === 'temperature') {
       return { ok: false, error: 'registerUnit: custom temperature units are not supported (affine conversion needs core support)' };
     }
@@ -250,7 +260,7 @@
       return { ok: false, error: 'registerUnit: factorToBase must be a finite number > 0' };
     }
     UNITS[symbol] = Object.freeze({ system: def.system, dimension: def.dimension });
-    if (!UNIT_FACTORS[def.dimension]) UNIT_FACTORS[def.dimension] = {};
+    if (!UNIT_FACTORS[def.dimension]) UNIT_FACTORS[def.dimension] = Object.create(null);
     UNIT_FACTORS[def.dimension][symbol] = def.factorToBase;
     if (api) { api.UNITS = unitsSnapshot(); api.UNIT_FACTORS = factorsSnapshot(); }
     return { ok: true, unit: symbol, system: def.system, dimension: def.dimension };
@@ -332,6 +342,8 @@
     if (typeof value === 'number') return Number.isFinite(value) ? null : 'numbers must be finite';
     if (Array.isArray(value)) {
       if (seen.indexOf(value) >= 0) return 'circular references are not allowed';
+      if (Object.getOwnPropertySymbols(value).length > 0) return 'symbol-keyed properties are not supported';
+      if (Object.keys(value).length !== value.length) return 'arrays must be dense and carry no extra properties';
       seen.push(value);
       for (var i = 0; i < value.length; i++) {
         var ap = plainDataProblem(value[i], seen);
@@ -344,6 +356,14 @@
       var proto = Object.getPrototypeOf(value);
       if (proto !== Object.prototype && proto !== null) return 'objects must be plain data';
       if (seen.indexOf(value) >= 0) return 'circular references are not allowed';
+      if (Object.getOwnPropertySymbols(value).length > 0) return 'symbol-keyed properties are not supported';
+      var descriptors = Object.getOwnPropertyDescriptors(value);
+      var dkeys = Object.keys(descriptors);
+      for (var di = 0; di < dkeys.length; di++) {
+        var kd = descriptors[dkeys[di]];
+        if (!('value' in kd)) return 'accessor properties are not supported (data properties only)';
+        if (!kd.enumerable) return 'non-enumerable properties are not supported';
+      }
       seen.push(value);
       var keys = Object.keys(value);
       for (var j = 0; j < keys.length; j++) {
@@ -373,6 +393,7 @@
     var eventQueue = [];
     var dispatching = false;
     var listenerErrors = [];
+    var MAX_EVENTS_PER_FLUSH = 10000;
 
     function copyOf(rec) {
       if (!rec) return null;
@@ -409,8 +430,18 @@
     function flushEvents() {
       if (dispatching) return;
       dispatching = true;
+      var delivered = 0;
       try {
         while (eventQueue.length) {
+          if (delivered >= MAX_EVENTS_PER_FLUSH) {
+            var dropped = eventQueue.length;
+            eventQueue.length = 0;
+            listenerErrors.push({ type: 'dispatch-budget-exceeded', id: null, dropped: dropped,
+              error: 'event dispatch budget (' + MAX_EVENTS_PER_FLUSH + ') exceeded; ' + dropped +
+                ' queued event(s) dropped — a listener is likely writing on every event' });
+            break;
+          }
+          delivered++;
           var evt = eventQueue.shift();
           var targets = listeners.slice();
           for (var i = 0; i < targets.length; i++) {
@@ -440,9 +471,10 @@
       var visited = Object.create(null);
       visited[changedId] = true;
       var queue = [changedId];
+      var queueHead = 0;
       var why = reason || ('dependency "' + changedId + '" changed');
-      while (queue.length) {
-        var cur = queue.shift();
+      while (queueHead < queue.length) {
+        var cur = queue[queueHead++];
         var downs = dependents[cur] || [];
         for (var i = 0; i < downs.length; i++) {
           var depId = downs[i];
@@ -561,6 +593,9 @@
       if (status === 'stale' && !hasValue && !hasDefault) {
         return { ok: false, error: 'status "stale" requires a value or defaultValue to be stale about' };
       }
+      if (status === 'missing' && (hasValue || hasDefault)) {
+        return { ok: false, error: 'status "missing" cannot be combined with a value/defaultValue (a default is an effective value; omit the status or the default)' };
+      }
       var metaToCheck = { ownerId: def.ownerId, assumptions: def.assumptions, references: def.references };
       if (def.calculationId != null) metaToCheck.calculationId = def.calculationId;
       else if (def.calculation_id != null) metaToCheck.calculationId = def.calculation_id;
@@ -637,7 +672,7 @@
       var v = rec.hasValue ? rec.value : rec.defaultValue;
       var conv = convert(v, rec.unit, targetUnit);
       if (!conv.ok) return { ok: false, error: 'cannot convert "' + id + '" from ' + rec.unit + ': ' + conv.error };
-      return { ok: true, value: conv.value, unit: targetUnit, fromUnit: rec.unit, status: rec.status, statusReason: rec.statusReason };
+      return { ok: true, value: conv.value, unit: targetUnit, fromUnit: rec.unit, status: rec.status, statusReason: rec.statusReason, usable: rec.status === 'valid' };
     }
 
     function validateValue(id, value) {
@@ -682,18 +717,50 @@
       if (rec.classification !== 'derived') {
         return { ok: false, error: 'property "' + id + '" is ' + rec.classification + ' — setCalculatedValue writes derived properties only' };
       }
+      /* Freshness policy (Phase 1 corrective round): a calculated
+       * result may only be marked valid on top of dependencies that
+       * are themselves valid (or not-applicable — the scheduler's
+       * signal that the dependency does not apply to this result).
+       * Stale/missing/calculating/error dependencies reject the
+       * write, so outdated inputs can never silently produce a
+       * valid-looking output. Existence is checked first. */
       for (var i = 0; i < rec.dependsOn.length; i++) {
-        if (!props[rec.dependsOn[i]]) {
+        var depRec = props[rec.dependsOn[i]];
+        if (!depRec) {
           return { ok: false, error: 'cannot mark "' + id + '" valid: dependency "' + rec.dependsOn[i] + '" is not registered' };
         }
+        if (depRec.status !== 'valid' && depRec.status !== 'not-applicable') {
+          return { ok: false, error: 'cannot mark "' + id + '" valid: dependency "' + depRec.id + '" is ' + depRec.status + ' (dependencies must be valid, or not-applicable)' };
+        }
       }
+      if (calculationId != null) {
+        var calcProblem = plainDataProblem(calculationId, []);
+        if (calcProblem) return { ok: false, error: 'calculationId for "' + id + '" must be plain data: ' + calcProblem };
+      }
+      var newCalcId = calculationId != null ? clone(calculationId) : null;
       var check = validateValue(id, value);
       if (!check.ok) return check;
+      /* Idempotency: rewriting the identical value onto an already
+       * valid property is a no-op (no events, no stale wave). Same
+       * value with new provenance updates lastCalculationId and
+       * emits one calculated event, but does not invalidate
+       * downstream results, which the unchanged value cannot
+       * affect. A stale property re-written with the same value
+       * takes the normal path and becomes valid again. */
+      if (rec.hasValue && rec.status === 'valid' && valuesEqual(rec.value, value)) {
+        if (valuesEqual(rec.lastCalculationId, newCalcId)) {
+          return { ok: true, property: copyOf(rec), unchanged: true };
+        }
+        rec.lastCalculationId = newCalcId;
+        emit({ type: 'calculated', id: id, value: clone(rec.value), status: rec.status, calculationId: clone(rec.lastCalculationId) });
+        flushEvents();
+        return { ok: true, property: copyOf(rec), provenanceUpdated: true };
+      }
       rec.value = clone(value);
       rec.hasValue = true;
       rec.status = 'valid';
       rec.statusReason = null;
-      rec.lastCalculationId = calculationId != null ? clone(calculationId) : null;
+      rec.lastCalculationId = newCalcId;
       emit({ type: 'calculated', id: id, value: clone(rec.value), status: rec.status, calculationId: clone(rec.lastCalculationId) });
       propagateStale(id);
       flushEvents();
@@ -718,6 +785,9 @@
       if (status === 'stale' && !rec.hasValue && !rec.hasDefault) {
         return { ok: false, error: 'property "' + id + '" has no value to mark stale (status stays ' + rec.status + ')' };
       }
+      if (status === 'missing' && (rec.hasValue || rec.hasDefault)) {
+        return { ok: false, error: 'property "' + id + '" has an effective value to mark missing over (status stays ' + rec.status + ')' };
+      }
       rec.status = status;
       if (status === 'valid') rec.statusReason = null;
       emit({ type: 'status', id: id, status: rec.status });
@@ -733,6 +803,12 @@
       if (!rec) return { ok: false, error: 'unknown property "' + id + '"' };
       if (rec.classification === 'constant') {
         return { ok: false, error: 'property "' + id + '" is a constant and cannot be reset' };
+      }
+      var targetHasValue = rec.hasDefault;
+      var targetStatus = rec.hasDefault ? 'valid' : 'missing';
+      if (rec.hasValue === targetHasValue && rec.status === targetStatus &&
+          (!targetHasValue || valuesEqual(rec.value, rec.defaultValue))) {
+        return { ok: true, property: copyOf(rec), unchanged: true };
       }
       rec.value = rec.hasDefault ? clone(rec.defaultValue) : null;
       rec.hasValue = rec.hasDefault;
@@ -760,7 +836,11 @@
           if (ix >= 0) arr.splice(ix, 1);
         }
       });
-      delete dependents[id];
+      /* dependents[id] is intentionally retained: registered
+       * properties may still declare id in dependsOn, and if id is
+       * re-registered the reverse index must already be correct
+       * (entries are removed when the dependent unregisters or
+       * rewires via setDependencies, and by clear()). */
       delete props[id];
       order.splice(order.indexOf(id), 1);
       flushEvents();

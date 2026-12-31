@@ -2,10 +2,10 @@
 
 Plan §10 transparency report for Phase 1 of `DEPENDENCY_ENGINE_PLAN.md`,
 consolidating the initial implementation and the audit rounds that hardened
-it (2026-12-30 → 2026-12-31). Phase 0 findings and per-round detail remain
+it (2026-12-30 → 2026-12-31, plus the corrective round below). Phase 0 findings and per-round detail remain
 in `docs/dependency-engine-phase0-inspection.md` (addenda); this report is
-the current-state summary. Current suite: **235 checks, all passing**
-(test-logic §1–§9 general/editor/sim suites, §10a–§10j dependency-engine).
+the current-state summary. Current suite: **252 checks, all passing**
+(test-logic §1–§9 general/editor/sim suites, §10a–§10k dependency-engine).
 
 ## 1. Files created or modified (this phase)
 
@@ -155,14 +155,19 @@ audit round probed first, then locked with regression checks:
   isolation/enum cloning/circular rejection (9) · §10d (2) · §10e (4) ·
   §10f deep plain-data/object-enum/constant-unregister (7) · §10g unit
   systems (6) · §10h transitions/write protection/events/conversion
-  (12) · §10i round-3 holes (6) · §10j external-audit disposition (33).
+  (12) · §10i round-3 holes (6) · §10j external-audit disposition (33) ·
+  §10k corrective round F-01…F-14 (17).
 - One legacy check updated in §10j: a never-calculated property can no
-  longer be marked `stale` (corrected semantics; see limitations).
+  longer be marked `stale` (corrected semantics; see limitations). One
+  in §10i updated in §10k: propagation-through-missing is now exercised
+  via `resetValue` to `missing`, because the freshness policy (below)
+  rightly refuses calculated writes on missing dependencies.
 
 ## 8. Test results
 
-**235 passed, 0 failed** (2026-12-31). The 8000-property propagation
-check asserts < 2000 ms and observed ~4 ms. All checks are headless and
+**252 passed, 0 failed** (2026-12-31). The 8000-property propagation
+check asserts < 2000 ms and observed ~4 ms; the 3000-dependent wide
+graph check asserts < 2000 ms and observed ~170 ms. All checks are headless and
 DOM-free; `js/app.js` undo-checkpoint wiring is verified by syntax check
 and the `pushUndo` editor API test (the DOM handlers themselves are not
 exercised headlessly).
@@ -196,3 +201,90 @@ exercised headlessly).
   tables only.
 - **Reset semantics:** `resetValue` without a default returns the
   property to `missing` (documented reset-to-default meaning).
+
+## 10. Corrective round — external audit F-01…F-14 (2026-12-31)
+
+A source-level external audit of the merged Phase 1 raised fourteen
+findings. Each was probed headlessly (`js/deps.js` only) before any
+change; confirmed defects were fixed with regression locks in
+test-logic §10k (17 checks; suite 235 → 252). No public API was removed;
+two behaviours tightened (freshness, missing/default), both documented
+in Assumptions A36.
+
+- **F-01 (critical, confirmed): prototype pollution via `registerUnit`.**
+  A dimension of `__proto__` wrote onto `Object.prototype` for real
+  (probe: a plain `{}` gained the registered property). Fixed: reserved
+  symbols/dimensions rejected (`__proto__`/`constructor`/`prototype`),
+  dimension names that collide with `Object.prototype` members
+  (`toString`, …) rejected, dimensions must be plain identifiers, new
+  dimension maps are null-prototype objects. Regression: §10k asserts
+  `Object.prototype` is untouched.
+- **F-02 (high, confirmed): reverse-index corruption on
+  unregister/re-register.** Unregistering deleted the dependents list
+  for that id, so a re-registered id never propagated again — downstream
+  stayed `valid` silently. Fixed: `unregisterProperty` retains
+  `dependents[id]` (still-declared dependencies stay indexed; entries
+  are removed by the dependent's own unregister/`setDependencies` and
+  by `clear()`). Regression: the auditor's exact A→B→C sequence.
+- **F-03 (high, confirmed): freshness bypass.** `setCalculatedValue`
+  checked dependency existence only. Now it enforces freshness:
+  dependencies must be `valid` or `not-applicable`; `stale`/`missing`/
+  `calculating`/`error` reject the write. Policy in Assumptions A36.
+  The Phase 3 scheduler must still order calculations correctly; the
+  registry now refuses to bless out-of-order results as defence in
+  depth.
+- **F-04 (confirmed): identical calculated writes.** Same-value +
+  same-provenance rewrites onto a `valid` property are no-ops
+  (`unchanged: true`, no events, no stale wave). Same value with new
+  provenance updates `lastCalculationId`, emits one `calculated`
+  event, and does not invalidate downstream (`provenanceUpdated: true`).
+  A `stale` property re-written with the same value takes the normal
+  path back to `valid`.
+- **F-05 (confirmed): reset idempotency.** `resetValue` on a property
+  already in its reset state (value/status equal to target) is a
+  silent no-op (`unchanged: true`).
+- **F-06 (cosmetic, fixed):** `rpm`/`rps` reclassified metric
+  (system-neutral; primary system).
+- **F-07/F-08 (design boundary, documented):** arbitrary dimensions are
+  now identifier- and collision-checked, but the registry cannot judge
+  physical semantics — modules must assign distinct dimensions to
+  non-interchangeable quantities (as `flow-coefficient` already does
+  vs volumetric flow). Recorded here and in A36; no code change beyond
+  F-01's guards.
+- **F-09 (policy, fixed):** `getValueIn` now returns `usable`
+  (`status === 'valid'`). Contract: conversion of stale/error values
+  remains available for display/diagnostics, explicitly flagged; live
+  engineering consumption must check `usable`/`status` (A36).
+- **F-10 (confirmed, all sub-cases): validator hardening.** Symbol-keyed
+  and non-enumerable properties, accessor properties (getters are now
+  rejected *without being invoked* — probe showed 3 getter calls and a
+  stored value different from the validated one), decorated/sparse
+  arrays, and circular `calculationId` (previously aliased live into
+  the registry) are all rejected. Ordinary nested plain data still
+  accepted.
+- **F-11 (confirmed): missing/default semantics defined (A36).** A
+  `defaultValue` is an *effective* value: explicit status `missing`
+  combined with a value/default is rejected at registration, and
+  `setStatus('missing')` is rejected while an effective value exists.
+- **F-12 (deferred by design):** provenance stays optional in Phase 1
+  (manual/test writes legitimately lack a calculation identity;
+  `lastCalculationId: null` states that honestly, never fabricated).
+  Requiring a registered calculation identity lands with the Phase 3
+  scheduler, which owns calculation registration.
+- **F-13 (confirmed):** BFS queue now uses a head index instead of
+  `Array.shift()` (wide graph probe: 20,000 dependents 613 ms → 170 ms).
+  Chain/wide/diamond/dense shapes are all regression-tested; the chain
+  timing check remains.
+- **F-14 (confirmed): runaway listeners.** A listener writing on every
+  event looped forever (probe timed out). `flushEvents` now enforces a
+  per-flush budget (10,000 events): on breach, remaining queued events
+  are dropped *and* a `dispatch-budget-exceeded` diagnostic (with
+  dropped count) is recorded in `listenerErrors`; the registry stays
+  usable. Subscriber-level attribution remains future work.
+
+Compatibility impact: calculated writes on non-fresh dependencies now
+reject (intended; one §10i test rewritten to the new semantics);
+explicit `missing`+value/default registrations now reject; values
+using symbol keys/getters/non-enumerables now reject (they were
+silently mangled before); `rpm`/`rps` report metric. Everything else
+is additive.
