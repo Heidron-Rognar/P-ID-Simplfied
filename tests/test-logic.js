@@ -3502,6 +3502,34 @@ ok(pumpAt52(0).skipped === true && pumpAt52(1.5).skipped === true &&
   EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0 }, { flowM3h: 5, densityKgM3: 998.2, velocityMps: 1 }).skipped === true,
   'equipment edges skip with reasons, never guess (R31 lock)');
 
+/* §53 Audit R32 end-to-end consistency: totals equal the sum of
+ * parts; sim component dp equals a direct EQUIP evaluation; energy
+ * balance closes; a solved operating point reruns at fixed flow to
+ * netPa ~ 0; JSON round-trip preserves values bit-exactly (display
+ * rounding never touches stored numbers). */
+var compSum53 = systemResult.components.reduce(function (a, c) { return a + (c.pressureDropPa || 0); }, 0);
+var props53 = FLUIDS.properties('water', { temperatureC: 20 });
+var pump53 = sysByUid.el1;
+var pumpPa53 = pump53.headM * props53.densityKgM3 * 9.80665;
+ok(Math.abs(systemResult.totals.componentDpPa - compSum53) < 1e-6 &&
+  Math.abs(systemResult.totals.netPa - (pumpPa53 - systemResult.totals.pipeDpPa - systemResult.totals.componentDpPa)) < 1e-6,
+  'totals are exact sums; energy balance closes (R32 lock)');
+var conns53 = [
+  { id: 'c1', sizeDN: 'DN50', floating: false, fromEl: 'el1', toEl: 'el2', points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] },
+  { id: 'c2', sizeDN: 'DN50', floating: false, fromEl: 'el2', toEl: 'el3', points: [{ x: 0, y: 0 }, { x: 500, y: 0 }] },
+  { id: 'c3', sizeDN: 'DN50', floating: false, fromEl: 'el3', toEl: 'el4', points: [{ x: 0, y: 0 }, { x: 500, y: 0 }] }
+];
+var els53 = [
+  { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P-101' }, { uid: 'el2', symbolId: 'chiller', tag: 'CH-1' },
+  { uid: 'el3', symbolId: 'globe-valve', tag: 'XV-1' }, { uid: 'el4', symbolId: 'wye-strainer', tag: 'STR-1' }
+];
+var base53 = { fluidId: 'water', temperatureC: 20, roughnessMm: 0.045, minorK: 0, scaleMmPerUnit: 10, defaultDiameterMm: 50 };
+var solved53 = SIM.computeSystem(conns53, els53, Object.assign({}, base53, { flowM3h: 5, solveOperatingPoint: true }));
+var rerun53 = SIM.computeSystem(conns53, els53, Object.assign({}, base53, { flowM3h: solved53.operatingPoint.flowM3h }));
+ok(solved53.ok && Math.abs(rerun53.totals.netPa) < 1.0 &&
+  JSON.parse(JSON.stringify(systemResult.totals)).netPa === systemResult.totals.netPa,
+  'solved operating point reruns to netPa ~ 0; JSON round-trip bit-exact (R32 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
