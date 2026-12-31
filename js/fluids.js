@@ -20,7 +20,7 @@
     [30, 995.7, 0.797e-3, 4178], [35, 994.0, 0.720e-3, 4178],
     [40, 992.2, 0.653e-3, 4179], [50, 988.0, 0.547e-3, 4181],
     [60, 983.2, 0.467e-3, 4185], [70, 977.8, 0.404e-3, 4189],
-    [80, 972.8, 0.354e-3, 4196], [90, 965.3, 0.315e-3, 4205],
+    [80, 971.8, 0.354e-3, 4196], [90, 965.3, 0.315e-3, 4205],
     [100, 958.4, 0.282e-3, 4216]
   ];
 
@@ -43,8 +43,10 @@
   }
 
   function interpolateWater(tempC) {
-    var t = +tempC;
-    if (!Number.isFinite(t) || t < 0 || t > 100) return null;
+    /* Strict numeric temperature: null/""/false/[] must NOT coerce to
+     * 0 °C water (unary + would silently turn them into 0). */
+    if (typeof tempC !== 'number' || !Number.isFinite(tempC) || tempC < 0 || tempC > 100) return null;
+    var t = tempC;
     for (var i = 1; i < WATER_TABLE.length; i++) {
       if (t <= WATER_TABLE[i][0]) {
         var a = WATER_TABLE[i - 1], b = WATER_TABLE[i];
@@ -56,8 +58,7 @@
         };
       }
     }
-    var last = WATER_TABLE[WATER_TABLE.length - 1];
-    return { density: last[1], dynamicViscosity: last[2], cp: last[3] };
+    return null; /* unreachable for t in [0, 100]; kept explicit */
   }
 
   /* properties(fluidId, state) -> {ok:true, fluidId, temperatureC,
@@ -76,7 +77,7 @@
     var tempC = state && state.temperatureC;
     var w = interpolateWater(tempC);
     if (!w) return { ok: false, error: 'Water properties are tabulated for 0–100 °C; got ' +
-      tempC + ' °C.' };
+      (typeof tempC === 'number' ? tempC : 'a non-numeric value') + ' °C.' };
     return { ok: true, fluidId: fluid.id, temperatureC: +tempC,
       densityKgM3: w.density, dynamicViscosityPaS: w.dynamicViscosity,
       kinematicViscosityM2S: w.dynamicViscosity / w.density,

@@ -1699,5 +1699,84 @@ ok(frozenReturns.order.length === orderLenBefore && !frozenReturns.has('evil') &
   frozenReturns.downstreamOf('a').join(',') === 'b',
   'returned arrays are frozen — caller mutation cannot stick or corrupt the graph');
 
+/* 12. Tertiary audit (Gemini) batch 1 — calc/fluids/sim hydraulics. */
+ok(Math.abs(CALC.frictionFactor(100, 50, 0) - 0.64) < 1e-9 &&
+  Math.abs(CALC.frictionFactor(2300, 50, 0) - 64 / 2300) < 1e-12,
+  'laminar friction f=64/Re at Re=100 and Re=2300 (CRIT-01)');
+ok(Number.isFinite(CALC.frictionFactor(6.9, 50, 0)) &&
+  Math.abs(CALC.frictionFactor(6.9, 50, 0) - 64 / 6.9) < 1e-9,
+  'no Haaland singularity at smooth-pipe Re=6.9 (CRIT-01)');
+var blend3150 = CALC.frictionFactor(3150, 50, 0);
+ok(Number.isFinite(blend3150) && blend3150 > 64 / 3150 && blend3150 < 0.0437,
+  'transitional blend (2300<Re<4000) lies between laminar and Haaland values');
+ok(Math.abs(CALC.frictionFactor(100000, 50, 0.045) - 0.02161) < 0.0002,
+  'turbulent Haaland value unchanged at Re=1e5');
+var lamPipe = CALC.pipePressureDrop({ flowM3h: 0.014, diameterMm: 50, lengthM: 10, roughnessMm: 0, density: 998.2, dynamicViscosity: 1.002e-3 });
+ok(lamPipe && Number.isFinite(lamPipe.pressureDropPa) && Math.abs(lamPipe.frictionFactor - 64 / lamPipe.reynolds) < 1e-9,
+  'pipePressureDrop uses laminar f at low Re (CRIT-01)');
+ok(CALC.pipePressureDrop({ flowM3h: 10, diameterMm: 50, lengthM: 10, roughnessMm: 0.045, density: 998.2, dynamicViscosity: 1.002e-3, minorK: -1 }) === null &&
+  CALC.pipePressureDrop({ flowM3h: 10, diameterMm: 50, lengthM: 10, roughnessMm: 0.045, density: 998.2, dynamicViscosity: 1.002e-3, minorK: NaN }) === null,
+  'negative/non-finite minorK rejected by pipePressureDrop (CRIT-05)');
+ok(CALC.reynolds(1, 50, 998.2, 0) === null && CALC.reynolds(1, 50, 998.2, NaN) === null &&
+  Math.abs(CALC.reynolds(1, 50, 998.2, 1.002) - 7047) < 2,
+  'reynolds guards zero/NaN viscosity with null instead of 1e-9 substitution (CRIT-05)');
+ok(Math.abs(CALC.orificeDp(10, 25) - 21.386) < 0.01 && CALC.orificeDp(10, 0) === null && CALC.orificeDp(10, NaN) === null,
+  'orificeDp matches F8 Cv equation in kPa and rejects invalid Cv (SMALL-03)');
+var fluidBadTemps = [null, '', false, [], undefined, '20'];
+ok(fluidBadTemps.every(function (t) { return FLUIDS.properties('water', { temperatureC: t }).ok === false; }) &&
+  FLUIDS.properties('water', { temperatureC: 20 }).ok === true,
+  'fluids rejects non-numeric temperatures instead of coercing to 0 °C (CRIT-05)');
+var fluidNpRejected = true;
+try { if (FLUIDS.properties('water', { temperatureC: Object.create(null) }).ok !== false) fluidNpRejected = false; }
+catch (e) { fluidNpRejected = false; }
+ok(fluidNpRejected, 'fluids never throws on null-prototype temperature (SMALL-01 class)');
+ok(Math.abs(FLUIDS.properties('water', { temperatureC: 80 }).densityKgM3 - 971.8) < 0.05,
+  'water density at 80 °C is 971.8 kg/m³ (SMALL-02 typo fixed)');
+var negMinorSim = SIM.computeConnections([{ id: 'c1', sizeDN: 'DN50', floating: false, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }],
+  { fluidId: 'water', temperatureC: 20, flowM3h: 10, scaleMmPerUnit: 10, minorK: -5 });
+ok(negMinorSim.ok === false, 'computeConnections rejects negative stated minorK (CRIT-05)');
+var elecSim = SIM.computeConnections([{ id: 'e1', system: 'electrical', sizeDN: 'DN50', floating: false, fromEl: 'a', toEl: 'b', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }],
+  { fluidId: 'water', temperatureC: 20, flowM3h: 10, scaleMmPerUnit: 10 });
+ok(elecSim.ok && elecSim.computedCount === 0 && /electrical/.test(elecSim.results[0].skipReason),
+  'electrical connections are skipped, not hydraulically computed (CRIT-07)');
+function tEdge12(id, a, pa, b, pb, lenM, dn) {
+  return { id: id, sizeDN: dn || 'DN50', floating: false, fromEl: a, fromPort: pa, toEl: b, toPort: pb,
+    points: [{ x: 0, y: 0 }, { x: lenM * 100, y: 0 }] };
+}
+var topoBase12 = { fluidId: 'water', temperatureC: 20, flowM3h: 10, roughnessMm: 0.045, minorK: 0, scaleMmPerUnit: 10, defaultDiameterMm: 50 };
+var crit3Els12 = [
+  { uid: 'el1', symbolId: 'centrifugal-pump' },
+  { uid: 'el2', symbolId: 'globe-valve' },
+  { uid: 'el3', symbolId: 'chiller' }];
+var crit3Items12 = [
+  tEdge12('c1', 'el1', 'discharge', 'el2', 'in', 10, 'DN50'),
+  tEdge12('c2', 'el2', 'out', 'el3', 'in', 10, 'DN100')];
+var crit3A = SIM.computeSystem(crit3Items12, crit3Els12, topoBase12);
+var crit3B = SIM.computeSystem(crit3Items12.slice().reverse(), crit3Els12, topoBase12);
+var crit3ValveA = (crit3A.components || []).filter(function (c) { return c.uid === 'el2'; })[0];
+var crit3ValveB = (crit3B.components || []).filter(function (c) { return c.uid === 'el2'; })[0];
+ok(crit3ValveA && crit3ValveB && Math.abs(crit3ValveA.pressureDropPa - crit3ValveB.pressureDropPa) < 1e-9 &&
+  crit3A.warnings.some(function (w) { return /different velocities/.test(w); }),
+  'component velocity is items-order independent with explicit ambiguity warning (CRIT-03)');
+var teeWarnRes = SIM.computeSystem([
+  tEdge12('t1', 'el1', 'discharge', 'elT', 'in', 5),
+  tEdge12('t2', 'elT', 'out2', 'el3', 'in', 5)],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'elT', symbolId: 'tee' }, { uid: 'el3', symbolId: 'chiller' }], topoBase12);
+ok(teeWarnRes.warnings.some(function (w) { return /no incident connection uses a port named "branch"/.test(w); }),
+  'tee with renamed branch port warns explicitly (CRIT-04 residual)');
+var parFabPumpEng = { curveSource: 'points', pumpCurvePoints: [{ qM3h: 35, hM: 45 }, { qM3h: 80, hM: 5 }] };
+var parFab = SIM.computeSystem([
+  tEdge12('b1a', 'el10', 'out', 'el1', 'suction', 60), tEdge12('b1b', 'el1', 'discharge', 'el11', 'in', 60),
+  tEdge12('b2a', 'el10', 'out', 'el2', 'suction', 60), tEdge12('b2b', 'el2', 'discharge', 'el11', 'in', 60),
+  tEdge12('t1', 'el11', 'out', 'el4', 'in', 5), tEdge12('t2', 'el4', 'out', 'el10', 'in', 5)],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump', eng: parFabPumpEng },
+   { uid: 'el2', symbolId: 'centrifugal-pump', eng: parFabPumpEng },
+   { uid: 'el4', symbolId: 'wye-strainer' },
+   { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(parFab.ok && parFab.operatingPoint && parFab.operatingPoint.solved === false &&
+  /residual|final evaluation/.test(parFab.operatingPoint.reason || ''),
+  'fabricated parallel-pumps point below depicted curve range rejected by residual check (CRIT-02 residual)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

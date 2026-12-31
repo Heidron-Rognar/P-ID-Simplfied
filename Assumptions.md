@@ -67,11 +67,14 @@ replace with project/vendor data.
 - **A12 — Default diameter.** A completed pipe with no DN tag uses DN50 and
   is flagged as an estimate in the readout (`*` on the selected pipe,
   ⚠ warning list). **VERIFY** the DN50 default if undesirable.
-- **A20 — Turbulent friction correlation only.** Haaland (F3) is applied at
-  all Reynolds numbers returned by the code. For Re ≲ 4000 the laminar
-  relation $f = 64/Re$ should govern; this branch does **not** exist yet, so
-  low-flow results are unverified. **Known limitation — fix before trusting
-  laminar/transitional results.**
+- **A20 — Friction regimes.** Laminar $f = 64/Re$ for $Re \le 2300$;
+  linear blend to Haaland between 2300 and 4000 (simplification — the
+  transitional regime is inherently uncertain); Haaland (F3) above 4000.
+  Invalid domains (non-positive/non-finite $Re$ or $D$, $\varepsilon/D$
+  term $\ge 1$) return null and fail the pipe computation explicitly.
+  (Tertiary audit CRIT-01, 2026-12-31: Haaland-only previously hit a
+  singularity at smooth-pipe $Re \approx 6.9$ and under-predicted laminar
+  friction by up to ~145×.)
 
 ## Component data defaults (starting values, editable per placed unit)
 
@@ -196,8 +199,14 @@ for any valve credited in a calculation.
   A30). Parallel junctions are elements of degree 3 (typically tee
   symbols); junction elements' own interior losses are excluded from
   path losses, but branch streams charge junction-end losses at both
-  junctions by their port there (A33/F17). Auxiliary ports (chiller refrigerant side, pump drain,
-  HX utility side) do not create hydraulic paths. Only ONE parallel
+  junctions by their port there (A33/F17). The element-level graph joins
+  connections by endpoint elements regardless of port role, so auxiliary
+  ports (chiller refrigerant side, pump drain, HX utility side) DO join
+  the graph; multi-circuit patterns they form (e.g. a condenser loop
+  sharing evaporator-circuit elements) are unsupported and fail
+  explicitly (A31) — there is no port-role filtering yet. Electrical
+  connections are excluded from hydraulics entirely (no pipe Δp, no
+  topology edges). Only ONE parallel
   section per circuit is supported — nested/chained parallel sections
   are unsupported. Branch-interior components are evaluated at their
   branch flow; trunk components at total flow.
@@ -229,7 +238,10 @@ for any valve credited in a calculation.
   pair by endpoint port name (`branch` vs otherwise). Junction
   elements that are not tee-typed use the same defaults by port name.
   Real tee coefficients depend on flow ratio and size ratio — this
-  model uses fixed K per through-path (**VERIFY** per design).
+  model uses fixed K per through-path (**VERIFY** per design). Branch
+  detection is by endpoint port name (`branch`): a tee whose incident
+  connections use other port names (custom/renamed ports) is charged
+  the run-through K on every path, and the evaluation warns explicitly.
 
 ## A34. Unit systems — metric primary, imperial secondary (2026-12-30)
 
@@ -297,12 +309,40 @@ notifications are dropped (state is never partially mutated) and the
 consumer must re-sync from registry state. Stored `-0` compares
 equal to `0` for identical-write purposes (same engineering number).
 Public registry methods never throw on malformed input — including
-Symbol/object ids and units, whose error messages are built with
-`String()` conversion (post-merge triple-check, 2026-12-31).
+Symbol/object ids and units, whose error messages are built with a
+guarded stringifier (`safeLabel`: bare `String()` itself throws on
+null-prototype objects — tertiary audit SMALL-01, 2026-12-31).
+
+## A37. Solver residual verification (2026-12-31)
+
+A solved operating point is only reported when the final evaluation
+is self-consistent: pump head and system head must agree within
+`max(1e-4 m, 1e-6 · system head)` (`finishSolved` residual check in
+`js/sim.js`). Previously the parallel-pumps path could report a
+point clamped at depicted-curve domain edges (head ≠ system head by
+tens of metres) when the true equilibrium lay below a depicted
+curve's minimum flow — now rejected explicitly with the residual in
+the reason (tertiary audit CRIT-02 residual). Manual parallel-pumps
+branch flows are likewise verified against the junction head before
+use; on mismatch the stated-flow fallback applies with an explicit
+warning.
+
+## A38. Component velocity source (2026-12-31)
+
+In unsolved/reporting evaluation (`evaluateAtFlow`), a component's
+velocity (and flow) come from its incident computed pipe with the
+lowest connection id — deterministic and independent of drawing/
+items order (previously first-in-items, so reordering pipes could
+change a valve Δp by an order of magnitude across a reducer —
+tertiary audit CRIT-03). When incident pipes disagree on velocity
+the evaluation warns explicitly and the component loss is
+approximate. Solver path evaluation uses the predecessor edge along
+the traversed path; junction-end losses use the exact edge attached
+to the junction end in both solver and reporting paths.
 
 ## Unverified items (explicit)
 
-1. Laminar/transitional friction (A20) — Haaland applied outside its regime.
+1. Transitional-regime friction (2300 < Re < 4000) uses a linear blend (A20) — inherently uncertain regime physics.
 2. All catalogue-class defaults (component table, K table) — typical values
    awaiting project/manufacturer verification; editable per instance.
 3. Control-valve cavitation/choked regimes and opening-dependent Cv (A15).

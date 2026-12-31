@@ -65,7 +65,10 @@ Implemented in `js/calc.js` `frictionFactor(reynolds, diameterMm, roughnessMm)`.
 Reference: Haaland, S. E. (1983), "Simple and explicit formulas for the
 Darcy–Weisbach equation", *Applied Scientific Research* 39. Validated here
 against Blasius smooth-pipe $f = 0.3164\,Re^{-1/4}$ (agreement < 0.5 % at
-Re = 10⁵). Turbulent/transitional correlation — see Assumptions.md A20.
+Re = 10⁵). Regimes: laminar $f = 64/Re$ for $Re \le 2300$; linear blend between
+$64/Re$ and Haaland for $2300 < Re < 4000$; Haaland above 4000 (see
+Assumptions.md A20). Returns null for invalid input (non-positive or
+non-finite $Re$/$D$, roughness term $\ge 1$, non-finite result).
 
 ## F4. Pipe pressure drop — Darcy–Weisbach (+ minor losses) — Implemented
 
@@ -82,7 +85,7 @@ drawing scale (see Assumptions.md A4).
 | Δp | Pressure drop along the pipe segment | Pa (displayed ÷1000 as kPa) |
 | f | Friction factor (F3) | — |
 | L | Route length | m |
-| ΣK | Sum of minor-loss coefficients along the segment | — (route bends F17 + stated minorK; component losses are F6–F9) |
+| ΣK | Sum of minor-loss coefficients along the segment | — (route bends F17 + stated minorK; component losses are F6–F9). Stated `minorK` must be finite and ≥ 0 (rejected otherwise) |
 | ρ, v | Density, velocity (F1/F5) | kg/m³, m/s |
 
 Reference: Darcy–Weisbach equation (White, *Fluid Mechanics*; Cengel &
