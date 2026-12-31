@@ -3367,6 +3367,35 @@ var kw47 = (100 / 4.40287) / 3600 * props47.densityKgM3 * props47.cpJkgK * (10 *
 ok(within47(kw47, 146.536, 0.015),
   '500-rule golden: 100 GPM x 10F through our property chain = 500,000 BTU/h within 1.5% (R26 golden lock)');
 
+/* §48 Audit R27 golden tests (components) — published worked examples:
+ *  - Kleevusa 4-in Sch40/300 gpm: Cv = 29.9 d^2/sqrt(K) -> globe (K=10)
+ *    Cv 153.3 => 3.83 psi; gate (K=0.15) Cv 1251 => 0.058 psi. Fed in
+ *    as exact-gallon flow through CALC.orificeDp (kPa at SG=1).
+ *  - Pump BHP: 500 gpm x 120 ft @75% -> 20.20 hp (WPI); 50 gpm x 100 ft
+ *    @70% -> 1.80 hp. Inputs converted with exact definitions.
+ *  - Orifice (ISO 5167 example): 50 mm plate in 100 mm line, 31.5 m3/h,
+ *    tap dp 25 kPa, permanent loss 73% = 18.3 kPa. */
+var GAL48 = 3.785411784;
+var cvGlobe48 = 29.9 * 4.026 * 4.026 / Math.sqrt(10), cvGate48 = 29.9 * 4.026 * 4.026 / Math.sqrt(0.15);
+var q30048 = 300 * GAL48 * 60 / 1000;
+ok(within47(CALC.orificeDp(q30048, cvGlobe48), 3.83 * 6.894757, 0.015) &&
+  within47(CALC.orificeDp(q30048, cvGate48), 0.058 * 6.894757, 0.04),
+  'published Cv worked example reproduces (3.83 / 0.058 psi) (R27 golden lock)');
+function pumpGold48(qGpm, headFt, eta, expectHp) {
+  var q = qGpm * GAL48 * 60 / 1000, h = headFt * 0.3048;
+  return EQUIP.evaluateComponent('pump-centrifugal',
+    { curveSource: 'parametric', ratedFlowM3h: q, ratedHeadM: h, shutoffRatio: 1.3, efficiency: eta },
+    { flowM3h: q, densityKgM3: 998.2 }).shaftPowerKw;
+}
+ok(within47(pumpGold48(500, 120, 0.75, 20.20), 20.20 * 0.745699872, 0.01) &&
+  within47(pumpGold48(50, 100, 0.70, 1.80), 1.80 * 0.745699872, 0.01),
+  'published pump BHP examples reproduce (20.20 / 1.80 hp) (R27 golden lock)');
+var orif48 = EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0.5 },
+  { flowM3h: 31.5, densityKgM3: 998.2, velocityMps: (31.5 / 3600) / (Math.PI * 0.05 * 0.05) });
+ok(within47(orif48.pressureDropPa, 18300, 0.025) &&
+  within47(orif48.pressureDropPa / orif48.permanentLossRatio, 25000, 0.025),
+  'published orifice example reproduces (25 kPa tap -> 18.3 kPa perm.) (R27 golden lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
