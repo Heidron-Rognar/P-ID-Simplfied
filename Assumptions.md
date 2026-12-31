@@ -238,12 +238,14 @@ secondary. Dependency-engine properties (`js/deps.js`) declare a unit
 from the curated `PID_DEPS.UNITS` table — metric and imperial symbols
 including ASCII aliases (`m3/h` for `m³/h`) and the exact strings used
 by `PID_EQUIPMENT` fields (`m³/h`, `kW`, `kPa`, `m`, `—`, `gpm/√psi`).
-Unknown units are rejected at registration, and each property's
-`unitSystem` is derived from the table. Values are stored in the
-declared unit; unit conversion and display-system switching are
-later-phase work (Phase 3 scheduler / Phase 5 modules), not
-implemented in Phase 1. Dimensionless units (`—`, `%`) belong to the
-primary (metric) set.
+Unknown units are rejected at registration unless an engineering
+module has registered them via `registerUnit` (Phase 1 audit round),
+and each property's `unitSystem` is derived from the table. Values
+are stored in the declared unit. Unit *conversion* is implemented
+at registry level since 2026-12-30 (`convert`/`getValueIn`/
+`convertDelta`, A35/F18); app-level display-system switching (the
+inspector/sim-bar toggle) remains Phase 4 work. Dimensionless
+units (`—`, `%`) belong to the primary (metric) set.
 
 
 ## A35. Unit-conversion factors (registry level, 2026-12-30)
@@ -256,8 +258,13 @@ registry conversions stay consistent with existing Cv calculations.
 1055.05585/3600 W are the conventional exact watt equivalents. No
 conversion is applied implicitly: registry values remain in their
 declared unit, and conversion happens only where a caller asks
-(`convert`/`getValueIn`) — **VERIFY** against project unit
-conventions when a display toggle is added (Phase 4).
+(`convert`/`getValueIn`/`convertDelta`) — **VERIFY** against project
+unit conventions when a display toggle is added (Phase 4).
+Temperature differences use `convertDelta` (no affine offset);
+results that overflow to non-finite are rejected, never returned
+as `ok:true`. Units beyond the curated table are added by
+engineering modules through `registerUnit` rather than by editing
+the core module.
 
 
 ## Unverified items (explicit)

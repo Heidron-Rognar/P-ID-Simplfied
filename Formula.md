@@ -409,11 +409,21 @@ converted = value × factor[from] / factor[to]
 cf. F8 and `js/equipment.js`); 1 hp = 745.6998715822702 W and
 1 BTU/h = 1055.05585/3600 W (conventional exact watt equivalents).
 Dimensionless: 1 (—) = 100%. Unknown units, cross-dimension requests,
-and non-finite values fail explicitly. Registry values stay stored
-in their declared unit; conversion is on demand (`convert`,
-`getValueIn`). See Assumptions.md A34/A35.
+non-finite/non-numeric values, and overflowing results fail
+explicitly (no string coercion, no `Infinity` with `ok:true`).
+Registry values stay stored in their declared unit; conversion is
+on demand (`convert`, `getValueIn`). Temperature *differences*
+convert without the affine offset via `convertDelta` (a 5 K
+difference is a 5 °C difference and a 9 °F difference); absolute
+temperatures use `convert`. Engineering modules may extend the
+unit tables at runtime with `registerUnit(symbol, {system,
+dimension, factorToBase})` (custom temperature units are refused —
+affine conversion needs core support); the exported `UNITS` /
+`UNIT_FACTORS` are frozen snapshots refreshed on registration.
+See Assumptions.md A34/A35.
 
-Implementation: `js/deps.js` (`convert`, `UNIT_FACTORS`).
+Implementation: `js/deps.js` (`convert`, `convertDelta`,
+`registerUnit`, `UNIT_FACTORS`).
 
 
 ---

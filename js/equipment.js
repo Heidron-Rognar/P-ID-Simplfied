@@ -222,8 +222,8 @@
     var values = {};
     Object.keys(type.defaults).forEach(function (k) { values[k] = type.defaults[k]; });
     if (el.eng) Object.keys(el.eng).forEach(function (k) {
-      var v = +el.eng[k];
-      if (Object.prototype.hasOwnProperty.call(type.defaults, k) && Number.isFinite(v)) values[k] = v;
+      var v = el.eng[k];
+      if (Object.prototype.hasOwnProperty.call(type.defaults, k) && typeof v === 'number' && Number.isFinite(v)) values[k] = v;
     });
     if (type.id === 'pump-centrifugal') {
       var src = el.eng && el.eng.curveSource;
