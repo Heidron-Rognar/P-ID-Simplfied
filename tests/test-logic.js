@@ -1982,5 +1982,98 @@ ok(signsBack13.flowSignsByConnection && signsBack13.flowSignsByConnection.c1 ===
   signsBack13.flowSignsByConnection.c2 === -1,
   'flow signs follow solved direction, not drawing order (Sonnet F11)');
 
+
+/* 13B. Sonnet tertiary audit batch B — editor persistence, identity, fit, drag. */
+function editorStub13B() {
+  var ed = Object.create(Editor.prototype);
+  ed.elements = []; ed.connections = []; ed.texts = []; ed.dimensions = [];
+  ed._uid = 1; ed._connUid = 1; ed._textUid = 1; ed._dimensionUid = 1;
+  ed.selectedId = null; ed.selectedIds = []; ed.selectedConnId = null;
+  ed.selectedTextId = null; ed.selectedTextIds = []; ed.selectedPort = null;
+  ed._redo = []; ed.view = { x: 0, y: 0, zoom: 1 }; ed.sheetScale = 50; ed.scaleMmPerUnit = null;
+  ed.tempG = { innerHTML: '' };
+  ed.render = function () {}; ed.onChange = function () {}; ed.onSelect = function () {};
+  ed._pushUndo = function () {}; ed.fit = function () {}; ed._applyView = function () {}; ed.setZoom = function () {};
+  ed.statusMsg = null; ed.onStatus = function (m) { ed.statusMsg = m; };
+  return ed;
+}
+var halfEd13 = editorStub13B();
+var sentinel13B = { uid: 'keep', symbolId: 'gate-valve', x: 1, y: 1, w: 80, h: 80, rotation: 0 };
+halfEd13.elements = [sentinel13B]; halfEd13.sheetScale = 500;
+var halfThrew13 = false;
+try {
+  halfEd13.loadJSON({ elements: [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0 }, null], connections: [], texts: [], dimensions: [] });
+} catch (err13) { halfThrew13 = true; }
+ok(halfThrew13 && halfEd13.elements.length === 1 && halfEd13.elements[0] === sentinel13B && halfEd13.sheetScale === 500,
+  'malformed load throws before committing — prior drawing and scale untouched (Sonnet F18)');
+var idEd13 = editorStub13B();
+idEd13.loadJSON({ elements: [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0 }, { symbolId: 'globe-valve', x: 100, y: 0 }], connections: [], texts: [], dimensions: [] });
+var idUids13 = idEd13.elements.map(function (e) { return e.uid; });
+ok(idUids13.length === 2 && idUids13[0] !== idUids13[1] && idUids13.indexOf('el1') >= 0,
+  'minted ids never collide with explicit ids in the same file (Sonnet F18)');
+var dupIdEd13 = editorStub13B();
+dupIdEd13.loadJSON({ elements: [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0 }, { uid: 'el1', symbolId: 'globe-valve', x: 100, y: 0 }], connections: [], texts: [], dimensions: [] });
+ok(dupIdEd13.elements.length === 2 && dupIdEd13.elements[0].uid !== dupIdEd13.elements[1].uid &&
+  /duplicate/.test(dupIdEd13.statusMsg || ''),
+  'duplicate explicit ids are renumbered with a warning (Sonnet F18)');
+var orphEd13 = editorStub13B();
+orphEd13.loadJSON({
+  elements: [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0 }],
+  connections: [{ id: 'c1', fromEl: 'el1', fromPort: 'in', toEl: 'ghost', toPort: 'out' },
+                { id: 'c2', fromEl: 'el1', fromPort: 'nope', toEl: 'el1', toPort: 'in' }],
+  texts: [], dimensions: [] });
+ok(orphEd13.connections.length === 0 && /Load warnings/.test(orphEd13.statusMsg || ''),
+  'connections to ghost elements/ports are dropped at load with a warning (Sonnet E4)');
+var protoEd13 = editorStub13B();
+protoEd13.loadJSON({
+  elements: [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0, system: 'toString' }],
+  connections: [{ id: 'c1', fromEl: 'el1', fromPort: 'out', toEl: 'el1', toPort: 'in', system: '__proto__' }],
+  texts: [], dimensions: [] });
+ok(!protoEd13.elements[0].system && !protoEd13.connections[0].system &&
+  protoEd13.connectionSystem(protoEd13.connections[0]) !== '__proto__' && ({}).polluted === undefined,
+  'crafted system names (__proto__/toString) never resolve as real systems (Sonnet Low)');
+var fitEd13 = editorStub13B();
+fitEd13.fit = Editor.prototype.fit; /* stub helper no-ops fit; this lock needs the real one */
+fitEd13.svg = { getBoundingClientRect: function () { return { width: 1000, height: 800 }; } };
+fitEd13.sheetScale = 1000;
+fitEd13.elements = [{ uid: 'a', symbolId: 'gate-valve', x: 0, y: 0, w: 2000, h: 1000, rotation: 0, tag: '', label: '' }];
+fitEd13.fit();
+var fitZoomFlat13 = fitEd13.view.zoom; /* 880/2000 = 0.44; old 50/sheetScale bug gave 0.022 at 1:1000 */
+fitEd13.elements[0].rotation = 90;
+fitEd13.fit();
+var fitZoomRot13 = fitEd13.view.zoom; /* rotated bounds 1000x2000 -> 680/2000 = 0.34 */
+ok(Math.abs(fitZoomFlat13 - 0.44) < 0.01 && Math.abs(fitZoomRot13 - 0.34) < 0.01,
+  'fit zoom comes from drawing bounds (no sheet-scale shrink) and accounts for rotation (Sonnet Low)');
+var rotEd13 = editorStub13B();
+rotEd13.elements = [{ uid: 'a', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0 },
+                    { uid: 'b', symbolId: 'globe-valve', x: 100, y: 0, w: 80, h: 80, rotation: 90 }];
+rotEd13.selectedIds = ['a', 'b']; rotEd13.selectedId = null;
+rotEd13.rotateSelected();
+ok(rotEd13.elements[0].rotation === 90 && rotEd13.elements[1].rotation === 180,
+  'rotateSelected rotates every selected element in one undo step (Sonnet E9)');
+var dragEd13 = editorStub13B();
+var dragBase13 = { uid: 'a', symbolId: 'gate-valve', x: 10, y: 10, w: 80, h: 80, rotation: 0 };
+dragEd13.elements = [JSON.parse(JSON.stringify(dragBase13))];
+dragEd13._drag = { type: 'move', before: JSON.stringify({ elements: [dragBase13], connections: [], texts: [], dimensions: [],
+  scaleMmPerUnit: null, sheetScale: 50, uid: 2, connUid: 1, textUid: 1, dimensionUid: 1 }) };
+dragEd13.elements[0].x = 999; /* simulated mid-drag mutation */
+dragEd13.cancelDrag();
+ok(dragEd13.elements[0].x === 10 && dragEd13._drag === null,
+  'Escape during a drag restores the pre-drag position (cancelDrag, Sonnet Low)');
+var dupConnEd13 = editorStub13B();
+dupConnEd13.elements = [{ uid: 'a', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0 },
+                        { uid: 'b', symbolId: 'globe-valve', x: 100, y: 0, w: 80, h: 80, rotation: 0 }];
+var firstAdd13 = dupConnEd13.addConnection('a', 'out', 'b', 'in');
+var dupAdd13 = dupConnEd13.addConnection('a', 'out', 'b', 'in');
+var revAdd13 = dupConnEd13.addConnection('b', 'in', 'a', 'out');
+ok(firstAdd13 === true && dupAdd13 === false && revAdd13 === false && dupConnEd13.connections.length === 1,
+  'addConnection rejects duplicate pairs in either direction (Sonnet Low)');
+var unkEd13 = editorStub13B();
+unkEd13.loadJSON({ elements: [{ uid: 'el1', symbolId: 'no-such-symbol-xyz', x: 5, y: 5 }], connections: [], texts: [], dimensions: [] });
+var unkPorts13 = unkEd13.portsFor(unkEd13.elements[0]);
+ok(unkEd13.elements.length === 1 && unkEd13.elements[0].w === 80 && /unknown symbol/.test(unkEd13.statusMsg || '') &&
+  Array.isArray(unkPorts13) && unkPorts13.length === 0,
+  'unknown-symbol elements load as placeholders with a warning; portsFor stays safe (Sonnet F20)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

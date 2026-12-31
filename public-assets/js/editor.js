@@ -18,7 +18,7 @@
     { id: 'electrical', name: 'Electrical', color: '#e7b332' },
     { id: 'drain', name: 'Drain / waste', color: '#6f795b' }
   ];
-  var SYSTEM_MAP = {};
+  var SYSTEM_MAP = Object.create(null); /* null-prototype: crafted names like 'toString'/'__proto__' must miss */
   SYSTEMS.forEach(function (s) { SYSTEM_MAP[s.id] = s; });
 
   function syncThemePalette() {
@@ -353,15 +353,28 @@
     this._applyView(); this.onChange();
   };
   Editor.prototype.zoomBy = function (f) { this.setZoom(this.view.zoom * f); };
+  /* World-space corners of an element box, rotation-aware (a 90°
+   * rotated 200×100 symbol occupies 100×200 in world space). */
+  Editor.prototype._rotatedCorners = function (el) {
+    var w = el.w || 0, h = el.h || 0, rot = el.rotation || 0;
+    return [[0, 0], [w, 0], [w, h], [0, h]].map(function (c) {
+      var p = RT.rotatePoint(c[0], c[1], w, h, rot);
+      return { x: el.x + p.x, y: el.y + p.y };
+    });
+  };
+
   Editor.prototype.fit = function () {
     if (!this.elements.length && !this.texts.length && !this.dimensions.length) { this.view = { x: 40, y: 40, zoom: 1 }; this._applyView(); return; }
     var minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9, self = this;
     this.elements.forEach(function (el) {
-      minX = Math.min(minX, el.x); minY = Math.min(minY, el.y);
-      maxX = Math.max(maxX, el.x + el.w); maxY = Math.max(maxY, el.y + el.h);
+      self._rotatedCorners(el).forEach(function (p) {
+        minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
+        maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
+      });
       if (el.tag || el.label) {
         var labelText = (el.tag ? el.tag + '  ' : '') + (el.label || '');
-        var labelX = el.x + el.w / 2 + (el.labelOffsetX || 0), labelY = el.y + el.h + 16 + (el.labelOffsetY || 0);
+        var labelLocal = RT.rotatePoint(el.w / 2 + (el.labelOffsetX || 0), el.h + 16 + (el.labelOffsetY || 0), el.w, el.h, el.rotation || 0);
+        var labelX = el.x + labelLocal.x, labelY = el.y + labelLocal.y;
         var labelWidth = Math.max(11, labelText.length * 11 * 0.62);
         minX = Math.min(minX, labelX - labelWidth / 2); maxX = Math.max(maxX, labelX + labelWidth / 2);
         minY = Math.min(minY, labelY - 11); maxY = Math.max(maxY, labelY + 3);
@@ -387,8 +400,10 @@
       }
     });
     var r = this.svg.getBoundingClientRect(), pad = 60;
-    var scaleFactor = 50 / (this.sheetScale || 50);
-    var z = Math.min((r.width - pad * 2) / (maxX - minX || 1), (r.height - pad * 2) / (maxY - minY || 1), 2) * scaleFactor;
+    /* Fit means fit: zoom comes straight from drawing bounds vs the
+     * viewport. (A 50/sheetScale multiplier shrank drawings to 5%
+     * at 1:1000 — sheet scale is a print concept, not a viewport.) */
+    var z = Math.min((r.width - pad * 2) / (maxX - minX || 1), (r.height - pad * 2) / (maxY - minY || 1), 2);
     this.view.zoom = Math.min(20, Math.max(0.05, z));
     this.view.x = (r.width - (maxX - minX) * this.view.zoom) / 2 - minX * this.view.zoom;
     this.view.y = (r.height - (maxY - minY) * this.view.zoom) / 2 - minY * this.view.zoom;
@@ -767,16 +782,31 @@
     return copy;
   };
   Editor.prototype.rotateSelected = function () {
-    var el = this.getElement(this.selectedId); if (!el) return;
+    var uids = this.selectedIds && this.selectedIds.length ? this.selectedIds.slice()
+      : (this.selectedId ? [this.selectedId] : []);
+    if (!uids.length) return;
     this._pushUndo();
-    el.rotation = ((el.rotation + 90) % 360);
+    var self = this;
+    uids.forEach(function (uid) {
+      var el = self.getElement(uid);
+      if (el) el.rotation = ((el.rotation + 90) % 360);
+    });
     this.render(); this.onChange();
   };
   Editor.prototype.addConnection = function (fromEl, fromPort, toEl, toPort) {
-    if (fromEl === toEl && fromPort === toPort) return;
+    if (fromEl === toEl && fromPort === toPort) return false;
+    /* Reject exact duplicates in either direction BEFORE pushing
+     * undo: stacked identical pipes render as one line but corrupt
+     * topology detection and double-charge lengths in sim. */
+    var dup = this.connections.some(function (c) {
+      return (c.fromEl === fromEl && c.fromPort === fromPort && c.toEl === toEl && c.toPort === toPort) ||
+             (c.fromEl === toEl && c.fromPort === toPort && c.toEl === fromEl && c.toPort === fromPort);
+    });
+    if (dup) return false;
     this._pushUndo();
     this.connections.push({ id: 'c' + (this._connUid++), fromEl: fromEl, fromPort: fromPort, toEl: toEl, toPort: toPort });
     this.render(); this.onChange();
+    return true;
   };
   Editor.prototype.addFloatingConnection = function (fromEl, fromPort, x, y) {
     this._pushUndo();
@@ -870,13 +900,55 @@
       scaleMmPerUnit: this.scaleMmPerUnit || null, sheetScale: this.sheetScale || 50 };
   };
   Editor.prototype.loadJSON = function (data) {
-    this._pushUndo();
-    this.sheetScale = [50, 100, 500, 1000].indexOf(+data.sheetScale) >= 0 ? +data.sheetScale : 50;
-    this.scaleMmPerUnit = Number.isFinite(+data.scaleMmPerUnit) && +data.scaleMmPerUnit > 0 ? +data.scaleMmPerUnit : null;
-    this._dimensionUid = this._dimensionUid || 1;
-    this.elements = (data.elements || []).map(function (e) {
+    /* Build-then-swap (Sonnet F18): every collection is mapped into
+     * locals first — with id counters seeded past the highest explicit
+     * suffix in the file — and committed to `this` only when the whole
+     * drawing built cleanly. A malformed entry (e.g. null) therefore
+     * throws BEFORE any state (drawing, scale, undo, counters) moves.
+     * Duplicate ids are renumbered deterministically; connections to
+     * missing elements/ports are dropped with a status warning. */
+    data = data || {};
+    var warnings = [];
+    function suffixOf(id, prefix) {
+      var n = parseInt(String(id).replace(new RegExp('^' + prefix), ''), 10);
+      return Number.isFinite(n) ? n : 0;
+    }
+    function scanMax(items, prefix) {
+      var m = 0;
+      (items || []).forEach(function (it) {
+        if (it && typeof it === 'object') {
+          if (typeof it.uid === 'string') m = Math.max(m, suffixOf(it.uid, prefix));
+          if (typeof it.id === 'string') m = Math.max(m, suffixOf(it.id, prefix));
+        }
+      });
+      return m;
+    }
+    var counters = {
+      el: Math.max(this._uid || 1, scanMax(data.elements, 'el') + 1),
+      c: Math.max(this._connUid || 1, scanMax(data.connections, 'c') + 1),
+      txt: Math.max(this._textUid || 1, scanMax(data.texts, 'txt') + 1),
+      dim: Math.max(this._dimensionUid || 1, scanMax(data.dimensions, 'dim') + 1)
+    };
+    var seenIds = { el: Object.create(null), c: Object.create(null), txt: Object.create(null), dim: Object.create(null) };
+    function mintId(kind, preferred) {
+      if (typeof preferred === 'string' && preferred) {
+        if (!seenIds[kind][preferred]) { seenIds[kind][preferred] = true; return preferred; }
+        warnings.push('duplicate ' + kind + ' id "' + preferred + '" renumbered');
+      }
+      var id;
+      do { id = kind + (counters[kind]++); } while (seenIds[kind][id]);
+      seenIds[kind][id] = true;
+      return id;
+    }
+    var warnedUnknownSymbol = Object.create(null);
+    var newElements = (data.elements || []).map(function (e) {
       var sym = SYM.byId(e.symbolId);
-      var el = { uid: e.uid || ('el' + (this._uid++)), symbolId: e.symbolId,
+      var uid = mintId('el', e.uid);
+      if (!sym && !warnedUnknownSymbol[String(e.symbolId)]) {
+        warnedUnknownSymbol[String(e.symbolId)] = true;
+        warnings.push('unknown symbol "' + String(e.symbolId) + '" — element ' + uid + ' shown as placeholder');
+      }
+      var el = { uid: uid, symbolId: e.symbolId,
                  x: Number.isFinite(+e.x) ? +e.x : 0, y: Number.isFinite(+e.y) ? +e.y : 0,
                  rotation: snapRotation(e.rotation), tag: e.tag || '', label: e.label || (sym ? sym.name : ''),
                  labelOffsetX: Number.isFinite(+e.labelOffsetX) ? +e.labelOffsetX : 0,
@@ -895,16 +967,16 @@
       copyUnknownFields(e, el, { uid: 1, symbolId: 1, x: 1, y: 1, rotation: 1, tag: 1, label: 1,
         labelOffsetX: 1, labelOffsetY: 1, w: 1, h: 1, ports: 1, system: 1, engType: 1, eng: 1 });
       return el;
-    }, this);
-    this.texts = (data.texts || []).map(function (item) {
-      var text = { id: item.id || ('txt' + (this._textUid++)), x: +item.x || 0, y: +item.y || 0,
+    });
+    var newTexts = (data.texts || []).map(function (item) {
+      var text = { id: mintId('txt', item.id), x: +item.x || 0, y: +item.y || 0,
         text: String(item.text || ''), fontSize: Math.max(8, Math.min(96, +item.fontSize || 16)),
         color: /^#[0-9a-f]{6}$/i.test(item.color || '') ? item.color : THEME.ink };
       copyUnknownFields(item, text, { id: 1, x: 1, y: 1, text: 1, fontSize: 1, color: 1 });
       return text;
-    }, this);
-    this.dimensions = (data.dimensions || []).map(function (d) {
-      var dimension = { id: d.id || ('dim' + (this._dimensionUid++)), x1: +d.x1 || 0, y1: +d.y1 || 0,
+    });
+    var newDimensions = (data.dimensions || []).map(function (d) {
+      var dimension = { id: mintId('dim', d.id), x1: +d.x1 || 0, y1: +d.y1 || 0,
         x2: +d.x2 || 0, y2: +d.y2 || 0, orientation: d.orientation === 'vertical' ? 'vertical' : (d.orientation === 'horizontal' ? 'horizontal' : null),
         offsetX: +d.offsetX || 0, offsetY: +d.offsetY || 0,
         valueMm: Number.isFinite(+d.valueMm) && +d.valueMm > 0 ? +d.valueMm : 0,
@@ -915,12 +987,9 @@
       copyUnknownFields(d, dimension, { id: 1, x1: 1, y1: 1, x2: 1, y2: 1, orientation: 1,
         offsetX: 1, offsetY: 1, valueMm: 1, valueOverride: 1, anchor1: 1, anchor2: 1 });
       return dimension;
-    }, this);
-    this._dimensionUid = Math.max(this._dimensionUid, this.dimensions.reduce(function (next, d) {
-      var n = parseInt(String(d.id).replace(/^dim/, ''), 10); return Number.isFinite(n) ? Math.max(next, n + 1) : next;
-    }, 1));
-    this.connections = (data.connections || []).map(function (c) {
-      var conn = { id: c.id || ('c' + (this._connUid++)), fromEl: c.fromEl, fromPort: c.fromPort,
+    });
+    var newConnections = (data.connections || []).map(function (c) {
+      var conn = { id: mintId('c', c.id), fromEl: c.fromEl, fromPort: c.fromPort,
                    toEl: c.toEl || null, toPort: c.toPort || null };
       if (c.label) conn.label = String(c.label);
       var sizeDN = normalizeDN(c.sizeDN);
@@ -939,18 +1008,55 @@
         sizeDN: 1, system: 1, angle: 1, routeOffset: 1, routeShiftX: 1, routeShiftY: 1,
         reversed: 1, arrowMode: 1, endX: 1, endY: 1 });
       return conn;
-    }, this);
-    /* Resume sequential ids past the highest loaded suffix. Counting
-     * elements/connections is unsafe: a drawing with deletions (el1, el3)
-     * would otherwise mint a duplicate el3/c1 on the next edit. */
-    this._uid = Math.max(this._uid || 1, this.elements.reduce(function (next, el) {
-      var n = parseInt(String(el.uid).replace(/^el/, ''), 10); return Number.isFinite(n) ? Math.max(next, n + 1) : next;
-    }, 1));
-    this._connUid = Math.max(this._connUid || 1, this.connections.reduce(function (next, c) {
-      var n = parseInt(String(c.id).replace(/^c/, ''), 10); return Number.isFinite(n) ? Math.max(next, n + 1) : next;
-    }, 1));
-    this._textUid = Math.max(this._textUid, this.texts.reduce(function (next, item) { var n = parseInt(String(item.id).replace(/^txt/, ''), 10); return Number.isFinite(n) ? Math.max(next, n + 1) : next; }, 1));
+    });
+    /* Orphan connections (missing element or port) cannot be drawn or
+     * selected but used to linger and pollute counts/sim inputs —
+     * drop them with a warning instead (forward references within the
+     * same file are fine: elements are already built above). */
+    var elByUid = Object.create(null);
+    newElements.forEach(function (el) { elByUid[el.uid] = el; });
+    function portExists(el, portId) {
+      if (!el || typeof portId !== 'string') return false;
+      var ports = Array.isArray(el.ports) ? el.ports : (SYM.byId(el.symbolId) ? SYM.byId(el.symbolId).ports : []);
+      return ports.some(function (p) { return p.id === portId; });
+    }
+    var keptConnections = [];
+    newConnections.forEach(function (c) {
+      var from = elByUid[c.fromEl];
+      if (!from) { warnings.push('dropped connection ' + c.id + ' (source element missing)'); return; }
+      if (c.toEl == null) {
+        if (Number.isFinite(c.endX) && Number.isFinite(c.endY)) keptConnections.push(c);
+        else warnings.push('dropped connection ' + c.id + ' (floating end has no coordinates)');
+        return;
+      }
+      var to = elByUid[c.toEl];
+      if (!to) { warnings.push('dropped connection ' + c.id + ' (target element missing)'); return; }
+      /* Stored port ids must exist; a MISSING port id is a legacy
+       * file (toJSON omits unspecified ports) and is kept verbatim. */
+      if ((typeof c.fromPort === 'string' && !portExists(from, c.fromPort)) ||
+          (typeof c.toPort === 'string' && !portExists(to, c.toPort))) {
+        warnings.push('dropped connection ' + c.id + ' (port missing on an element)');
+        return;
+      }
+      keptConnections.push(c);
+    });
+    /* Commit: one undo checkpoint for the whole load, then swap. */
+    this._pushUndo();
+    this.sheetScale = [50, 100, 500, 1000].indexOf(+data.sheetScale) >= 0 ? +data.sheetScale : 50;
+    this.scaleMmPerUnit = Number.isFinite(+data.scaleMmPerUnit) && +data.scaleMmPerUnit > 0 ? +data.scaleMmPerUnit : null;
+    this.elements = newElements;
+    this.texts = newTexts;
+    this.dimensions = newDimensions;
+    this.connections = keptConnections;
+    this._uid = counters.el;
+    this._connUid = counters.c;
+    this._textUid = counters.txt;
+    this._dimensionUid = counters.dim;
     this.clearSelection(); this.fit();
+    if (warnings.length && typeof this.onStatus === 'function') {
+      this.onStatus('Load warnings: ' + warnings.slice(0, 3).join('; ') +
+        (warnings.length > 3 ? ' (+' + (warnings.length - 3) + ' more)' : ''));
+    }
   };
 
   /* ---------- rendering ---------- */
@@ -1052,7 +1158,31 @@
     // elements
     this.elsG.innerHTML = '';
     this.elements.forEach(function (el) {
-      var sym = SYM.byId(el.symbolId); if (!sym) return;
+      var sym = SYM.byId(el.symbolId);
+      if (!sym) {
+        /* Unknown symbol (file from another library version): draw a
+         * labelled placeholder so the element stays visible and
+         * selectable instead of silently vanishing. */
+        var pg = document.createElementNS(SVGNS, 'g');
+        pg.setAttribute('transform', 'translate(' + el.x + ' ' + el.y + ') rotate(' + (el.rotation || 0) + ' ' + ((el.w || 80) / 2) + ' ' + ((el.h || 80) / 2) + ')');
+        pg.setAttribute('data-uid', el.uid);
+        pg.setAttribute('class', 'pid-element pid-unknown-symbol' + (self.selectedIds.indexOf(el.uid) >= 0 ? ' selected' : ''));
+        pg.style.cursor = 'move';
+        var pbox = document.createElementNS(SVGNS, 'rect');
+        pbox.setAttribute('x', 0); pbox.setAttribute('y', 0);
+        pbox.setAttribute('width', el.w || 80); pbox.setAttribute('height', el.h || 80);
+        pbox.setAttribute('fill', 'none'); pbox.setAttribute('stroke', THEME.orange);
+        pbox.setAttribute('stroke-dasharray', '6 4'); pbox.setAttribute('stroke-width', '1.5');
+        pg.appendChild(pbox);
+        var pcap = document.createElementNS(SVGNS, 'text');
+        pcap.setAttribute('x', (el.w || 80) / 2); pcap.setAttribute('y', (el.h || 80) / 2 + 4);
+        pcap.setAttribute('text-anchor', 'middle'); pcap.setAttribute('fill', THEME.ink);
+        pcap.setAttribute('font-size', '14');
+        pcap.textContent = '?';
+        pg.appendChild(pcap);
+        self.elsG.appendChild(pg);
+        return;
+      }
       var g = document.createElementNS(SVGNS, 'g');
       g.setAttribute('transform', 'translate(' + el.x + ' ' + el.y + ') rotate(' + (el.rotation || 0) + ' ' + (el.w / 2) + ' ' + (el.h / 2) + ')');
       g.setAttribute('data-uid', el.uid);
@@ -1635,6 +1765,27 @@
     return best;
   };
 
+  /* Cancel an in-progress drag (Escape): restore the pre-drag
+   * snapshot. _onUp pushes the undo entry only on drop, so without
+   * this the object stays moved with no undo. Pan restores the view;
+   * drags without a snapshot (marquee) just clear. */
+  Editor.prototype.cancelDrag = function () {
+    var drag = this._drag;
+    if (!drag) return;
+    this._drag = null;
+    if (this.tempG) this.tempG.innerHTML = '';
+    if (drag.type === 'pan') {
+      this.view.x = drag.viewX; this.view.y = drag.viewY; this._applyView();
+      return;
+    }
+    if (drag.before) {
+      this._redo = [];
+      this._restore(drag.before);
+    } else {
+      this.render();
+    }
+  };
+
   Editor.prototype._onUp = function (e) {
     if (!this._drag) return;
     if (this._drag.type === 'component-label-move') {
@@ -1661,7 +1812,12 @@
       var top = Math.min(startPoint.y, endPoint.y), bottom = Math.max(startPoint.y, endPoint.y);
       this.tempG.innerHTML = '';
       if (Math.hypot(endPoint.x - startPoint.x, endPoint.y - startPoint.y) > 5) {
-        var selectedUids = this.elements.filter(function (el) { return el.x <= right && el.x + el.w >= left && el.y <= bottom && el.y + el.h >= top; }).map(function (el) { return el.uid; });
+        var selectedUids = this.elements.filter(function (el) {
+          var cs = this._rotatedCorners(el);
+          var xs = cs.map(function (p) { return p.x; }), ys = cs.map(function (p) { return p.y; });
+          return Math.max.apply(null, xs) >= left && Math.min.apply(null, xs) <= right &&
+                 Math.max.apply(null, ys) >= top && Math.min.apply(null, ys) <= bottom;
+        }, this).map(function (el) { return el.uid; });
         var selectedTextIds = this.texts.filter(function (item) {
           var size = item.fontSize || 16, width = Math.max(size, String(item.text || '').length * size * 0.62);
           return item.x <= right && item.x + width >= left && item.y >= top && item.y - size <= bottom;

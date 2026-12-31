@@ -106,3 +106,48 @@ each was fixed. Read before touching editor duplicate/undo/load paths.
   phantom bends in the aligned case. (Related: non-finite route
   points yield 0 bends silently in `bendWeight` — app inputs are
   editor-routed finite points; noted, not changed.)
+
+## Sonnet tertiary audit batch B (2026-12-31, §13B) — editor persistence & fit
+
+- **F18 loadJSON half-loaded, then threw.** Symptom: `{elements:
+  [valid, null]}` threw mid-map — element list emptied, sheetScale
+  reset, undo already pushed; app showed a bare alert over a
+  mutated drawing. Cause: in-place mutation while mapping.
+  Fix: build-then-swap — all collections map into locals first
+  (id counters seeded past the highest explicit suffix in the
+  file), committed only on complete success; one undo checkpoint
+  per load. Legacy connections without stored port ids are kept
+  verbatim (toJSON omits unspecified ports). Lock: §13B.
+  Commit: this commit.
+- **ID collisions (E2/E3, part of F18).** Explicit `el1` plus a
+  missing uid minted a second `el1`; duplicate explicit ids passed
+  through unchanged. Fix: counter seeding + seen-set minting with
+  renumber warnings. Lock: §13B.
+- **Orphan connections persisted (E4, part of F18).** Connections
+  to ghost elements/ports lingered undrawable and polluted sim
+  inputs. Fix: dropped at load with a status warning. Lock: §13B.
+- **Crafted system names (Low).** `SYSTEM_MAP` was a plain object:
+  `__proto__`/`toString` read as inherited members and were
+  accepted as systems end-to-end. Fix: null-prototype map.
+  Lock: §13B.
+- **addConnection duplicates (Low).** The same pair (either
+  direction) stacked silently; topology/sim double-charged
+  lengths. Fix: rejected via `return false` before any undo push.
+  Lock: §13B.
+- **Multi-select rotate no-op (E9).** `rotateSelected` used
+  `selectedId` only. Fix: rotates all `selectedIds`, one undo
+  step. Lock: §13B.
+- **Escape mid-drag lost the undo entry (Low).** `_onUp` pushes
+  undo only on drop, so Escape left the object moved with no undo.
+  Fix: `cancelDrag()` restores the pre-drag snapshot (keyboard
+  wiring in batch C). Lock: §13B (editor half).
+- **fit() sheet-scale shrink + rotation-blind bounds (Low).**
+  Symptom: zoom × 50/sheetScale (5% at 1:1000); bounds ignored
+  element rotation. Fix: zoom from drawing-vs-viewport only;
+  rotation-aware corners for fit and the marquee hit test.
+  Lock: §13B.
+- **Unknown-symbol elements vanished in render (F20, editor
+  half).** Elements whose symbol failed to resolve were skipped
+  silently. Fix: dashed '?' placeholder, still selectable. Load
+  side (80×80 + warning) locked in §13B; render path is DOM-only.
+  Inspector guard: batch C.
