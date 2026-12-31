@@ -260,8 +260,12 @@
         });
         if (outsValid) return finish('skipped', 'inputs unchanged since last successful run');
       }
-      /* 4. Mark outputs calculating, then run with declared-input reads. */
-      calc.outputs.forEach(function (o) { registry.setStatus(o, 'calculating'); });
+      /* 4. Run with declared-input reads. Outputs are intentionally
+       * NOT marked 'calculating' first (audit A2): execution is
+       * synchronous, so no observer can act on the intermediate
+       * status, and churn would only defeat the registry's
+       * idempotent-write path where it applies. The trace is the
+       * run's observability surface; statuses change on write/error. */
       var inputsSet = Object.create(null);
       calc.inputs.forEach(function (pid) { inputsSet[pid] = true; });
       var ctx = {

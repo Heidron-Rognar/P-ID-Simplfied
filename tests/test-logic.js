@@ -3172,6 +3172,43 @@ var goneTrace40 = sched40b.runCalculation('bc2').trace;
 ok(goneTrace40.status === 'error' && /not registered/.test(goneTrace40.errors[0]),
   'unregistered output is an error trace, never misreported as cycle-blocked (A1 lock)');
 
+/* §41 Phase 3 audit A2 — trace integrity: snapshots are isolated
+ * clones in both directions; cap drops oldest; same-value rewrites
+ * (input changed, output coincidentally equal) stay ok and leave
+ * downstream valid. */
+var reg41 = DEPS.createRegistry();
+reg41.registerProperty({ id: 'inp', classification: 'input', dataType: 'object', defaultValue: { deep: { v: 1 } } });
+reg41.registerProperty({ id: 'out', classification: 'derived', dataType: 'object' });
+var sched41 = SCHED.createScheduler(reg41);
+var held41 = null;
+sched41.registerCalculation('oc', { inputs: ['inp'], outputs: ['out'], run: function (ctx) {
+  var got = ctx.get('inp');
+  got.deep.v = 555;
+  held41 = { result: got.deep.v };
+  return held41;
+} });
+sched41.runCalculation('oc');
+held41.result = 999;
+var trace41 = sched41.traceFor('out');
+ok(trace41.inputs.inp.value.deep.v === 1 && trace41.outputs.out.value.result === 555 &&
+  reg41.getValue('inp').deep.v === 1 && reg41.getValue('out').result === 555,
+  'trace snapshots and registry values are clone-isolated from run-fn mutation (A2 lock)');
+var reg41b = DEPS.createRegistry();
+reg41b.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+reg41b.registerProperty({ id: 'b', classification: 'derived', dataType: 'number' });
+reg41b.registerProperty({ id: 'c', classification: 'derived', dataType: 'number' });
+var sched41b = SCHED.createScheduler(reg41b);
+sched41b.registerCalculation('clamp', { inputs: ['a'], outputs: ['b'], run: function () { return 10; } });
+sched41b.registerCalculation('cc', { inputs: ['b'], outputs: ['c'], run: function (ctx) { return ctx.get('b') + 1; } });
+sched41b.runAll();
+reg41b.setValue('a', 2);
+var clampTrace41 = sched41b.runCalculation('clamp').trace;
+ok(clampTrace41.status === 'ok' && clampTrace41.outputs.b.value === 10,
+  'same-value rewrite after input change traces ok (A2 lock)');
+sched41b.runAll();
+ok(reg41b.getProperty('c').status === 'valid' && reg41b.getValue('c') === 11,
+  'downstream ends valid after a same-value rewrite chain (A2 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
