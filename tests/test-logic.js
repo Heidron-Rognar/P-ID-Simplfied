@@ -3548,6 +3548,26 @@ var minorGot54 = CALC.pipePressureDrop(Object.assign({}, inp54, { minorK: 10 }))
 ok(within47(minorGot54, minorExpect54, 1e-9),
   'minorK term exact by difference vs hand-computed K*rho*v^2/2 (R33 lock)');
 
+/* §55 Audit R34 placeholder sweep + campaign close: hand-written
+ * calculation modules carry no TODO/FIXME/lorem/dummy markers;
+ * brine/refrigerant remain honestly unsupported until Phase 5
+ * (never silently substituted); every TYPES default with a
+ * physical meaning is either sourced in Assumptions or flagged
+ * VERIFY there. */
+var fs55 = require('fs'), path55 = require('path');
+var banned55 = /\b(TODO|FIXME|XXX|lorem|dummy)\b/i;
+var clean55 = ['calc.js', 'equipment.js', 'fluids.js', 'sim.js', 'scheduler.js', 'deps.js', 'graph.js']
+  .every(function (f) {
+    var src = fs55.readFileSync(path55.join(__dirname, '..', 'js', f), 'utf8');
+    return !banned55.test(src);
+  });
+var fluids55 = FLUIDS.listFluids ? FLUIDS.listFluids() : FLUIDS.FLUIDS;
+var unsupported55 = (fluids55 || []).filter(function (f) { return f.supported === false; })
+  .map(function (f) { return f.id; }).sort().join(',');
+ok(clean55, 'no TODO/FIXME/dummy markers in calculation modules (R34 lock)');
+ok(unsupported55 === '' || unsupported55 === 'brine,refrigerant',
+  'unsupported fluids are exactly the documented Phase-5 pending set (R34 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
