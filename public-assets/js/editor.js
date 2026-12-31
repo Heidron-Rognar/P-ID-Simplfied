@@ -180,6 +180,8 @@
     this.selectedTextIds = [];
     this.view = { x: 40, y: 40, zoom: 1 };
     this._uid = 1;
+    this._drawingSeq = 0;
+    this.drawingId = 'drawing-0'; /* Phase 4 (A44): generation id, new per load/clear, carried by undo snapshots */
     this._connUid = 1;
     this._textUid = 1;
     this._undo = [];
@@ -941,16 +943,28 @@
     var oldSheetScale = this.sheetScale || 50;
     this._pushUndo();
     this.elements = []; this.connections = []; this.texts = []; this.dimensions = []; this.scaleMmPerUnit = null; this.sheetScale = 50;
+    this._newDrawingId();
     if (oldSheetScale !== 50) this.setZoom(this.view.zoom * oldSheetScale / 50);
     this.clearSelection();
     this.render(); this.onChange();
   };
 
   /* ---------- undo / redo ---------- */
+  /* New drawing generation (Phase 4, A44): loadJSON/clearAll mint a
+   * fresh id; snapshots carry the sequence so undo/redo restores the
+   * identity too. The adapter clears its registry when the id
+   * changes under refresh() — same-id ports in a different drawing
+   * must never inherit values across an undo (He-Lite finding 2). */
+  Editor.prototype._newDrawingId = function () {
+    this._drawingSeq = (typeof this._drawingSeq === 'number' && Number.isFinite(this._drawingSeq)) ? this._drawingSeq + 1 : 1;
+    this.drawingId = 'drawing-' + this._drawingSeq;
+    return this.drawingId;
+  };
   Editor.prototype._snapshot = function () {
     return JSON.stringify({ elements: this.elements, connections: this.connections, texts: this.texts, dimensions: this.dimensions || [],
       scaleMmPerUnit: this.scaleMmPerUnit || null, sheetScale: this.sheetScale || 50,
-      uid: this._uid, connUid: this._connUid, textUid: this._textUid, dimensionUid: this._dimensionUid || 1 });
+      uid: this._uid, connUid: this._connUid, textUid: this._textUid, dimensionUid: this._dimensionUid || 1,
+      drawingSeq: this._drawingSeq || 0 });
   };
   Editor.prototype._pushUndo = function () {
     this._undo.push(this._snapshot());
@@ -968,6 +982,8 @@
     this.sheetScale = [50, 100, 500, 1000].indexOf(+s.sheetScale) >= 0 ? +s.sheetScale : 50;
     this.scaleMmPerUnit = Number.isFinite(+s.scaleMmPerUnit) && +s.scaleMmPerUnit > 0 ? +s.scaleMmPerUnit : null;
     this._uid = s.uid; this._connUid = s.connUid; this._textUid = s.textUid || 1; this._dimensionUid = s.dimensionUid || 1;
+    this._drawingSeq = (typeof s.drawingSeq === 'number' && Number.isFinite(s.drawingSeq)) ? s.drawingSeq : 0;
+    this.drawingId = 'drawing-' + this._drawingSeq;
     this.selectedId = null; this.selectedIds = []; this.selectedConnId = null; this.selectedTextId = null; this.selectedTextIds = []; this.selectedPort = null; this.selectedDimensionId = null;
     if (oldSheetScale !== this.sheetScale) this.setZoom(this.view.zoom * oldSheetScale / this.sheetScale);
     this.render(); this.onChange(); this.onSelect();
@@ -1172,6 +1188,7 @@
     this.dimensions = newDimensions;
     this.connections = keptConnections;
     this._uid = counters.el;
+    this._newDrawingId();
     this._connUid = counters.c;
     this._textUid = counters.txt;
     this._dimensionUid = counters.dim;

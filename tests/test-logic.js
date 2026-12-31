@@ -3055,6 +3055,7 @@ ok(fComplete37 && aComplete37 && citationsOk37,
  * dependency order with mandatory provenance, freshness re-check,
  * per-calculation error isolation, and trace records (A41). */
 var SCHED = require('../js/scheduler.js');
+var ADAPTER = require('../js/adapter.js');
 var reg38 = DEPS.createRegistry();
 reg38.registerProperty({ id: 'a', classification: 'input', dataType: 'number', unit: 'm3/h', defaultValue: 2 });
 reg38.registerProperty({ id: 'b', classification: 'input', dataType: 'number', unit: 'm3/h', defaultValue: 3 });
@@ -4017,6 +4018,212 @@ ok(JSON.stringify(reg61g.getProperty('o').dependsOn) === '["c"]' &&
   SIM.computeConnections([{ id: 'c1', floating: false, fromEl: 'el1', toEl: 'el2', points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] }],
     { fluidId: 'water', temperatureC: 20, flowM3h: 10, scaleMmPerUnit: 10, defaultDiameterMm: Infinity }).computedCount === 1,
   'stale baseline cannot clobber a re-registered property; EG 0vol% freezes at 0; huge-diameter velocity/reynolds nonzero; Infinity default diameter falls back (QA #16/#17/QL lock)');
+
+/* §62 Phase 4 slice 1 — drawing adapter: port-property id scheme
+ * (B0-7), registry lifecycle (clear on load B0-6, diff refresh on
+ * edits/undo restores), junk-tolerant sync. See Assumptions A44. */
+ok(ADAPTER.portPropertyId('el1', 'discharge') === 'port:el1:discharge' &&
+  JSON.stringify(ADAPTER.parsePortPropertyId('port:el1:discharge')) === '{"uid":"el1","portId":"discharge"}' &&
+  ADAPTER.parsePortPropertyId(ADAPTER.portPropertyId('el:1 x', 'in:out')) !== null &&
+  ADAPTER.parsePortPropertyId(ADAPTER.portPropertyId('el:1 x', 'in:out')).uid === 'el:1 x' &&
+  ADAPTER.parsePortPropertyId(ADAPTER.portPropertyId('el:1 x', 'in:out')).portId === 'in:out' &&
+  ADAPTER.parsePortPropertyId('port:onlyone') === null &&
+  ADAPTER.parsePortPropertyId('el:el1') === null &&
+  ADAPTER.parsePortPropertyId(42) === null &&
+  ADAPTER.parsePortPropertyId(null) === null &&
+  ADAPTER.elementPropertyId('el1') === 'el:el1' &&
+  ADAPTER.parseElementPropertyId('el:el1').uid === 'el1' &&
+  ADAPTER.portPropertyId('', 'in') === null &&
+  ADAPTER.portPropertyId('el1', '') === null &&
+  ADAPTER.scenarioPropertyId('design day') === 'scenario:design%20day' &&
+  ADAPTER.parseScenarioPropertyId('scenario:design%20day').name === 'design day',
+  'port/element/scenario property id scheme round-trips separator-bearing segments and rejects junk (B0-7 lock)');
+ok(ADAPTER.portLabel('chiller', 'out').label === 'CHWS' && ADAPTER.portLabel('chiller', 'out').role === 'supply' &&
+  ADAPTER.portLabel('chiller', 'in').label === 'CHWR' && ADAPTER.portLabel('chiller', 'in').role === 'return' &&
+  ADAPTER.portLabel('centrifugal-pump', 'suction').role === 'suction' &&
+  ADAPTER.portLabel('centrifugal-pump', 'discharge').role === 'discharge' &&
+  ADAPTER.portLabel('tee', 'branch').role === 'port',
+  'chiller CHWS/CHWR presets and generic port roles (Research §5/§11)');
+function fakeEditor62(elements) {
+  return { elements: elements, portsFor: function (el) {
+    if (Array.isArray(el.ports)) return el.ports;
+    var sym = SYM.byId(el.symbolId);
+    return sym ? sym.ports : [];
+  } };
+}
+var ed62 = fakeEditor62([
+  { uid: 'el1', symbolId: 'centrifugal-pump' },
+  { uid: 'el2', symbolId: 'chiller' },
+  { uid: 'el3', symbolId: 'tee', ports: [{ id: 'a' }, { id: 'custom-1' }, { id: 7 }, null] },
+  null, { symbolId: 'chiller' },
+  { uid: 'el1', symbolId: 'chiller' }
+]);
+var ad62 = ADAPTER.createAdapter();
+var load62 = ad62.attach(ed62);
+var chws62 = ad62.getPortProperty('el2', 'out');
+var pumpPorts62 = ad62.portProperties().filter(function (r) { return r.ownerId === 'el1'; });
+ok(ad62.usable && load62.ok && ad62.scheduler !== null &&
+  chws62 && chws62.name === 'CHWS' && chws62.classification === 'input' &&
+  ad62.getPortProperty('el2', 'in').name === 'CHWR' &&
+  pumpPorts62.length === 3 &&
+  ad62.getPortProperty('el3', 'a') !== null && ad62.getPortProperty('el3', 'custom-1') !== null &&
+  load62.skipped.length >= 3 &&
+  ad62.scheduler.runAll().counts.ok === 0,
+  'attach registers symbol + custom ports with labels, skips junk/duplicate elements, scheduler live with no calcs yet (P4 slice-1 lock)');
+/* B0-6: a new drawing load clears — same recycled uid gets a fresh property. */
+ad62.registry.setValue(ADAPTER.portPropertyId('el2', 'out'), 7);
+var ed62b = fakeEditor62([{ uid: 'el2', symbolId: 'chiller' }]);
+ad62.loadDrawing(ed62b);
+var afterLoad62 = ad62.getPortProperty('el2', 'out');
+ok(afterLoad62 && afterLoad62.hasValue === false && ad62.getPortProperty('el1', 'suction') === null,
+  'loadDrawing clears the previous drawing before registering (recycled uids never resurrect values, B0-6 lock)');
+/* Diff refresh: value preserved across same-drawing edits and undo-style restores. */
+ad62.registry.setValue(ADAPTER.portPropertyId('el2', 'out'), 9);
+var refresh62a = ADAPTER.createAdapter().refresh();
+ok(refresh62a.ok === false, 'refresh without attach refuses honestly');
+ad62.attach(ed62b);
+ad62.registry.setValue(ADAPTER.portPropertyId('el2', 'out'), 9);
+ed62b.elements = ed62b.elements.concat([{ uid: 'el9', symbolId: 'centrifugal-pump' }]);
+var refresh62b = ad62.refresh();
+var refresh62c = ad62.refresh();
+ok(refresh62b.ok && refresh62b.unchanged === false && ad62.getPortProperty('el9', 'discharge') !== null &&
+  ad62.registry.getValue(ADAPTER.portPropertyId('el2', 'out')) === 9 &&
+  refresh62c.ok && refresh62c.unchanged === true,
+  'diff refresh registers new ports, preserves values, and no-ops when topology is unchanged');
+ed62b.elements = [{ uid: 'el2', symbolId: 'chiller' }]; /* undo-style snapshot restore */
+var refresh62d = ad62.refresh();
+ok(refresh62d.ok && ad62.getPortProperty('el9', 'discharge') === null &&
+  ad62.registry.getValue(ADAPTER.portPropertyId('el2', 'out')) === 9,
+  'snapshot restore resyncs topology (removed element ports unregistered) without replaying edits');
+var hostileEl62 = new Proxy({}, { get: function (t, k) { if (k === 'uid') throw new Error('nope'); return t[k]; } });
+var ed62c = fakeEditor62([{ uid: 'el5', symbolId: 'chiller' }, hostileEl62]);
+var ad62b = ADAPTER.createAdapter();
+var loadHostile62 = null, hostileThrew62 = false;
+try { loadHostile62 = ad62b.loadDrawing(ed62c); } catch (e) { hostileThrew62 = true; }
+ok(!hostileThrew62 && loadHostile62.ok && ad62b.getPortProperty('el5', 'out') !== null && loadHostile62.skipped.length >= 1,
+  'hostile element shapes degrade to skipped entries, never throw (P4 slice-1 lock)');
+
+/* §63 He-1 audit of the Phase 4 slice-1 adapter (Gemini-style repro
+ * pass, PR #38): per-element atomic sync — a hostile element
+ * (throwing symbolId/port getter, throwing portsFor, hostile
+ * arrays) skips whole with a reason instead of aborting the sync;
+ * lone-surrogate uids survive the id codec; duplicate ports are
+ * recorded; the refresh signature is only trusted when it matches
+ * ACTUAL registry state, and partial failures invalidate it so the
+ * next refresh repairs instead of claiming "unchanged" forever. */
+function fakeEd63(elements, portsFor) {
+  return { elements: elements, portsFor: portsFor || function (el) { return Array.isArray(el.ports) ? el.ports : []; } };
+}
+var evilSym63 = {};
+Object.defineProperty(evilSym63, 'uid', { value: 'elBad' });
+Object.defineProperty(evilSym63, 'symbolId', { get: function () { throw new Error('sym boom'); } });
+var ad63a = ADAPTER.createAdapter();
+var load63a = ad63a.loadDrawing(fakeEd63([
+  { uid: 'el1', symbolId: 'chiller', ports: [{ id: 'out' }] }, evilSym63,
+  { uid: 'el2', symbolId: 'chiller', ports: [{ id: 'out' }] }]));
+var ed63b = fakeEd63([{ uid: 'el1', symbolId: 'chiller' }, { uid: 'el2', symbolId: 'chiller' }],
+  function (el) { if (el.uid === 'el2') throw new Error('pf boom'); return [{ id: 'out' }]; });
+var ad63b = ADAPTER.createAdapter();
+var load63b = ad63b.loadDrawing(ed63b);
+ok(load63a.ok && ad63a.getPortProperty('el1', 'out') !== null && ad63a.getPortProperty('el2', 'out') !== null &&
+  load63a.skipped.some(function (x) { return x.uid === 'elBad'; }) &&
+  load63b.ok && ad63b.getPortProperty('el1', 'out') !== null &&
+  load63b.skipped.some(function (x) { return x.uid === 'el2'; }),
+  'hostile element (throwing symbolId / throwing portsFor) skips whole with reason; neighbours still register (He-1 H1/H2 lock)');
+var surrUid63 = 'el\ud800x';
+var surrId63 = ADAPTER.portPropertyId(surrUid63, 'in:out');
+var ad63c = ADAPTER.createAdapter();
+var load63c = ad63c.loadDrawing(fakeEd63([{ uid: surrUid63, symbolId: 'chiller', ports: [{ id: 'in:out' }] }]));
+ok(surrId63 !== null && ADAPTER.parsePortPropertyId(surrId63).uid === surrUid63 &&
+  ADAPTER.parsePortPropertyId(surrId63).portId === 'in:out' &&
+  ADAPTER.parsePortPropertyId(ADAPTER.portPropertyId('%u0041', 'in')).uid === '%u0041' &&
+  load63c.ok && ad63c.getPortProperty(surrUid63, 'in:out') !== null,
+  'lone-surrogate uids round-trip via %u codec fallback and register (He-1 H3 lock)');
+var ad63d = ADAPTER.createAdapter();
+var load63d = ad63d.loadDrawing(fakeEd63([{ uid: 'el1', symbolId: 'tee', ports: [{ id: 'a' }, { id: 'a' }, { id: 'b' }] }]));
+var hostilePorts63 = [{ id: 'a' }];
+Object.defineProperty(hostilePorts63, '1', { get: function () { throw new Error('pidx'); } });
+hostilePorts63.length = 2;
+var hostileEls63 = [{ uid: 'el9', symbolId: 'chiller', ports: hostilePorts63 }];
+Object.defineProperty(hostileEls63, '1', { get: function () { throw new Error('idx boom'); } });
+hostileEls63.length = 2;
+var ad63e = ADAPTER.createAdapter();
+var load63e = ad63e.loadDrawing(fakeEd63(hostileEls63));
+ok(load63d.skipped.some(function (x) { return /duplicate port/.test(x.reason || ''); }) &&
+  load63e.ok && ad63e.getPortProperty('el9', 'a') !== null,
+  'duplicate ports recorded; hostile array indexes degrade per-entry, readable ports still register (He-1 H4/H6/H7 lock)');
+var ed63f = fakeEd63([{ uid: 'el1', symbolId: 'chiller', ports: [{ id: 'out' }] }]);
+var ad63f = ADAPTER.createAdapter();
+ad63f.attach(ed63f);
+ad63f.registry.unregisterProperty(ADAPTER.portPropertyId('el1', 'out'));
+var origReg63 = ad63f.registry.registerProperty, failOnce63 = true;
+ad63f.registry.registerProperty = function (d) {
+  if (failOnce63) { failOnce63 = false; return { ok: false, error: 'forced' }; }
+  return origReg63(d);
+};
+var ref63a = ad63f.refresh();
+ad63f.registry.registerProperty = origReg63;
+var ref63b = ad63f.refresh();
+ok(ref63a.ok && ref63a.unchanged === false && ref63b.ok && ad63f.getPortProperty('el1', 'out') !== null,
+  'externally unregistered port is repaired by refresh (signature verified against registry state, retry after forced failure) (He-1 H5 lock)');
+var ed63gA = fakeEd63([{ uid: 'elA', symbolId: 'chiller', ports: [{ id: 'out' }] }]);
+var ed63gB = fakeEd63([{ uid: 'elB', symbolId: 'web', ports: [{ id: 'out' }, { id: 'in' }] }]);
+var ad63g = ADAPTER.createAdapter();
+ad63g.attach(ed63gA);
+var origReg63g = ad63g.registry.registerProperty, boom63 = true;
+ad63g.registry.registerProperty = function (d) {
+  if (boom63) { boom63 = false; throw new Error('reg boom'); }
+  return origReg63g(d);
+};
+var load63g = ad63g.loadDrawing(ed63gB);
+ad63g.registry.registerProperty = origReg63g;
+var ref63g = ad63g.refresh();
+ok(load63g.ok === false && ref63g.ok && ref63g.unchanged === false &&
+  ad63g.getPortProperty('elA', 'out') !== null && ad63g.getPortProperty('elB', 'out') === null,
+  'mid-apply loadDrawing failure invalidates the signature; next refresh repairs the attached drawing (He-1 H8 lock)');
+
+/* §64 He-Lite review of PR #38 (Gemini): prototype-key port labels,
+ * non-canonical id parsing, and cross-drawing value leak through
+ * undo. Fix: null-prototype role tables, canonical re-encode check
+ * in parse, and a drawing-generation id ('drawing-N') minted by
+ * loadJSON/clearAll, carried by undo snapshots; refresh() clears
+ * when the identity changes. Accepted residual: values do NOT
+ * survive element deletion-then-undo or drawing replacement
+ * (ports re-register empty) — structural resync only, until the
+ * inspector-sync slice gives registry values snapshot semantics. */
+ok(ADAPTER.portRole('constructor') === 'port' && ADAPTER.portRole('toString') === 'port' &&
+  ADAPTER.portRole('__proto__') === 'port' &&
+  ADAPTER.portLabel('chiller', 'constructor').label === 'constructor' &&
+  ADAPTER.portLabel('chiller', 'toString').role === 'port' &&
+  ADAPTER.portLabel('constructor', 'out').label === 'out',
+  'prototype-key port ids yield plain labels/roles, never function code (He-Lite finding 1 lock)');
+ok(ADAPTER.parsePortPropertyId('port:%u0041:in') === null &&
+  ADAPTER.parsePortPropertyId('port:%41:in') === null &&
+  ADAPTER.parsePortPropertyId(ADAPTER.portPropertyId('el\ud800x', 'in')) !== null &&
+  ADAPTER.parsePortPropertyId(ADAPTER.portPropertyId('el1', 'a:b')) !== null,
+  'non-canonical hand-written ids parse to null; generator-produced ids (incl. %u fallback) still parse (He-Lite nit lock)');
+var ed64 = makeEditorHarness();
+ed64.loadJSON({ elements: [{ uid: 'el1', symbolId: 'chiller', x: 0, y: 0 }], connections: [], texts: [], dimensions: [] });
+var drawingA64 = ed64.drawingId;
+var ad64 = ADAPTER.createAdapter();
+ad64.attach(ed64);
+ad64.registry.setValue(ADAPTER.portPropertyId('el1', 'out'), 7); /* drawing A value (console-style; UI writes land in a later slice) */
+ed64.loadJSON({ elements: [{ uid: 'el1', symbolId: 'chiller', x: 5, y: 5 }], connections: [], texts: [], dimensions: [] });
+ad64.loadDrawing(ed64); /* app load path */
+var clearedOnLoad64 = !ad64.getPortProperty('el1', 'out').hasValue;
+ad64.registry.setValue(ADAPTER.portPropertyId('el1', 'out'), 9); /* drawing B value under the recycled id */
+ed64.undo(); /* restores drawing A model + identity; harness onChange is a stub, app would refresh via onChange */
+var ref64 = ad64.refresh();
+ok(typeof drawingA64 === 'string' && ed64.drawingId === drawingA64 && clearedOnLoad64 &&
+  ref64.ok && ref64.cleared === true &&
+  ad64.getPortProperty('el1', 'out') !== null && ad64.getPortProperty('el1', 'out').hasValue === false,
+  'undo across a load does not leak drawing B values into drawing A (drawing-generation clear, He-Lite finding 2 lock)');
+ad64.registry.setValue(ADAPTER.portPropertyId('el1', 'out'), 3);
+ed64.elements.push({ uid: 'el2', symbolId: 'tee', x: 0, y: 0, w: 80, h: 80 });
+var ref64b = ad64.refresh();
+ok(ref64b.ok && ref64b.cleared !== true && ad64.registry.getValue(ADAPTER.portPropertyId('el1', 'out')) === 3 &&
+  ad64.getPortProperty('el2', 'branch') !== null,
+  'same-drawing refresh keeps values (drawing identity unchanged, diff path)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

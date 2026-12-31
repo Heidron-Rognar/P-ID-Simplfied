@@ -552,6 +552,61 @@ tightened (all failures explicit, never silent substitution):
   returned +0.000285 °C at 0 vol%, rejecting T=0 °C liquid states);
   aqueous glycol never freezes above pure water's 0 °C.
 
+## A44. Phase 4 slice 1 — drawing adapter and port-property scheme (2026-12-31)
+
+*Addendum (He-Lite review, PR #38):* port role/label tables are
+null-prototype (ids like `constructor`/`toString` stay plain labels);
+id parsing is canonical (re-encoding must reproduce the segment —
+hand-written `%u0041`-style ids parse to null). The editor mints a
+drawing-generation id (`drawing-N`) on `loadJSON`/`clearAll` and
+carries it in undo snapshots; `refresh()` clears + re-registers when
+the identity changes, so undo across a load cannot leak the other
+drawing's values through recycled port ids. Accepted residual:
+registry values do not survive drawing replacement or
+element-deletion-then-undo (ports re-register empty) — structural
+presence resyncs only until the inspector-sync slice defines value
+snapshot semantics. Refresh cost is O(ports) per `onChange`
+(~4.5 ms at 1,000 elements measured) with zero registry churn when
+topology is unchanged. Locks §64.
+
+- **One registry + scheduler per drawing**, owned by
+  `js/adapter.js` (`PID_ADAPTER.createAdapter`, duck-typed editor
+  `{elements, portsFor}`). The canvas/sim contain no engine logic;
+  the shell (`js/app.js`) creates the adapter, attaches it to the
+  editor, refreshes it from `onChange`, and calls `loadDrawing()`
+  after every `loadJSON`/new-sheet path. Engine absence degrades
+  silently to today's behaviour (no adapter).
+- **Property id scheme (B0-7):** `el:<enc(uid)>`,
+  `port:<enc(uid)>:<enc(portId)>`, `scenario:<enc(name)>`
+  (encodeURIComponent segments; parse is the exact inverse, junk
+  parses to null). Scenario ids are reserved now; registering the
+  sim-bar DOM inputs as scenario properties is a later slice
+  (B0-5: the adapter would supply them per run until then — they
+  are never persisted in drawing JSON).
+- **Port properties:** one `input` property per element port,
+  `dataType: 'any'` (the quantity contract per port is Phase 5),
+  `ownerId` = element uid, name = label, description carries
+  symbol + role. Chiller presets per Research §5/§11: `in` = CHWR
+  (return), `out` = CHWS (supply); other ports take their role
+  from the port name (suction/discharge/supply/return/inlet/
+  outlet), else `port`.
+- **Lifecycle (B0-6):** `loadDrawing()` CLEARS the registry before
+  registering the new drawing — element ids repeat across
+  drawings, so previous values must never resurrect under recycled
+  ids. `refresh()` (same drawing: edits, undo/redo snapshot
+  restores) is diff-based and signature-guarded: unchanged
+  properties keep values/provenance, vanished ports unregister,
+  new ports register. A snapshot restore replaces the model and
+  the registry resyncs to it — edits are never replayed. Registry
+  state is ephemeral (not persisted); if that changes it needs its
+  own schema version.
+- **Slice boundary:** the adapter registers NO calculations yet
+  and the sim/inspector do not read registry values yet — those
+  syncs are the next Phase 4 slices. Junk drawing shapes
+  (non-objects, duplicate/missing uids, throwing getters, ports
+  without string ids) degrade to skipped entries with reasons,
+  never a throw. Locks §62.
+
 ## Unverified items (explicit)
 
 1. Transitional-regime friction (2300 < Re < 4000) uses a linear blend (A20) — inherently uncertain regime physics.
