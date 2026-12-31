@@ -44,7 +44,7 @@ in `index.html` (lines 146–157): symbol libraries → `routing.js` →
 | `js/equipment.js` (`PID_EQUIPMENT`) | 20 component types with fields/defaults; per-instance merge (`valuesFor`); component evaluation (`evaluateComponent`); pump-curve sources + depiction rules | ✅ |
 | `js/sim.js` (`PID_SIM`, ~900 lines) | Single-circuit hydraulics: `computeConnections`, `evaluateAtFlow`, `detectTopology` (series/theta patterns), `computeSystem` (manual flow + operating-point solve by bisection) | ✅ |
 | `js/app.js` (~760 lines) | Browser shell only: palette, toolbar, inspector, sim bar, file I/O. Builds plain DTOs from editor state, calls `PID_SIM`, renders readouts | ❌ (shell) |
-| `tests/test-logic.js` | Headless suite (167 checks incl. §10d; count history in the addenda): symbols, routing, editor model, calc/fluids/sim/equipment behaviour, dependency-engine registry | ✅ |
+| `tests/test-logic.js` | Headless suite (171 checks incl. §10d/§10e; count history in the addenda): symbols, routing, editor model, calc/fluids/sim/equipment behaviour, dependency-engine registry | ✅ |
 
 Separation verdict: the plan's layering (canvas / registry / graph /
 propagation / scheduler / calculation modules / inspector) maps
@@ -59,8 +59,9 @@ uses (§6).
 
 **Placed element** (`addElement`, `js/editor.js:371`):
 `{uid:'elN', symbolId, x, y, rotation, tag, label, labelOffsetX/Y, w, h}`
-plus optional `system` (validated against the `SYSTEMS` registry:
-process/steam/cooling-water/instrument-air/fuel-gas/electrical/drain),
+plus optional `system` (a `SYSTEMS`-registry id — validated on
+load/set: process/steam/cooling-water/instrument-air/fuel-gas/
+electrical/drain),
 optional `ports` (per-instance shadow of the library ports, created
 lazily by `_editablePorts`), and extension fields (§4) — including
 `engType` and `eng` (§3).
@@ -96,7 +97,9 @@ system — fields carry key/label/unit; defaults carry the typical
 starting values.
 
 **Per-instance values**: `el.engType` (`'none'` opts out; absent =
-auto-match by symbol) and `el.eng` (sparse overrides). `valuesFor(el)`
+auto-match by symbol) and `el.eng` (per-key overrides; assigning a type explicitly in
+the inspector seeds `el.eng` with the full type defaults).
+`valuesFor(el)`
 merges type defaults with finite numeric overrides for keys present
 in the type's defaults; pump-centrifugal
 adds `curveSource` (`parametric|points|none`), `pumpCurvePoints`
@@ -107,7 +110,8 @@ adds `curveSource` (`parametric|points|none`), `pumpCurvePoints`
 **Validation today is scattered but real**: inspector rejects
 non-finite numbers; `evaluateComponent` guards every kind (rated
 flow > 0, β ∈ (0,1), η ∈ (0,1], Cv > 0, K ≥ 0, pump-curve problem
-strings); `cleanPumpCurvePoints` rejects ambiguous duplicates.
+strings); `cleanPumpCurvePoints` rejects ambiguous duplicates (same flow,
+different heads) and de-duplicates identical points.
 There are no declared per-property ranges/units-checks in a registry
 sense, and no classification or status stored anywhere.
 
@@ -133,9 +137,12 @@ the ad-hoc `skipped` flag and warning strings.
   `app.js` holds only presentation state (theme in `localStorage`,
   sim animation offsets, `lastSystem`).
 - **Undo**: full-model JSON snapshot strings (`_snapshot`, cap 60)
-  pushed before each mutation; restore re-renders and fires
-  `onChange`. Snapshots include extension fields (`eng`, custom
-  ports) because they serialize the live objects.
+  pushed by editor mutators before each editor-side mutation;
+  restore re-renders and fires `onChange`/`onSelect`. Shell-side
+  edits in `app.js` (inspector eng/tag/label fields, arrow-key
+  nudges) mutate elements directly with no snapshot, so undo does
+  not cover them. Snapshots include extension fields (`eng`,
+  custom ports) because they serialize the live objects.
 - **Persistence**: `toJSON()`/`loadJSON()`. Known fields are
   sanitised through whitelist handling; unknown/extension fields are
   preserved verbatim by `copyUnknownFields` (prototype-polluting keys
@@ -272,8 +279,10 @@ Phase 4, no canvas changes beyond status display in Phase 4.
    by the one-way sync rule in §6.4 — registry setValue is the only
    write path for Primary Inputs after Phase 4; `el.eng` becomes its
    backing store, never edited behind the engine's back.
-2. **Undo/restore and duplicate** mutate the model outside normal
-   edit handlers (§4 wart). Sync must hook restore, not just edits.
+2. **Undo/restore, duplicate, and shell-side edits** mutate the
+   model outside normal edit handlers (§4 wart; `app.js` inspector
+   and arrow-key edits push no undo snapshot). Sync must hook
+   restore and shell edits, not just editor edits.
 3. **Scenario inputs are DOM state** (§3): they cannot be
    registered properties until the Phase 4 decision; until then the
    scheduler's fluid/manual-flow inputs are supplied by the adapter
@@ -415,3 +424,26 @@ zero-port symbols; 20 equipment types / 6 kinds; `editor.js:371`,
 ports; positional port-id examples; `computeSystem` evaluation
 order; plan §8 demo arithmetic; suite-count history
 (128 → 150 → 156 → 165 → 167 with §10d).
+
+**Phase 0 triple-check (2026-12-30):** a third pass over the
+inspection, probing claims the audit had not stressed. Confirmed
+accurate: connector dragging really is implemented (`port-move`
+drag in port-edit mode, §2); all 20 equipment types carry the
+documented `{id,label,kind,matchSymbols,fields,defaults}` shape
+with `{key,label,unit}` fields (§3); `operatingPoint` is present
+in every `computeSystem` return shape (§3); pump-curve duplicate
+handling matches §3 (identical points de-duplicated, same-flow/
+different-head rejected — now stated explicitly); fluid list
+(water supported; both glycols, brine, refrigerant unsupported)
+matches §1; `computeSystem` order (manual evaluate → topology →
+solve → final evaluate) matches §5/3.4. Corrections: the §4 undo
+claim is scoped — editor mutators snapshot (22 `_pushUndo` sites,
+all in `editor.js`), but shell-side edits in `app.js` (inspector
+eng/tag/label writes, arrow-key nudges; zero `_pushUndo` in the
+shell) mutate directly, so undo does not cover them (§9.2
+extended to match — Phase 4 sync must hook shell edits too);
+`system` validation is scoped to load/set (`addElement` extras
+are unchecked); `el.eng` overrides are per-key, with explicit
+type assignment seeding the full defaults (§3). Probe-only
+registry behaviours are now test-locked (§10e: register-side
+deep clone, `false`/`''` round-trips). Suite: 167 → 171 passed.

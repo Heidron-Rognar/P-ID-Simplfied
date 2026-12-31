@@ -939,5 +939,20 @@ ok(reg.registerProperty({ id: 'demo.explicitstale', classification: 'derived', d
   reg.getProperty('demo.explicitstale').status === 'stale',
   'an explicit initial stale status is accepted as given (never auto-assigned)');
 
+/* 10e. Phase 0 triple-check locks (2026-12-30): probe-verified behaviours now test-locked */
+var regSrcArr = [{ q: 1 }];
+ok(reg.registerProperty({ id: 'demo.regclone', classification: 'input', dataType: 'array', value: regSrcArr }).ok,
+  'array value with nested objects registers');
+regSrcArr[0].q = 999;
+ok(reg.getValue('demo.regclone')[0].q === 1,
+  'values are deep-cloned at registration — mutating the caller array cannot leak in');
+ok(reg.registerProperty({ id: 'demo.falsy', classification: 'input', dataType: 'boolean', value: true }).ok &&
+  reg.setValue('demo.falsy', false).ok && reg.getValue('demo.falsy') === false &&
+  reg.getProperty('demo.falsy').status === 'valid',
+  'boolean false round-trips as a valid value');
+ok(reg.registerProperty({ id: 'demo.emptystr', classification: 'input', dataType: 'string', value: 'x' }).ok &&
+  reg.setValue('demo.emptystr', '').ok && reg.getValue('demo.emptystr') === '',
+  'empty string round-trips as a valid value');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
