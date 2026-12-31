@@ -33,6 +33,10 @@ dependency logic in canvas components.
   along unvalidated.
 - When you change a script, bump or add its `?v=` in `index.html`.
 - Tests: `node tests/test-logic.js`.
+- Phase binders live in `docs/phases/phase-<N>/` (start at
+  `docs/phases/README.md`). Before modifying a phase's code, read its
+  `README.md` + `bugs.md`; when fixing a bug, add a `bugs.md` entry in
+  the same commit (symptom → cause → fix → test lock).
 
 ## Calculation changes: Formula.md + Assumptions.md (mandatory)
 

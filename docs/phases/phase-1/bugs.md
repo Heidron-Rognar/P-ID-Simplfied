@@ -1,0 +1,126 @@
+# Phase 1 — bug registry
+
+Every confirmed defect in `js/deps.js` (or its immediate neighbours),
+grouped by the audit round that found it. Format: symptom → fix →
+lock (test-logic section) → commit. Read before modifying the registry.
+
+## Initial hardening — double/triple checks (§10b/§10c)
+
+- Constants could be reset; explicit `undefined` accepted;
+  `valid`-without-value accepted; empty enum accepted; non-string
+  `assumptions` mishandled → registration/write guards (§10b).
+- `getProperty` copies leaked live references (`assumptions`,
+  `ownerId`, `calculationId`); enum entries aliased at registration;
+  circular values accepted and stored by reference → deep-copy
+  boundaries everywhere (§10c).
+
+## Brutal audit (§10f)
+
+- Silent data corruption by JSON cloning: nested `NaN`→`null`, nested
+  `undefined`/functions dropped, `Date`→string → deep plain-data
+  validation in `valueProblem` (finite numbers, plain objects/arrays
+  only, circular rejected at any depth).
+- Object-valued enums could never match (reference equality) →
+  deep-equality enum matching (now key-order-independent, §10k).
+- Constants could be unregistered → guarded permanently.
+
+## Four remaining debts (§10g/§10h)
+
+- Statuses were any-to-any → `STATUS_TRANSITIONS` policed; `valid`
+  only via writes.
+- Derived properties accepted direct `setValue`/seeding → write
+  protection + privileged `setCalculatedValue` with
+  `lastCalculationId` provenance.
+- Pull-only API, no invalidation → `subscribe` events + transitive
+  stale propagation via `dependsOn`.
+- `unit` was an unvalidated label → curated unit tables (metric
+  primary, imperial secondary; Assumptions A34), `convert`/
+  `getValueIn` (Formula F18, A35).
+
+## Brutal audit round 3 (§10i)
+
+- `setStatus` could manufacture `valid` (`calculating→valid`) →
+  transition removed.
+- `convert` coerced `'100'`/`''` to numbers → strict finite-number only.
+- Exported tables caller-mutable → frozen (entries + snapshots).
+- Listeners shared one event object → per-listener copies.
+- `getValueIn` hid source status → returns `status` (now also
+  `statusReason`/`usable`).
+
+## External audit round (§10j, `4457462`)
+
+- Events fired before stale marking (listener recalcs overwritten) →
+  queued FIFO dispatch after state settles; nested writes ordered;
+  mid-dispatch unsubscribe honoured; token unsubscribe.
+- Unregister/re-register left dependents falsely `valid` (partial —
+  see F-02 below) → dependents staled on unregister.
+- `setStatus` never propagated → stale/error/not-applicable now
+  propagate with `statusReason`.
+- `setCalculatedValue` blessed unregistered dependencies → refused.
+- Array ids coerced to real ids → non-string ids rejected.
+- Same-value writes stale-waved downstream → identical-write no-op;
+  same-status `setStatus` emitted → silent no-op.
+- Constants movable via `setStatus`; valueless constants accepted;
+  never-calculated `stale` (one legacy test updated); `lastCalculationId`
+  surviving new values → guards + provenance clearing.
+- Bounds ignored under `dataType:'any'`; misspelled constraints
+  silent; no `gt` → strict bounds incl. gt/gte/lt/lte, unknown-key
+  rejection, metadata plain-data validation.
+- Missing HVAC units; `cP` mislabelled imperial; `convert` overflow
+  returned `Infinity` ok; ΔT affine bug (5 K → −268.15 °C) →
+  units added, `convertDelta`, overflow rejection, `registerUnit`.
+- 8,000-chain write 3.6 s (per-hop full scan) → reverse-dependency
+  index (~4 ms). Listener errors swallowed → `listenerErrors`.
+  Double-unsubscribe killed twin subscriptions → token unsubscribe.
+- New APIs from this round: `setDependencies`, `clear`.
+
+## Corrective round F-01…F-14 (§10k, `5ee4e05`)
+
+- **F-01 Prototype pollution:** `registerUnit` dimension `__proto__`
+  really wrote onto `Object.prototype`. → Reserved/colliding names
+  refused, identifier rules, null-prototype dimension maps; test
+  asserts `Object.prototype` untouched.
+- **F-02 Index loss on unregister→re-register:** `delete
+  dependents[id]` silently broke all later propagation (worst bug).
+  → Index entry retained; cleaned up when emptied (round below).
+- **F-03 Freshness bypass:** calculated writes blessed stale/missing
+  inputs → deps must be `valid` or `not-applicable`.
+- **F-04/F-05 No idempotency:** identical calculated writes / at-default
+  resets → silent no-ops; provenance-only updates don't invalidate.
+- **F-09** `getValueIn` gains `usable` flag. **F-06** rpm/rps metric.
+- **F-10 Validator escapes:** symbol keys, non-enumerables, accessors
+  (getter invoked 3×, stored ≠ validated), decorated arrays, circular
+  `calculationId` aliased live → all rejected, getters never invoked.
+- **F-11** Explicit `missing` coexisted with a default while
+  `getValue` returned it → defaults are effective values; guards at
+  registration and `setStatus`.
+- **F-13** BFS `Array.shift()` reindexing (wide 20k: 613 ms) → head-index
+  queue (170 ms); wide/diamond/dense locked.
+- **F-14** Listener feedback loop ran forever → per-flush budget
+  (10,000) with recorded `dispatch-budget-exceeded` diagnostic.
+- F-07/F-08 (dimension semantics = module responsibility) and F-12
+  (mandatory provenance → Phase 3) documented, by design.
+
+## Second gap audit (§10l, `64340a0`)
+
+- `RESERVED_IDS` plain literal: prototype-chain lookups falsely
+  rejected ids/symbols like `toString`/`valueOf` (and the literal
+  `__proto__` key never became an own property) → null-prototype map.
+- 50,000-deep value threw `RangeError` out of `setValue` instead of
+  `{ok:false}` → 100-level depth limit in `plainDataProblem`.
+- Emptied `dependents` entries lingered after unregister/rewire →
+  deleted when upstream unregistered (retention itself verified
+  zombie-safe: worst case spurious `stale`, never false `valid`).
+- Default-backed values indistinguishable from explicit ones →
+  `valueSource` (`value`/`default`/`none`) on `getProperty` copies.
+- Verified already-correct: NaN/±Infinity rejected, null-prototype
+  objects accepted, `-0` stored as written (equality ≡ 0), rotational
+  2π exact (now in F18 + locked).
+
+## Post-merge triple-check (§10m, `030c305`)
+
+- Error messages concatenating unchecked ids/units threw `TypeError`
+  for Symbol inputs across most public methods → messages built with
+  `String(...)` (identical output for strings). Public APIs never
+  throw on malformed input. (Fuzz: ~2,900 garbage checks + 600-op
+  model invariants, all held.)
