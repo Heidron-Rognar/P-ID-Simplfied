@@ -304,6 +304,9 @@
       return;
     }
     readout.classList.remove('sim-error');
+    if (system.systemIssues && system.systemIssues.some(function (i) { return i.level === 'error'; })) {
+      readout.classList.add('sim-error'); /* e.g. chiller without a tower: hydraulics ran, system cannot */
+    }
     simVelocities = window.PID_SIM.velocityByConnection(result);
     simFlowSigns = system.flowSignsByConnection || {};
     editor.setSimFlow(true, simVelocities);
@@ -580,6 +583,15 @@
           pcSvg + pcRows +
           '<div class="row"><button id="insp-pump-curve-add" type="button">+ Add point</button></div>' : '');
     }
+    var condenserEditor = '';
+    if (engResolved && engResolved.type.id === 'chiller') {
+      var condVal = engResolved.values.condenserType || '';
+      condenserEditor = '<label>Condenser type<select id="insp-condenser-type">' +
+        '<option value=""' + (condVal === '' ? ' selected' : '') + '>Water-cooled (auto)</option>' +
+        '<option value="water"' + (condVal === 'water' ? ' selected' : '') + '>Water-cooled</option>' +
+        '<option value="air"' + (condVal === 'air' ? ' selected' : '') + '>Air-cooled (no tower needed)</option></select></label>' +
+        '<p class="hint">Water-cooled chillers need a cooling tower in the drawing; the live status bar and sim readout warn when one is missing.</p>';
+    }
     var engFields = engResolved ? engFieldList.map(function (f) {
       return '<label>' + escapeHtml(f.label) + ' (' + f.unit + ')<input class="insp-eng-field" type="number" step="any" data-eng-key="' + f.key +
         '" value="' + engResolved.values[f.key] + '"></label>';
@@ -588,6 +600,7 @@
       '<label>Component type<select id="insp-eng-type">' + engTypeOptions + '</select></label>' +
       (engResolved ? '<p class="hint">' + escapeHtml(engResolved.type.label) + ' — defaults are typical starting values; edit per placed unit. Formulas: Formula.md · Assumptions: Assumptions.md.</p>' : '') +
       engFields +
+      condenserEditor +
       pumpCurveEditor +
       (engLiveText ? '<p class="hint eng-live">' + engLiveText + '</p>' : '<p class="hint">Press ▶ Live sim and connect this component to a completed pipe to see live values.</p>') +
       '</section>';
@@ -635,6 +648,13 @@
         el.eng[input.getAttribute('data-eng-key')] = v;
         editor.render(); editor.onChange(); refreshLiveSim(); renderInspector();
       });
+    });
+    var condSel = $('insp-condenser-type');
+    if (condSel) condSel.addEventListener('change', function (e) {
+      editor.pushUndo();
+      if (!el.eng) el.eng = {};
+      el.eng.condenserType = (e.target.value === 'air' || e.target.value === 'water') ? e.target.value : '';
+      editor.render(); editor.onChange(); refreshLiveSim(); renderInspector();
     });
     if (engResolved && engResolved.type.id === 'pump-centrifugal') {
       var pcRound = function (x) { return Math.round(x * 100) / 100; };
@@ -815,9 +835,26 @@
     $('btn-dimension').classList.toggle('tool-active', !!editor._dimensionPlacement);
     $('btn-dn-tag').classList.toggle('tool-active', !!editor._dnPlacement);
   }
+  /* Whole-system completeness summary for the status bar (A40) — runs
+   * on every model/view change so removing a critical component (the
+   * only cooling tower, say) flags immediately, live sim or not. */
+  function systemIssueSummary() {
+    var issues = [];
+    try {
+      var simEls = editor.elements.map(function (el) {
+        var sym = SYM.byId(el.symbolId);
+        return { uid: el.uid, symbolId: el.symbolId, symbolName: sym ? sym.name : '', engType: el.engType, eng: el.eng };
+      });
+      issues = window.PID_EQUIPMENT.systemIssues(simEls, editor.connections);
+    } catch (ignore) { issues = []; }
+    var errs = issues.filter(function (i) { return i.level === 'error'; }).length;
+    if (errs) return ' · ⚠ system incomplete (' + errs + ' blocking)';
+    if (issues.length) return ' · ⚠ ' + issues.length + ' system warning(s)';
+    return '';
+  }
   function updateStatusText() {
     $('status-info').textContent =
-      editor.elements.length + ' symbols · ' + editor.connections.length + ' pipes · ' + editor.dimensions.length + ' dimensions · ' + editor.texts.length + ' text · 1:' + editor.sheetScale + ' · zoom ' + Math.round(editor.view.zoom * 100) + '%';
+      editor.elements.length + ' symbols · ' + editor.connections.length + ' pipes · ' + editor.dimensions.length + ' dimensions · ' + editor.texts.length + ' text · 1:' + editor.sheetScale + ' · zoom ' + Math.round(editor.view.zoom * 100) + '%' + systemIssueSummary();
     if ($('scale-select')) $('scale-select').value = String(editor.sheetScale);
   }
   function updateStatus() {

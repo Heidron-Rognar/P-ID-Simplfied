@@ -2379,5 +2379,65 @@ vz14.fit();
 ok(vzView14 === 2 && vzChange14 === 0,
   'zoom and fit notify the view hook only — no model onChange (UI-06)');
 
+
+/* 15. Whole-system completeness warnings (A40/F19) — removing a critical component must be visible live. */
+function mkEl15(uid, symbolId, symbolName, eng) {
+  return { uid: uid, symbolId: symbolId, symbolName: symbolName, eng: eng || undefined };
+}
+var ch15 = mkEl15('ch1', 'chiller', 'Chiller / Refrigeration Unit');
+var tw15 = mkEl15('tw1', 'legacy-vessels-tower', 'Cooling Tower');
+var fc15 = mkEl15('fc1', 'fan-coil-unit', 'Fan Coil Unit (FCU)');
+var pu15 = mkEl15('pu1', 'centrifugal-pump', 'Centrifugal Pump');
+function conn15(a, b) { return { fromEl: a, toEl: b }; }
+function levels15(issues) { return issues.map(function (i) { return i.level; }).join(','); }
+var issTower15 = EQUIP.systemIssues([ch15, fc15, pu15], [conn15('pu1', 'ch1'), conn15('ch1', 'fc1')]);
+ok(issTower15.length === 1 && issTower15[0].level === 'error' && /no cooling tower/i.test(issTower15[0].text),
+  'connected water-cooled chiller with no tower anywhere is an error (A40)');
+var chAir15 = mkEl15('ch1', 'chiller', 'Chiller / Refrigeration Unit', { condenserType: 'air' });
+ok(EQUIP.systemIssues([chAir15, fc15, pu15], [conn15('pu1', 'ch1'), conn15('ch1', 'fc1')]).length === 0,
+  'air-cooled chiller never needs a tower');
+ok(EQUIP.systemIssues([ch15], []).length === 0,
+  'a just-placed, unconnected chiller (auto) stays quiet — drawing in progress');
+var chWater15 = mkEl15('ch1', 'chiller', 'Chiller / Refrigeration Unit', { condenserType: 'water' });
+ok(EQUIP.systemIssues([chWater15], []).some(function (i) { return i.level === 'error'; }),
+  'an explicitly water-cooled chiller needs a tower even before it is piped');
+var issOrphan15 = EQUIP.systemIssues([tw15, pu15], [conn15('pu1', 'tw1')]);
+ok(issOrphan15.length === 1 && issOrphan15[0].level === 'warn' && /no chiller/i.test(issOrphan15[0].text),
+  'connected tower with no chiller warns (nothing to reject)');
+var issCoil15 = EQUIP.systemIssues([fc15, pu15], [conn15('pu1', 'fc1')]);
+ok(issCoil15.length === 1 && issCoil15[0].level === 'error' && /no cooling source|no chiller/i.test(issCoil15[0].text),
+  'connected coils with no chiller are an error (no cooling source)');
+ok(EQUIP.systemIssues([fc15], []).length === 0, 'an unconnected coil alone stays quiet');
+var issPump15 = EQUIP.systemIssues([ch15, tw15, fc15], [conn15('ch1', 'fc1'), conn15('tw1', 'ch1')]);
+ok(issPump15.length === 1 && issPump15[0].level === 'warn' && /no pump/i.test(issPump15[0].text),
+  'connected chiller with no pump anywhere warns (nothing circulates)');
+ok(EQUIP.systemIssues([ch15, tw15, fc15, pu15],
+  [conn15('pu1', 'ch1'), conn15('ch1', 'fc1'), conn15('tw1', 'ch1')]).length === 0,
+  'a complete plant (chiller + tower + coil + pump) reports no issues');
+var issHostile15 = EQUIP.systemIssues(null, null);
+var issHostile2_15 = EQUIP.systemIssues([null, 42, { uid: 'x' }], [null, {}, 'junk']);
+ok(Array.isArray(issHostile15) && issHostile15.length === 0 && issHostile2_15.length === 0,
+  'systemIssues never throws on hostile input (advisory logic)');
+ok(EQUIP.valuesFor({ symbolId: 'chiller', eng: { condenserType: 'air' } }).values.condenserType === 'air' &&
+  EQUIP.valuesFor({ symbolId: 'chiller', eng: { condenserType: 'steam' } }).values.condenserType === '' &&
+  EQUIP.valuesFor({ symbolId: 'chiller' }).values.condenserType === '',
+  'condenserType validates to water/air/auto (A40)');
+var plantEls15 = [
+  { uid: 'elP', symbolId: 'centrifugal-pump' },
+  { uid: 'elC', symbolId: 'chiller' },
+  { uid: 'elF', symbolId: 'fan-coil-unit' }];
+var plantItems15 = [
+  tEdge13('c1', 'elP', 'discharge', 'elC', 'in', 10, 'DN80'),
+  tEdge13('c2', 'elC', 'out', 'elF', 'in', 10, 'DN80')];
+var plantNoTower15 = SIM.computeSystem(plantItems15, plantEls15, topoBase12);
+ok(plantNoTower15.ok && plantNoTower15.systemIssues.length === 1 &&
+  plantNoTower15.systemIssues[0].level === 'error' &&
+  plantNoTower15.warnings.some(function (w) { return /no cooling tower/i.test(w); }),
+  'live sim surfaces the missing-tower error in systemIssues and warnings (removing the only tower is visible)');
+var plantWithTower15 = SIM.computeSystem(plantItems15, plantEls15.concat([
+  { uid: 'elT', symbolId: 'legacy-vessels-tower', symbolName: 'Cooling Tower' }]), topoBase12);
+ok(plantWithTower15.ok && plantWithTower15.systemIssues.length === 0,
+  'placing a cooling tower clears the completeness error');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

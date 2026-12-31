@@ -369,6 +369,28 @@ tagged steam / instrument-air / fuel-gas / drain / electrical lines
 are skipped with an explicit reason (`computeConnections`) and
 excluded from the circuit graph — never calculated as water.
 
+## A40. Whole-system completeness warnings (2026-12-30)
+
+Live warnings include drawing-level HVAC completeness checks
+(`EQUIP.systemIssues`, pure presence logic over resolved types —
+no numeric model): a water-cooled chiller in a circuit with no
+cooling tower anywhere in the drawing is an **error** (condenser
+heat has nowhere to go); connected AHU/FCU/ACU coils with no
+chiller are an **error** (no cooling source); a connected cooling
+tower with no chiller, and a connected chiller with no pump
+anywhere, are **warnings**. Presence counts any placed element of
+the type (connected or not); a subject element triggers checks
+only once connected into a circuit, so symbols just placed on an
+empty sheet stay quiet. Chiller condenser type is per-instance
+(`condenserType`): `air` never needs a tower, `water` always
+does, unset (auto) needs one once connected. The curated chiller
+symbol's refrigerant ports are not condenser-water ports, so no
+port-based inference is used. Capacity adequacy (kW sums) is
+deliberately NOT checked — nameplate ratings are not loads; that
+comparison belongs to the Phase 5 room/load model. VERIFY the
+auto rule (connected ⇒ water-cooled) against your workflow; mark
+air-cooled chillers explicitly.
+
 ## Unverified items (explicit)
 
 1. Transitional-regime friction (2300 < Re < 4000) uses a linear blend (A20) — inherently uncertain regime physics.

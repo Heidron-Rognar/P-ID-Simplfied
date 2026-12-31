@@ -449,6 +449,22 @@ Implementation: `js/deps.js` (`convert`, `convertDelta`,
 `registerUnit`, `UNIT_FACTORS`).
 
 
+
+## F19. Whole-system completeness — Implemented (logic check, no numeric model)
+
+`EQUIP.systemIssues(elements, connections)` (js/equipment.js),
+surfaced live in the sim readout warnings and the status bar.
+Rules (see Assumptions.md A40 for applicability): connected
+water-cooled chiller + no cooling tower in drawing → error;
+connected AHU/FCU/ACU coils + no chiller → error; connected
+cooling tower + no chiller → warning; connected chiller + no
+pump → warning. Connection presence = referenced by any
+connection (fromEl/toEl). No flows, duties, or capacities are
+computed here.
+
+Implementation: `js/equipment.js` (`systemIssues`), merged into
+`PID_SIM.computeSystem` warnings (js/sim.js).
+
 ---
 
 *Update rule: any change to calculation code must add/revise the matching

@@ -261,3 +261,28 @@ Several findings were leftovers/regressions of the Sonnet batches.
 - **SIM-10 Cumulative curve rise evaded monotonicity.** Adjacent-
   only tolerance passed 50 × +0.04 m drift (+20% head). Fix:
   running-minimum comparison in pumpCurveProblem. Lock: §14.
+
+## Whole-system completeness warnings (2026-12-30, §15) — live parametric feedback
+
+- **Removing a critical component was invisible.** Deleting the
+  only cooling tower (or the only chiller, or leaving coils with
+  no cooling source) produced no feedback: the sim only ever
+  warned about hydraulics (pipes, pump curves), never about
+  whole-system gaps. Symptom → cause: no drawing-level
+  completeness logic existed anywhere.
+- **Fix:** pure `EQUIP.systemIssues(elements, connections)`
+  (js/equipment.js) — presence of resolved types sheet-wide,
+  subject elements gated on being connected into a circuit:
+  water-cooled chiller + no tower = error; connected coils + no
+  chiller = error; connected tower + no chiller = warning;
+  connected chiller + no pump = warning. New per-instance
+  chiller field `condenserType` (auto/water/air; auto = needs a
+  tower once connected) with inspector select. Surfaced three
+  ways: sim readout warnings (⚠) with error-level issues also
+  turning the readout red (sim-error class), a permanent
+  status-bar summary ("⚠ system incomplete (n blocking)") that
+  works with live sim off, and computeSystem's `systemIssues`
+  array. Registered as Assumptions A40 + Formula F19.
+  Deliberately NOT checked: capacity adequacy (kW sums) —
+  nameplate ratings are not loads; that needs the Phase 5
+  room/load model. Locks: §15 (13 checks incl. sim integration).

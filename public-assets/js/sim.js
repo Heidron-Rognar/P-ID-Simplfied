@@ -1167,8 +1167,15 @@
       return { ok: false, error: errText, pipe: zeroRes.pipe, components: [], warnings: [],
         operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
     }
+    /* Whole-system completeness (A40): drawing-level gaps (chiller with
+     * no tower, coils with no chiller, ...) ride along as warnings so
+     * removing a critical component is visible live, even when the
+     * hydraulics themselves still compute. */
+    var completenessIssues = (EQUIP && EQUIP.systemIssues) ? EQUIP.systemIssues(elements, items) : [];
     return { ok: true, pipe: finalRes.pipe, components: finalRes.components,
-      warnings: finalRes.warnings, totals: totalsOut, operatingPoint: operatingPoint, branchFlowsM3h: branchFlowsM3h,
+      warnings: finalRes.warnings.concat(completenessIssues.map(function (i) { return i.text; })),
+      systemIssues: completenessIssues,
+      totals: totalsOut, operatingPoint: operatingPoint, branchFlowsM3h: branchFlowsM3h,
       flowSignsByConnection: flowSignsForTopology(topo, items) };
   }
 

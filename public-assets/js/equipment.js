@@ -29,7 +29,7 @@
       matchSymbols: ['chiller'],
       fields: [F('capacityKw', 'Rated cooling capacity', 'kW'), F('ratedFlowM3h', 'Rated flow', 'm³/h'),
                F('ratedDpKpa', 'Rated pressure drop (evaporator)', 'kPa'), F('cop', 'Rated COP', '—')],
-      defaults: { capacityKw: 350, ratedFlowM3h: 50, ratedDpKpa: 50, cop: 5.0 } },
+      defaults: { capacityKw: 350, ratedFlowM3h: 50, ratedDpKpa: 50, cop: 5.0, condenserType: '' } },
     { id: 'pump-centrifugal', label: 'Pump (centrifugal)', kind: 'pump-curve',
       matchSymbols: ['centrifugal-pump'], matchName: /centrifugal pump|pump, centrifugal/i, /* EQ-03: imported families by name (adjectival + ISO comma forms) */
       fields: [F('ratedFlowM3h', 'Rated flow', 'm³/h'), F('ratedHeadM', 'Rated head', 'm'),
@@ -281,6 +281,10 @@
       values.pumpCurvePoints = pts ? pts.map(function (p) { return { qM3h: p.qM3h, hM: p.hM }; }) : [];
       values.curveLabel = el.eng && typeof el.eng.curveLabel === 'string' ? el.eng.curveLabel.slice(0, 80) : '';
     }
+    if (type.id === 'chiller') {
+      var cond = el.eng && el.eng.condenserType;
+      values.condenserType = (cond === 'water' || cond === 'air') ? cond : ''; /* '' = auto: treat a connected chiller as water-cooled (A40) */
+    }
     return { type: type, values: values };
   }
 
@@ -368,7 +372,59 @@
     return skipped('unsupported component kind');
   }
 
-  var api = { TYPES: TYPES, byId: byId, resolveTypeId: resolveTypeId, valuesFor: valuesFor,
+  /* Whole-drawing HVAC completeness (live parametric warnings).
+   * Flags only hard gaps: a component the system genuinely cannot
+   * run without. Presence counts any placed element of the resolved
+   * type (connected or not); a SUBJECT element only triggers checks
+   * once it is part of a circuit (referenced by a connection), so
+   * symbols just placed on an empty sheet stay quiet. Chiller
+   * condenser rule (A40): eng.condenserType 'air' never needs a
+   * tower, 'water' always does, unset (auto) needs one once the
+   * chiller is connected. Returns [{level:'error'|'warn', text}];
+   * never throws (advisory only — must not break the sim). */
+  function systemIssues(elements, connections) {
+    var issues = [];
+    try {
+      var els = Array.isArray(elements) ? elements : [];
+      var conns = Array.isArray(connections) ? connections : [];
+      var connected = Object.create(null);
+      conns.forEach(function (c) {
+        if (c && c.fromEl != null) connected[c.fromEl] = true;
+        if (c && c.toEl != null) connected[c.toEl] = true;
+      });
+      var chillers = [], towers = 0, towerConnected = false, coils = [], hasPump = false;
+      els.forEach(function (el) {
+        if (!el || typeof el !== 'object') return;
+        var tid = resolveTypeId(el);
+        if (!tid) return;
+        var isConn = !!connected[el.uid];
+        if (tid === 'chiller') chillers.push({ el: el, connected: isConn });
+        else if (tid === 'cooling-tower') { towers++; if (isConn) towerConnected = true; }
+        else if (tid === 'fcu' || tid === 'ahu' || tid === 'acu') coils.push({ connected: isConn });
+        else if (tid === 'pump-centrifugal' || tid === 'pump-pd') hasPump = true;
+      });
+      var needsTower = chillers.some(function (c) {
+        var cond = c.el.eng && c.el.eng.condenserType;
+        if (cond === 'air') return false;
+        return cond === 'water' ? true : c.connected;
+      });
+      if (needsTower && towers === 0) {
+        issues.push({ level: 'error', text: 'Water-cooled chiller has no cooling tower in the drawing — condenser heat has nowhere to go. Add a cooling tower, or set the chiller condenser type to Air-cooled.' });
+      }
+      if (towerConnected && chillers.length === 0) {
+        issues.push({ level: 'warn', text: 'Cooling tower is connected but there is no chiller in the drawing — it has no heat to reject.' });
+      }
+      if (coils.some(function (c) { return c.connected; }) && chillers.length === 0) {
+        issues.push({ level: 'error', text: 'AHU/FCU coils are connected but there is no chiller in the drawing — no cooling source.' });
+      }
+      if (chillers.some(function (c) { return c.connected; }) && !hasPump) {
+        issues.push({ level: 'warn', text: 'No pump in the drawing — chilled water cannot circulate to the coils.' });
+      }
+    } catch (err) { /* advisory only: hostile input yields no issues, never a crash */ }
+    return issues;
+  }
+
+  var api = { TYPES: TYPES, byId: byId, resolveTypeId: resolveTypeId, valuesFor: valuesFor, systemIssues: systemIssues,
     valueInRange: valueInRange, defaultValues: defaultValues, FIELD_RANGES: FIELD_RANGES,
     evaluateComponent: evaluateComponent, cleanPumpCurvePoints: cleanPumpCurvePoints,
     sanitizePumpCurve: sanitizePumpCurve, pumpCurveProblem: pumpCurveProblem,
