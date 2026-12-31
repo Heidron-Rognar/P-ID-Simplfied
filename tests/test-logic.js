@@ -2183,8 +2183,8 @@ var sim03Res14 = SIM.computeSystem([
    { uid: 'el2', symbolId: 'centrifugal-pump', eng: { ratedHeadM: 2 } },
    { uid: 'el4', symbolId: 'wye-strainer' }, { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' }],
   Object.assign({}, topoBase12, { solveOperatingPoint: true }));
-ok(sim03Res14.operatingPoint.solved === false && /cannot evaluate/.test(sim03Res14.operatingPoint.reason || ''),
-  'unreachable junction head for a weak parallel branch fails explicitly, never fabricates a flow (SIM-03)');
+ok(sim03Res14.operatingPoint.solved === false && /cannot evaluate|beyond/.test(sim03Res14.operatingPoint.reason || ''),
+  'unreachable junction head for a weak parallel branch fails explicitly, never fabricates a flow (SIM-03; reason reclassified cannot-evaluate -> beyond-range by BF-02 step-back bracketing)');
 var sim04Res14 = SIM.computeSystem([
   tEdge13('c1', 'el1', 'discharge', 'el2', 'in', 10, 'DN50'), tEdge13('c2', 'el2', 'out', 'el1', 'suction', 10, 'DN50'),
   tEdge13('c3', 'el3', 'out', 'el4', 'in', 5, 'DN25'), tEdge13('c4', 'el4', 'out', 'el3', 'in', 5, 'DN25')],
@@ -3567,6 +3567,43 @@ var unsupported55 = (fluids55 || []).filter(function (f) { return f.supported ==
 ok(clean55, 'no TODO/FIXME/dummy markers in calculation modules (R34 lock)');
 ok(unsupported55 === '' || unsupported55 === 'brine,refrigerant',
   'unsupported fluids are exactly the documented Phase-5 pending set (R34 lock)');
+
+/* §56 Brute-force audit BF-01..03 (solver): pumpHeadAt clamps the
+ * rounding-level negative head at the analytic zero-head flow to 0
+ * (curve endpoint is inside the curve); bracket expansion steps
+ * back from NaN probes so solvable operating points are found
+ * (was ~38% stochastic solve failures); manual parallel-pump
+ * branch flows that do not sum to the stated total warn loudly. */
+var bfVals56 = { curveSource: 'parametric', ratedFlowM3h: 20, ratedHeadM: 30, shutoffRatio: 1.25, efficiency: 0.7 };
+var bfRange56 = EQUIP.pumpCurveRange(bfVals56);
+ok(EQUIP.pumpHeadAt(bfVals56, bfRange56.maxQ) === 0 &&
+  EQUIP.pumpHeadAt(bfVals56, bfRange56.maxQ * 1.01) === null,
+  'pumpHeadAt: zero-head endpoint returns 0, clearly beyond returns null (BF-01 lock)');
+function bfRng56(seed) { var s = seed >>> 0; return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+var bfRnd56 = bfRng56(424242);
+function bfU56(a, b) { return a + bfRnd56() * (b - a); }
+var bfSolved56 = 0, bfTotal56 = 0;
+for (var bfI56 = 0; bfI56 < 40; bfI56++) {
+  var bfEng56 = { ratedFlowM3h: bfU56(5, 100), ratedHeadM: bfU56(10, 100), shutoffRatio: bfU56(1.05, 1.6), efficiency: 0.7 };
+  var bfRes56 = SIM.computeSystem([
+    tEdge('c1', 'el1', 'discharge', 'el2', 'in', bfU56(1, 30)),
+    tEdge('c2', 'el2', 'out', 'el1', 'suction', bfU56(1, 30))],
+    [{ uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P', eng: bfEng56 },
+     { uid: 'el2', symbolId: 'chiller', tag: 'CH' }],
+    Object.assign({}, topoBase, { solveOperatingPoint: true }));
+  bfTotal56++;
+  if (bfRes56.operatingPoint && bfRes56.operatingPoint.solved) bfSolved56++;
+}
+ok(bfSolved56 === bfTotal56,
+  'random single-pump loops all solve (BF-02 lock; was ~38% false failures)');
+var bfPar56 = SIM.computeSystem(parPumpItems,
+  parPumpEls.map(function (el) {
+    return (el.uid === 'el1' || el.uid === 'el2')
+      ? Object.assign({}, el, { eng: { ratedFlowM3h: 20, ratedHeadM: 30, shutoffRatio: 1.25, efficiency: 0.7 } }) : el;
+  }), Object.assign({}, topoBase, { flowM3h: 1 }));
+ok(bfPar56.branchFlowsM3h && Math.abs(bfPar56.branchFlowsM3h[0] + bfPar56.branchFlowsM3h[1]) > 50 &&
+  bfPar56.warnings.some(function (w) { return /determine their own flows/.test(w); }),
+  'manual parallel pumps: non-summing branch flows warn explicitly (BF-03 lock)');
 
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,

@@ -245,7 +245,12 @@
     var rH = num(values.ratedHeadM), ratio = num(values.shutoffRatio), rQ = num(values.ratedFlowM3h);
     var h0 = ratio * rH, curveK = (h0 - rH) / (rQ * rQ);
     var head = h0 - curveK * Q * Q;
-    return head >= 0 ? head : null;
+    if (head >= 0) return head;
+    /* Rounding at the analytic zero-head flow (pumpCurveRange maxQ is
+     * computed as rQ*sqrt(ratio/(ratio-1)), a different arithmetic path)
+     * can land ~1e-13 relative below zero; clamp that to 0 instead of
+     * reporting the curve's own endpoint as outside the curve (BF-01). */
+    return head >= -1e-9 * h0 ? 0 : null;
   }
 
   /* Per-field sanity ranges for stored overrides: any finite number

@@ -301,7 +301,8 @@ Solve R(Q_op) = 0  for Q_op in the pump curve range [Q_min, Q_max]
 | Q_op, H_op | Solved operating flow/head | m³/h, m |
 
 Method: bisection on $R$ over the curve range (100 iterations max,
-$|ΔQ| \le \max(10^{-9}, 10^{-10}Q)$). Failure is explicit, never
+$|ΔQ| \le \max(10^{-9}, 10^{-10}Q)$), the upper bracket located by
+doubling with step-back at the evaluable boundary (A42). Failure is explicit, never
 extrapolated: $R(Q_{min}) < 0$ → operating point below the curve range;
 $R(Q_{max}) > 0$ → beyond the curve range (depicted or parametric);
 curve source `none`/invalid → stated reason. In all failure cases
@@ -342,7 +343,9 @@ Supported patterns — everything else fails explicitly with a reason:
     per branch with $Q_{tot} = Q_1 + Q_2$ — nested bisection.
   - *Manual mode*: stated $Q_{tot}$; passive branches split by equal
     loss head, parallel-pump branches by the branch-net equation above
-    at $H_b = -H_{loss,trunk}(Q_{tot})$.
+    at $H_b = -H_{loss,trunk}(Q_{tot})$ — the pump-determined branch
+    flows then generally do not sum to $Q_{tot}$ (A42, BF-03); the
+    mismatch is warned, never silent.
 
 Path loss/pump heads per path are evaluated exactly as F4/F6–F11 at the
 path flow; PD pumps contribute constant head $\Delta p_{rated}/(\rho g)$

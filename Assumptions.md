@@ -434,6 +434,28 @@ dependency order. The model assumptions, all enforced in code:
   2000 records (oldest dropped). "How was this number obtained?"
   is answered from the trace, not from timestamps.
 
+## A42. Operating-point bracket search; manual parallel-pump flows (2026-12-31)
+
+- **Bracket search (BF-01/BF-02).** The operating-point solver
+  locates its upper bracket by doubling, stepping back inward when
+  a probe leaves the evaluable domain (pump head exhausted, or a
+  parallel branch's junction head beyond the weaker pump's reach).
+  A crossing inside the curve ranges is therefore found whenever
+  one exists; "beyond range" is reported only when the residual
+  keeps its sign up to the evaluable boundary — e.g. a weak
+  parallel pump whose shutoff head is below the junction head the
+  strong pump establishes (that branch would need reverse flow,
+  outside the forward model) genuinely has no operating point.
+  Parametric `pumpHeadAt` clamps rounding-level negative heads at
+  the analytic zero-head flow to 0 (BF-01).
+- **Manual mode with pumps in both branches (BF-03).** The stated
+  total flow, junction-head equality, and branch pump curves are
+  three constraints on two branch flows: generally inconsistent.
+  Manual mode shows the stated flow on the trunk (one-path totals
+  reconcile against it, A39) and the pump-determined flows in the
+  branches, with an explicit warning that mass is not conserved at
+  the junctions. Solve mode is the mass-conserving path.
+
 ## Unverified items (explicit)
 
 1. Transitional-regime friction (2300 < Re < 4000) uses a linear blend (A20) — inherently uncertain regime physics.

@@ -781,6 +781,36 @@
       }
       return (lo + hi) / 2;
     }
+    /* Expand hi by doubling until fn(hi) <= 0, given fn(lo) > 0 finite
+     * and fn decreasing through its root. Probes past the evaluable
+     * domain (pump curve exhausted, branch junction head beyond a
+     * pump's reach) return NaN — the old code treated that first NaN
+     * as fatal, so ~1/3 of solvable operating points were reported
+     * unsolved whenever a doubling step jumped over the curve end.
+     * Step back inward instead: the crossing lies between the last
+     * finite positive probe and the first NaN probe (BF-02/SIM-08).
+     * Returns {lo, hi} with fn finite at both ends and opposite signs,
+     * or {beyond: true} when fn stays positive up to the evaluable
+     * boundary (genuinely no crossing inside the curve ranges). */
+    function expandBracket(fn, lo, hi) {
+      var guard = 0, lastQ = lo, q = hi, f = fn(q);
+      while (Number.isFinite(f) && f > 0 && guard++ < 80) {
+        lastQ = q;
+        q = q * 2 + 1e-12;
+        f = fn(q);
+      }
+      if (Number.isFinite(f) && f <= 0) return { lo: lastQ, hi: q };
+      if (Number.isFinite(f)) return { beyond: true };
+      var a = lastQ, b = q;
+      for (var i2 = 0; i2 < 80; i2++) {
+        var m = (a + b) / 2, fm = fn(m);
+        if (!Number.isFinite(fm)) { b = m; continue; }
+        if (fm <= 0) return { lo: a, hi: m };
+        a = m;
+        if (b - a <= Math.max(1e-12, Math.abs(a) * 1e-12)) break;
+      }
+      return { beyond: true };
+    }
     function solveForLossHead(path, target) {
       if (!(target > 0)) return 0;
       var hi = 1, guard = 0;
@@ -801,14 +831,21 @@
        * fabricated branch flows that flow-weighted residual checks
        * then masked (SIM-03). Never extrapolate a depicted curve. */
       if (target < nlo) return NaN;
+      if (target === nlo) return lo;
+      var residN = function (q) { return netHeadOf(path, q) - target; };
       if (hi === Infinity) {
-        hi = Math.max(lo * 2, lo + 1);
-        var guard = 0;
-        while (netHeadOf(path, hi) < target && guard++ < 80) hi *= 2;
+        /* target - netHead decreases through 0; expand with step-back
+         * past the curve end instead of giving up at the first NaN. */
+        var brN = expandBracket(function (q) { return -residN(q); }, lo, Math.max(lo * 2, lo + 1));
+        return brN && !brN.beyond ? bisectFn(residN, brN.lo, brN.hi) : NaN;
       }
       var nhi = netHeadOf(path, hi);
-      if (!Number.isFinite(nhi) || target > nhi) return NaN;
-      return bisectFn(function (q) { return netHeadOf(path, q) - target; }, lo, hi);
+      if (!Number.isFinite(nhi)) {
+        var brN2 = expandBracket(function (q) { return -residN(q); }, lo, hi);
+        return brN2 && !brN2.beyond ? bisectFn(residN, brN2.lo, brN2.hi) : NaN;
+      }
+      if (target > nhi) return NaN;
+      return bisectFn(residN, lo, hi);
     }
     /* Branch flows at a stated total (trunk) flow for theta topologies.
      * Junction head Hb = H_discharge − H_suction: trunk pumps supply
@@ -1004,27 +1041,30 @@
           } else if (sflo === 0) {
             sRoot = slo;
           } else {
-            var sfhi;
+            var sBr = null, sBeyond = false;
             if (shi === Infinity) {
-              shi = Math.max(slo * 2, slo + 1);
-              sfhi = sResid(shi);
-              var sGuard = 0;
-              while (sfhi > 0 && sGuard++ < 80) { shi *= 2; sfhi = sResid(shi); }
+              var brI = expandBracket(sResid, slo, Math.max(slo * 2, slo + 1));
+              if (brI && !brI.beyond) sBr = brI; else sBeyond = true;
             } else {
-              sfhi = sResid(shi);
+              var sfhi = sResid(shi);
+              if (Number.isFinite(sfhi) && sfhi > 0) sBeyond = true;
+              else if (Number.isFinite(sfhi)) sBr = { lo: slo, hi: shi };
+              else {
+                var brF = expandBracket(sResid, slo, shi); /* NaN at the domain end: step back inside (BF-02) */
+                if (brF && !brF.beyond) sBr = brF; else sBeyond = true;
+              }
             }
-            if (!Number.isFinite(sfhi)) {
-              failWith('cannot evaluate pump/system head at the high end of the pump curve');
-            } else if (sfhi > 0) {
+            if (sBr) {
+              sRoot = sResid(sBr.hi) === 0 ? sBr.hi : bisectFn(sResid, sBr.lo, sBr.hi);
+            } else if (sBeyond) {
               var sSrcs = sPumps.map(function (uid) { return topo.graph.resolved[uid].values.curveSource || 'parametric'; });
               var sDepicted = sSrcs.every(function (s) { return s === 'points'; });
               failWith('operating point is beyond the ' + (sDepicted ? 'depicted' : 'available') +
-                ' pump curve range (pump head still exceeds system head at Q=' + shi +
-                ' m³/h) — not extrapolated');
-            } else if (sfhi === 0) {
-              sRoot = shi;
+                ' pump curve range (pump head still exceeds system head at Q=' +
+                (shi === Infinity ? 'the highest evaluable flow' : shi + ' m³/h') +
+                ') — not extrapolated');
             } else {
-              sRoot = bisectFn(sResid, slo, shi);
+              failWith('cannot evaluate pump/system head at the high end of the pump curve');
             }
           }
           if (sRoot != null) {
@@ -1054,23 +1094,26 @@
             } else if (tflo === 0) {
               tRoot = tlo;
             } else {
-              var tfhi;
+              var tBr = null, tBeyond = false;
               if (thi === Infinity) {
-                thi = Math.max(tlo * 2, tlo + 1, 1);
-                tfhi = tF(thi);
-                var tGuard = 0;
-                while (tfhi > 0 && tGuard++ < 80) { thi *= 2; tfhi = tF(thi); }
+                var brTI = expandBracket(tF, tlo, Math.max(tlo * 2, tlo + 1, 1));
+                if (brTI && !brTI.beyond) tBr = brTI; else tBeyond = true;
               } else {
-                tfhi = tF(thi);
+                var tfhi = tF(thi);
+                if (Number.isFinite(tfhi) && tfhi > 0) tBeyond = true;
+                else if (Number.isFinite(tfhi)) tBr = { lo: tlo, hi: thi };
+                else {
+                  var brTF = expandBracket(tF, tlo, thi); /* NaN at the domain end: step back inside (BF-02) */
+                  if (brTF && !brTF.beyond) tBr = brTF; else tBeyond = true;
+                }
               }
-              if (!Number.isFinite(tfhi)) {
-                failWith('cannot evaluate trunk pump/branch heads at the high end of the trunk pump curve');
-              } else if (tfhi > 0) {
-                failWith('operating point is beyond the available trunk pump curve range (branch flows still exceed trunk flow at Q=' + thi + ' m³/h) — not extrapolated');
-              } else if (tfhi === 0) {
-                tRoot = thi;
+              if (tBr) {
+                tRoot = tF(tBr.hi) === 0 ? tBr.hi : bisectFn(tF, tBr.lo, tBr.hi);
+              } else if (tBeyond) {
+                failWith('operating point is beyond the available trunk pump curve range (branch flows still exceed trunk flow at Q=' +
+                  (thi === Infinity ? 'the highest evaluable flow' : thi + ' m³/h') + ') — not extrapolated');
               } else {
-                tRoot = bisectFn(tF, tlo, thi);
+                failWith('cannot evaluate trunk pump/branch heads at the high end of the trunk pump curve');
               }
             }
             if (tRoot != null) {
@@ -1083,14 +1126,28 @@
           }
         } else if (topo.case === 'parallel-pumps') {
           var pF = function (Q) { var r5 = thetaFlowsAt(Q); return r5 ? r5.flows[0] + r5.flows[1] - Q : NaN; };
-          var pGuard = 0, phi = 1, pfhi = pF(phi);
-          while (pfhi > 0 && pGuard++ < 80) { phi *= 2; pfhi = pF(phi); }
-          if (!Number.isFinite(pfhi)) {
+          var pf0 = pF(0);
+          var pBr = null;
+          if (pf0 > 0) {
+            /* Doubling past a branch pump's reach returns NaN (junction
+             * head beyond the weaker pump); step back to the crossing
+             * instead of abandoning solvable operating points (BF-02). */
+            var brP = expandBracket(pF, 0, 1);
+            if (brP && !brP.beyond) pBr = brP;
+          }
+          if (!Number.isFinite(pf0)) {
             failWith('cannot evaluate parallel branch flows');
-          } else if (pfhi > 0) {
+          } else if (pf0 === 0) {
+            var pRoot0 = 0;
+            var pFlows0 = thetaFlowsAt(pRoot0);
+            var pFin0 = finishSolved(pRoot0, flowMapForTheta(pRoot0, pFlows0.flows), 'parallel-section', 'parallel-pumps',
+              [topo.trunk].concat(topo.branches), pFlows0.flows);
+            if (pFin0.error) failWith('final evaluation at the solved flow failed: ' + pFin0.error);
+            else { finalRes = pFin0.fin; operatingPoint = pFin0.op; operatingPoint.junctionHeadM = pFlows0.junctionHeadM; }
+          } else if (!pBr) {
             failWith('operating point is beyond the depicted/available branch pump ranges — not extrapolated');
           } else {
-            var pRoot = bisectFn(pF, 0, phi);
+            var pRoot = pF(pBr.hi) === 0 ? pBr.hi : bisectFn(pF, pBr.lo, pBr.hi);
             var pFlows = thetaFlowsAt(pRoot);
             var pFin = finishSolved(pRoot, flowMapForTheta(pRoot, pFlows.flows), 'parallel-section', 'parallel-pumps',
               [topo.trunk].concat(topo.branches), pFlows.flows);
@@ -1119,7 +1176,7 @@
       /* Manual stated TOTAL flow: split between parallel branches by the
        * junction-head equality (passive branches) or the branch-net
        * equations (parallel pumps). Trunk edges carry the total. */
-      var manualFlows = null, thetaSplitFailed = false;
+      var manualFlows = null, thetaSplitFailed = false, manualFlowWarning = null;
       if (pdPumpUidsIn(topo).length) {
         thetaSplitFailed = true;
         finalRes.warnings.push('positive-displacement pumps in a parallel section: branch split not modelled (fixed-flow PD is series-only, A14) — stated flow applied to every pipe');
@@ -1132,7 +1189,26 @@
             var netB = evB.lossDpPa / rhoG - evB.pumpHeadM;
             return Math.abs(netB - mf.junctionHeadM) <= Math.max(1e-4, Math.abs(mf.junctionHeadM) * 1e-6);
           });
-          if (flowsConsistent) manualFlows = mf.flows;
+          if (flowsConsistent) {
+            /* Junction-head consistency alone does not conserve mass:
+             * with pumps in both branches the branch flows are set by
+             * the pumps (Hb from the passive trunk at the stated flow),
+             * and their sum generally differs from the stated total —
+             * three equations, two unknowns. Presenting those branch
+             * flows under a stated total they do not sum to, with no
+             * warning, was BF-03. Keep the stated flow on the trunk
+             * (the one-path totals reconcile against it, A39) and the
+             * pump-determined flows in the branches, but say loudly
+             * that mass is not conserved at the junctions here. */
+            var flowSum = mf.flows.reduce(function (a, f) { return a + f; }, 0);
+            manualFlows = mf.flows;
+            if (Math.abs(flowSum - params.flowM3h) > Math.max(1e-6, Math.abs(params.flowM3h) * 1e-6)) {
+              /* carried into the replacing evaluation below (finalRes is
+               * swapped for mFin, so pushing here would be lost — BF-03) */
+              manualFlowWarning = 'parallel branch pumps determine their own flows (sum ' + flowSum.toFixed(3) +
+                ' m³/h ≠ stated total ' + params.flowM3h + ' m³/h) — the stated flow cannot be honoured with pumps in both branches; trunk pipes show the stated flow, branches show the pump-determined flows (mass not conserved at the junctions) — use Solve for a mass-conserving operating point';
+            }
+          }
           else { thetaSplitFailed = true; finalRes.warnings.push('parallel branch flows cannot be determined within the pump curve ranges at the stated flow — same stated flow applied to every pipe (mass not conserved)'); }
         } else {
           thetaSplitFailed = true;
@@ -1149,7 +1225,10 @@
       }
       if (manualFlows) {
         var mFin = evaluateAtFlow(items, elements, params, params.flowM3h, flowMapForTheta(params.flowM3h, manualFlows));
-        if (mFin.ok) { finalRes = mFin; branchFlowsM3h = manualFlows; }
+        if (mFin.ok) {
+          finalRes = mFin; branchFlowsM3h = manualFlows;
+          if (manualFlowWarning) finalRes.warnings.push(manualFlowWarning);
+        }
       }
     } else if (topo.unsupportedReason && topo.hasBranching) {
       finalRes.warnings = finalRes.warnings.concat(
