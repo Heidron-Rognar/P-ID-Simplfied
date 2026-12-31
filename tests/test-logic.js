@@ -2524,6 +2524,34 @@ var normal17 = CALC.pipePressureDrop(calcBase17);
 ok(normal17 && Number.isFinite(normal17.pressureDropPa) && normal17.pressureDropPa > 0,
   'ordinary pipePressureDrop still computes a finite positive drop (R5 lock)');
 
+/* §18 Audit round 6 — string/identity attacks: prototype-flavoured ids are
+ * refused where they must be (deps) and harmless where admitted (graph,
+ * sim, equipment maps are null-prototype); nothing pollutes Object.prototype. */
+var reg18 = DEPS.createRegistry();
+ok(reg18.registerProperty({ id: '__proto__', name: 'P', classification: 'input' }).ok === false &&
+  reg18.registerProperty({ id: 'constructor', name: 'C', classification: 'input' }).ok === false &&
+  DEPS.registerUnit('__proto__', { system: 'metric', dimension: 'length', factorToBase: 2 }).ok === false,
+  'deps refuses reserved/prototype-flavoured property and unit ids (R6 lock)');
+var evilGraph18 = GRAPH.build([
+  { id: '__proto__', dependsOn: ['constructor'] },
+  { id: 'constructor', dependsOn: ['toString'] },
+  { id: 'toString' },
+  { id: 'a', dependsOn: ['__proto__'] }]);
+var evilCycle18 = GRAPH.build([{ id: '__proto__', dependsOn: ['x'] }, { id: 'x', dependsOn: ['__proto__'] }]);
+ok(JSON.stringify(evilGraph18.order) === JSON.stringify(['toString', 'constructor', '__proto__', 'a']) &&
+  evilGraph18.cycles.length === 0 && evilCycle18.cycles.length === 1,
+  'graph orders and cycle-detects prototype-flavoured ids correctly (R6 lock)');
+var protoSim18 = SIM.computeSystem(
+  [{ id: '__proto__', system: 'chilled-water', sizeDN: 'DN80', fromEl: '__proto__', toEl: 'c1', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }],
+  [{ uid: '__proto__', symbolId: 'centrifugal-pump' }, { uid: 'c1', symbolId: 'chiller' }],
+  topoBase12);
+ok(protoSim18.ok && protoSim18.components.some(function (c) { return c.uid === '__proto__'; }),
+  'sim handles __proto__ uids/connection ids without losing entries (R6 lock)');
+ok(EQUIP.systemIssues([{ uid: '__proto__', symbolId: 'chiller' }, { uid: 'p1', symbolId: 'centrifugal-pump' }],
+  [{ fromEl: '__proto__', toEl: 'p1' }]).some(function (i) { return i.level === 'error'; }) &&
+  ({}).polluted === undefined && Object.prototype.polluted === undefined,
+  'systemIssues counts a connected __proto__-uid chiller; Object.prototype stays clean (R6 lock)');
+
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
