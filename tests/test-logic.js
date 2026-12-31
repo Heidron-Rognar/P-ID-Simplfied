@@ -629,8 +629,11 @@ ok(belowSolved.ok && !belowSolved.operatingPoint.solved && /below the pump curve
   'undersized depicted curve reports no operating point within its range');
 var multiSolved = SIM.computeSystem(solveItems,
   solveElements(undefined).concat([{ uid: 'el5', symbolId: 'centrifugal-pump', tag: 'P-102' }]), solveBase);
-ok(multiSolved.ok && !multiSolved.operatingPoint.solved && /multiple centrifugal pumps/.test(multiSolved.operatingPoint.reason),
-  'multiple pumps fail the v1 single-pump solve explicitly (series/parallel later)');
+ok(multiSolved.ok && multiSolved.operatingPoint.solved &&
+  multiSolved.operatingPoint.pumps.length === 1 && multiSolved.operatingPoint.pumps[0] === 'el1' &&
+  Math.abs(multiSolved.operatingPoint.flowM3h - 31.0049) < 0.02 &&
+  multiSolved.warnings.some(function (w) { return /outside it/.test(w); }),
+  'an isolated pump outside the focus circuit is excluded from the solve with a warning (series/parallel in §8)');
 var noneSolved = SIM.computeSystem(solveItems, solveElements({ curveSource: 'none' }), solveBase);
 ok(noneSolved.ok && !noneSolved.operatingPoint.solved && /no pump curve/.test(noneSolved.operatingPoint.reason),
   'solve mode with curve source none falls back to manual flow with a stated reason');
@@ -641,6 +644,113 @@ var loadedPumpValues = EQUIP.valuesFor(engLoader.elements[0]);
 ok(loadedPumpValues.values.curveSource === 'points' &&
   Math.abs(EQUIP.pumpHeadAt(loadedPumpValues.values, 10) - 39.375) < 1e-9,
   'depicted pump curve points survive JSON load and interpolate after reload');
+
+/* 8. Series/parallel topology (next slice before v2 digitising).
+ * Expected values precomputed independently (Python): series 2 pumps
+ * Q=39.1509 Hsum=20.4404 (each 10.2202); parallel loads (trunk pump)
+ * Qtot=39.3582 branches 29.0625/10.2957 Hb=3.4904; manual total 10
+ * split 7.3339/2.6661; parallel pumps 28.8879 each, Qtot=57.7757,
+ * head 25.4951, shaft 3.0810 kW each. */
+function tEdge(id, a, pa, b, pb, lenM) {
+  return { id: id, sizeDN: 'DN50', floating: false, fromEl: a, fromPort: pa, toEl: b, toPort: pb,
+    points: [{ x: 0, y: 0 }, { x: lenM * 100, y: 0 }] };
+}
+var topoBase = { fluidId: 'water', temperatureC: 20, flowM3h: 10, roughnessMm: 0.045, minorK: 0,
+  scaleMmPerUnit: 10, defaultDiameterMm: 50 };
+var series2 = SIM.computeSystem([
+  tEdge('c1', 'el1', 'discharge', 'el2', 'suction', 10),
+  tEdge('c2', 'el2', 'discharge', 'el3', 'in', 5),
+  tEdge('c3', 'el3', 'out', 'el4', 'in', 5)
+], [
+  { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1' },
+  { uid: 'el2', symbolId: 'centrifugal-pump', tag: 'P2' },
+  { uid: 'el3', symbolId: 'chiller', tag: 'CH' },
+  { uid: 'el4', symbolId: 'wye-strainer', tag: 'S' }
+], Object.assign({}, topoBase, { flowM3h: 5, solveOperatingPoint: true }));
+var seriesPumpHeads = (series2.components || []).filter(function (c) { return c.typeId === 'pump-centrifugal'; })
+  .map(function (c) { return c.headM; });
+ok(series2.ok && series2.operatingPoint.solved && series2.operatingPoint.topology === 'series-loop' &&
+  series2.operatingPoint.pumps.length === 2 &&
+  Math.abs(series2.operatingPoint.flowM3h - 39.1509) < 0.02 &&
+  Math.abs(series2.operatingPoint.headM - 20.4404) < 0.02 &&
+  seriesPumpHeads.length === 2 && Math.abs(seriesPumpHeads[0] - 10.2202) < 0.01 &&
+  Math.abs(series2.operatingPoint.headM - series2.operatingPoint.systemHeadM) < 0.01,
+  'two series pumps add heads and solve against chiller+strainer system');
+var thetaItems = [
+  tEdge('t1', 'el11', 'out', 'el1', 'suction', 5), tEdge('t2', 'el1', 'discharge', 'el10', 'in', 5),
+  tEdge('b1a', 'el10', 'out', 'el2', 'in', 2.5), tEdge('b1b', 'el2', 'out', 'el11', 'in', 2.5),
+  tEdge('b2a', 'el10', 'out', 'el3', 'in', 2.5), tEdge('b2b', 'el3', 'out', 'el11', 'in', 2.5)
+];
+var thetaEls = [
+  { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1' },
+  { uid: 'el2', symbolId: 'chiller', tag: 'CH' },
+  { uid: 'el3', symbolId: 'heat-exchanger', tag: 'HX' },
+  { uid: 'el10', symbolId: 'tee', tag: 'J1' }, { uid: 'el11', symbolId: 'tee', tag: 'J2' }
+];
+var thetaSolved = SIM.computeSystem(thetaItems, thetaEls, Object.assign({}, topoBase, { solveOperatingPoint: true }));
+ok(thetaSolved.ok && thetaSolved.operatingPoint.solved &&
+  thetaSolved.operatingPoint.topology === 'parallel-section' && thetaSolved.operatingPoint.case === 'trunk-pumps' &&
+  Math.abs(thetaSolved.operatingPoint.flowM3h - 39.3582) < 0.02 &&
+  Math.abs(thetaSolved.operatingPoint.branchFlowsM3h[0] - 29.0625) < 0.02 &&
+  Math.abs(thetaSolved.operatingPoint.branchFlowsM3h[1] - 10.2957) < 0.02 &&
+  Math.abs(thetaSolved.operatingPoint.junctionHeadM - 3.4904) < 0.01 &&
+  Math.abs(thetaSolved.operatingPoint.headM - thetaSolved.operatingPoint.systemHeadM) < 0.01,
+  'common trunk pump splits flow between parallel chiller/HX branches by equal junction head');
+var thetaManual = SIM.computeSystem(thetaItems, thetaEls, Object.assign({}, topoBase, { flowM3h: 10 }));
+var b1Pipe = (thetaManual.pipe.results || []).filter(function (r) { return r.id === 'b1a'; })[0];
+ok(thetaManual.ok && thetaManual.branchFlowsM3h &&
+  Math.abs(thetaManual.branchFlowsM3h[0] - 7.3339) < 0.01 &&
+  Math.abs(thetaManual.branchFlowsM3h[1] - 2.6661) < 0.01 &&
+  b1Pipe && Math.abs(b1Pipe.flowM3h - 7.3339) < 0.01,
+  'manual total flow splits across parallel branches by resistance (not the same flow everywhere)');
+var parPumpItems = [
+  tEdge('b1a', 'el10', 'out', 'el1', 'suction', 2.5), tEdge('b1b', 'el1', 'discharge', 'el11', 'in', 2.5),
+  tEdge('b2a', 'el10', 'out', 'el2', 'suction', 2.5), tEdge('b2b', 'el2', 'discharge', 'el11', 'in', 2.5),
+  tEdge('t1', 'el11', 'out', 'el4', 'in', 5), tEdge('t2', 'el4', 'out', 'el10', 'in', 5)
+];
+var parPumpEls = [
+  { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1' },
+  { uid: 'el2', symbolId: 'centrifugal-pump', tag: 'P2' },
+  { uid: 'el4', symbolId: 'wye-strainer', tag: 'S' },
+  { uid: 'el10', symbolId: 'tee', tag: 'JS' }, { uid: 'el11', symbolId: 'tee', tag: 'JD' }
+];
+var parSolved = SIM.computeSystem(parPumpItems, parPumpEls, Object.assign({}, topoBase, { solveOperatingPoint: true }));
+var parShafts = (parSolved.components || []).filter(function (c) { return c.typeId === 'pump-centrifugal'; })
+  .map(function (c) { return c.shaftPowerKw; });
+ok(parSolved.ok && parSolved.operatingPoint.solved && parSolved.operatingPoint.case === 'parallel-pumps' &&
+  Math.abs(parSolved.operatingPoint.flowM3h - 57.7757) < 0.02 &&
+  Math.abs(parSolved.operatingPoint.branchFlowsM3h[0] - 28.8879) < 0.02 &&
+  Math.abs(parSolved.operatingPoint.branchFlowsM3h[1] - 28.8879) < 0.02 &&
+  Math.abs(parSolved.operatingPoint.headM - 25.4951) < 0.02 &&
+  parShafts.length === 2 && Math.abs(parShafts[0] - 3.081) < 0.01 &&
+  Math.abs(parSolved.operatingPoint.headM - parSolved.operatingPoint.systemHeadM) < 0.01,
+  'two parallel pumps share a common junction head against branch+trunk losses');
+var mixedSolved = SIM.computeSystem([
+  tEdge('t1', 'el11', 'out', 'el1', 'suction', 5), tEdge('t2', 'el1', 'discharge', 'el10', 'in', 5),
+  tEdge('b1a', 'el10', 'out', 'el2', 'suction', 2.5), tEdge('b1b', 'el2', 'discharge', 'el11', 'in', 2.5),
+  tEdge('b2a', 'el10', 'out', 'el3', 'suction', 2.5), tEdge('b2b', 'el3', 'discharge', 'el11', 'in', 2.5)
+], [
+  { uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'el2', symbolId: 'centrifugal-pump' },
+  { uid: 'el3', symbolId: 'centrifugal-pump' }, { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' }
+], Object.assign({}, topoBase, { solveOperatingPoint: true }));
+ok(mixedSolved.ok && !mixedSolved.operatingPoint.solved && /mixed/.test(mixedSolved.operatingPoint.reason),
+  'pumps in all three paths fail explicitly as mixed (unsupported placement)');
+var reversedSolved = SIM.computeSystem([
+  tEdge('b1a', 'el10', 'out', 'el1', 'suction', 2.5), tEdge('b1b', 'el1', 'discharge', 'el11', 'in', 2.5),
+  tEdge('b2a', 'el10', 'out', 'el2', 'discharge', 2.5), tEdge('b2b', 'el2', 'suction', 'el11', 'in', 2.5),
+  tEdge('t1', 'el11', 'out', 'el4', 'in', 5), tEdge('t2', 'el4', 'out', 'el10', 'in', 5)
+], parPumpEls, Object.assign({}, topoBase, { solveOperatingPoint: true }));
+ok(reversedSolved.ok && !reversedSolved.operatingPoint.solved && /opposite directions/.test(reversedSolved.operatingPoint.reason),
+  'a backwards parallel pump is rejected by suction/discharge port orientation');
+var starSolved = SIM.computeSystem([
+  tEdge('c1', 'el10', 'out', 'el1', 'in', 5), tEdge('c2', 'el10', 'out', 'el2', 'in', 5),
+  tEdge('c3', 'el10', 'out', 'el3', 'in', 5), tEdge('c4', 'el10', 'out', 'el4', 'in', 5)
+], [
+  { uid: 'el10', symbolId: 'tee' }, { uid: 'el1', symbolId: 'centrifugal-pump' },
+  { uid: 'el2', symbolId: 'chiller' }, { uid: 'el3', symbolId: 'heat-exchanger' }, { uid: 'el4', symbolId: 'wye-strainer' }
+], Object.assign({}, topoBase, { solveOperatingPoint: true }));
+ok(starSolved.ok && !starSolved.operatingPoint.solved && /branching topology/.test(starSolved.operatingPoint.reason),
+  'unsupported branching (degree-4 junction) fails the solve with a stated reason');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

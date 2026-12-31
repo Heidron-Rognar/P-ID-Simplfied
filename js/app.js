@@ -214,7 +214,7 @@
     var scaleDefault = !(Number.isFinite(+editor.scaleMmPerUnit) && +editor.scaleMmPerUnit > 0);
     var items = editor.connections.map(function (c) {
       return { id: c.id, sizeDN: c.sizeDN, floating: !c.toEl, fromEl: c.fromEl, toEl: c.toEl,
-        points: editor.connectionPoints(c) };
+        fromPort: c.fromPort, toPort: c.toPort, points: editor.connectionPoints(c) };
     });
     var simElements = editor.elements.map(function (el) {
       var sym = SYM.byId(el.symbolId);
@@ -265,8 +265,16 @@
     }
     if (system.operatingPoint && system.operatingPoint.solved) {
       var op = system.operatingPoint;
-      text += ' · ⚙ solved operating point Q=' + simFmt(op.flowM3h, 2) + ' m³/h · H=' + simFmt(op.headM, 1) +
-        ' m (' + (op.source === 'points' ? 'depicted curve' : 'parametric curve') + ')';
+      var opLabel = op.topology === 'parallel-section' ? 'solved parallel-section operating point'
+        : (op.pumps && op.pumps.length > 1 ? 'solved series operating point (' + op.pumps.length + ' pumps)' : 'solved operating point');
+      var opSource = op.source === 'points' ? 'depicted curve' : op.source === 'mixed' ? 'mixed pump curves'
+        : op.source === 'pd-constant' ? 'PD constant rise' : 'parametric curve';
+      text += ' · ⚙ ' + opLabel + ': Q' + (op.topology === 'parallel-section' ? ' total ' : '=') + simFmt(op.flowM3h, 2) +
+        ' m³/h · H(eq)=' + simFmt(op.headM, 1) + ' m' +
+        (op.branchFlowsM3h ? ' · branches ' + op.branchFlowsM3h.map(function (f) { return simFmt(f, 2); }).join(' / ') + ' m³/h' : '') +
+        ' (' + opSource + ')';
+    } else if (system.branchFlowsM3h) {
+      text += ' · parallel branches: ' + system.branchFlowsM3h.map(function (f) { return simFmt(f, 2); }).join(' / ') + ' m³/h';
     }
     var componentWarnings = system.warnings.slice(result.warnings.length);
     if (componentWarnings.length) text += ' · ⚠ ' + componentWarnings.join(' ');
@@ -295,7 +303,7 @@
       refreshLiveSim();
       simLastTs = 0;
       simRaf = requestAnimationFrame(simTick);
-      setStatus('Live sim on. Manual flow: one stated flow through every completed pipe. Solve with pump: operating point from pump curve ∩ system curve (single centrifugal pump).');
+      setStatus('Live sim on. Manual flow: stated total flow (split across supported parallel branches). Solve with pump: operating point for series pumps or a parallel section (trunk or branch pumps).');
     } else {
       if (simRaf) cancelAnimationFrame(simRaf);
       simRaf = null;
@@ -462,8 +470,11 @@
         }).join('');
         var opMark = '';
         var opQ = null, opH = null;
-        if (lastSystem && lastSystem.operatingPoint && lastSystem.operatingPoint.solved && lastSystem.operatingPoint.pumpUid === el.uid) {
-          opQ = lastSystem.operatingPoint.flowM3h; opH = lastSystem.operatingPoint.headM;
+        if (lastSystem && lastSystem.operatingPoint && lastSystem.operatingPoint.solved &&
+            ((lastSystem.operatingPoint.pumps || []).indexOf(el.uid) >= 0 || lastSystem.operatingPoint.pumpUid === el.uid)) {
+          var solvedOp = lastSystem.operatingPoint;
+          opQ = solvedOp.pumpFlows && solvedOp.pumpFlows[el.uid] != null ? solvedOp.pumpFlows[el.uid] : solvedOp.flowM3h;
+          opH = engLive && engLive.headM != null ? engLive.headM : solvedOp.headM;
         } else if (engLive && !engLive.skipped && engLive.headM != null && lastSystem) {
           opQ = lastSystem.pipe.flowM3h; opH = engLive.headM;
         }

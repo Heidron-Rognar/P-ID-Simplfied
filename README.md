@@ -43,7 +43,7 @@ replacement drawing engine (see "Platform direction").
 | Engineering extension fields on elements/ports/connections survive save/load round-trips | ✅ Implemented (see `docs/ecf-compatibility-audit.md`) |
 | **Edit mode** — construct networks visually, add/remove equipment, connect components, configure drawing parameters | ✅ Drawing editor today; engineering configuration is Phase 1–2 |
 | `PID_CALC` — pipe velocity, Reynolds number, orifice Δp, Haaland friction factor, Darcy–Weisbach pipe Δp | ⚠️ Pure helpers (`js/calc.js`), used by the live-sim demonstrator |
-| **Live simulation demonstrator** — single-circuit hydraulics: set fluid (water today)/temperature/roughness and choose **Manual flow** (stated flow applied to every completed pipe) or **Solve with pump** (single-centrifugal-pump operating point, pump curve ∩ system curve v1); animated flow (dash speed ∝ velocity) plus per-pipe v/Re/Δp readouts update live. Explicitly *not* a network solver (no branch splits, no series/parallel pumps) | ⚠️ Demonstrator (`js/fluids.js`, `js/sim.js`, sim bar in the shell) |
+| **Live simulation demonstrator** — single-circuit hydraulics: set fluid (water today)/temperature/roughness and choose **Manual flow** (stated total flow; split across a supported parallel section by resistance) or **Solve with pump** (operating point, pump curve ∩ system curve — series pumps, trunk pumps with parallel loads, or parallel pumps); animated flow (dash speed ∝ velocity) plus per-pipe v/Re/Δp readouts update live. Explicitly *not* a general network solver (supported patterns only — see Formula.md F16) | ⚠️ Demonstrator (`js/fluids.js`, `js/sim.js`, sim bar in the shell) |
 | **Engineering component data in symbols** — chiller, pumps, cooling tower, FCU, AHU, ACU, heat exchanger, valves (K factors / control-valve Cv), strainer, and accessories carry rated/default data (auto by symbol or assigned per placed unit in the inspector, editable, saved in JSON); when connected they report live Δp / pump head & shaft power / flow-vs-rated in the sim readout and inspector. Centrifugal pumps accept a parametric fallback curve **or a user-depicted curve** (points plotted/typed in the inspector curve editor, interpolated, never extrapolated; datasheet-image digitising is a later v2). All formulas in `Formula.md`, all assumptions/defaults in `Assumptions.md` | ✅ Implemented (`js/equipment.js`) — defaults are typical starting values to verify |
 | Typed quantities/units, fluid definitions, CoolProp / PsychroLib integration | 🔭 Planned — Phase 1 |
 | Engineering component model on the existing graph: typed connections, dependency graph, automatic recalculation, live values; first equipment models (coil, pump, chiller, pipe/duct…) | 🔭 Planned — Phase 2 |
@@ -303,9 +303,10 @@ tested claim.
 - **Calculations seam** — `js/calc.js` exposes `PID_CALC` (pipe velocity, Reynolds number,
   orifice Δp, Haaland friction factor, Darcy–Weisbach pipe pressure drop) as a
   framework‑agnostic module.
-- **Live simulation demonstrator** — the sim bar under the canvas applies one stated
-  flow to every completed pipe in Manual mode — or, in Solve-with-pump mode, finds
-  the single centrifugal pump's operating point against the system curve (route length from the derived polyline × drawing
+- **Live simulation demonstrator** — the sim bar under the canvas applies one stated total
+  flow to every completed pipe in Manual mode (split across a supported parallel
+  section) — or, in Solve-with-pump mode, finds the operating point against the
+  system curve for series pumps or a supported parallel section (route length from the derived polyline × drawing
   scale; diameter from the pipe's DN tag, defaulting explicitly to DN50 with a
   warning), animates flow dashes at speed ∝ velocity, and reads out ΣΔp and the
   selected pipe's v/Re/Δp live as sliders move. Water properties come from a

@@ -289,8 +289,9 @@ extrapolated: $R(Q_{min}) < 0$ → operating point below the curve range;
 $R(Q_{max}) > 0$ → beyond the curve range (depicted or parametric);
 curve source `none`/invalid → stated reason. In all failure cases
 simulator behaviour falls back to the manual stated flow and the reason
-is shown. Scope v1: exactly one centrifugal (`pump-curve`) pump; zero
-pumps or multiple pumps (series/parallel) report unsupported explicitly.
+is shown. Scope: a single series path/cycle (any number of pumps in series)
+or supported parallel section — see F16, which extends this entry.
+Zero pumps reports unsupported explicitly.
 Components whose loss is skipped at the trial flow (e.g. no adjacent
 pipe velocity, Assumptions.md A21) are excluded from $H_{sys}$ and
 warned. Validation: independent Python intersection for the
@@ -300,6 +301,49 @@ H=22.72 m; depicted points Q=30.939 m³/h, H=22.63 m (tests §7).
 Reference: pump/system-curve operating point intersection (Cengel &
 Cimbala, Turbomachinery); bisection root-finding (standard numerical
 method — bracketed, guaranteed convergence for continuous $R$).
+
+## F16. Series/parallel circuit topology — Implemented (supported patterns only)
+
+Implemented in `js/sim.js` (`detectTopology`, `evaluatePath`,
+`pathPumpDomain`, solvers inside `computeSystem`; exported
+`detectTopology` for tests). The completed connections + placed elements
+form an undirected element graph (junctions = elements of degree ≥ 3).
+Supported patterns — everything else fails explicitly with a reason:
+
+- **Series** (simple path or cycle, all degrees ≤ 2): one flow $Q$
+  through every pipe/component. Pump heads add, losses add:
+  $\sum_{pumps} H_i(Q) = H_{sys}(Q)$ (F15 with summed heads).
+- **Parallel section / theta** (exactly two degree-3 junctions $S$
+  suction / $D$ discharge joined by three disjoint paths: trunk + two
+  branches). With junction head difference $H_b = H_D - H_S$ and total
+  trunk flow $Q_{tot} = Q_1 + Q_2$:
+  - *Trunk pumps* (pumps only in trunk, branches passive loads):
+    $H_b = H_{pump,trunk}(Q_{tot}) - H_{loss,trunk}(Q_{tot})$ and
+    $H_{loss,bi}(Q_i) = H_b$ per branch — nested bisection on $Q_{tot}$.
+  - *Parallel pumps* (pumps only in branches, passive trunk):
+    $H_{pump,bi}(Q_i) - H_{loss,bi}(Q_i) = H_{loss,trunk}(Q_{tot})$
+    per branch with $Q_{tot} = Q_1 + Q_2$ — nested bisection.
+  - *Manual mode*: stated $Q_{tot}$; passive branches split by equal
+    loss head, parallel-pump branches by the branch-net equation above
+    at $H_b = -H_{loss,trunk}(Q_{tot})$.
+
+Path loss/pump heads per path are evaluated exactly as F4/F6–F11 at the
+path flow; PD pumps contribute constant head $\Delta p_{rated}/(\rho g)$
+(F11). Pump direction is signed by the connection ports at the pump:
+entering `suction` and leaving `discharge` is +, reversed is − (all
+pumps in a group must agree; unnamed ports are assumed along path flow).
+Reported equivalent heads are flow-weighted so they balance at the
+operating point:
+$H_{eq} = \sum_j Q_j\,\Delta p_j / (Q_{tot}\,\rho g)$ over pumps (resp.
+losses) of the focus circuit. Junction elements themselves carry no
+path loss in this model (Assumptions.md A29–A31).
+
+Reference: junction pressure/head equality + continuity at junctions
+(Kirchhoff analogy for hydraulic networks); parallel-branch flow split
+by equal branch head loss (standard network hydraulics, e.g. Crane
+TP-410). Validation: independent Python — series 2 pumps
+Q=39.151 m³/h; parallel loads Qtot=39.358 → 29.062/10.296 m³/h;
+parallel pumps 28.888 m³/h each (tests §8).
 
 ## F13. Legacy helpers (pre-existing `PID_CALC` seam) — Legacy helper
 

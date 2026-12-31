@@ -17,9 +17,11 @@ replace with project/vendor data.
   effects are modelled.
 - **A2 — One stated flow through every completed pipe.** The live-sim
   demonstrator applies the single UI flow setting to *every* completed
-  connection (series interpretation). Branch splits, parallel paths, and
-  network balancing do not exist yet (Phase 3 solver). Floating
-  (unterminated) pipes are skipped explicitly, never assumed connected.
+  connection (series interpretation) — **except** in a supported
+  parallel section (F16/A29), where the stated total flow is split
+  between branches by junction-head equality. Full network balancing
+  does not exist yet (Phase 3 solver). Floating (unterminated) pipes
+  are skipped explicitly, never assumed connected.
 - **A3 — Nominal diameter = internal diameter.** A pipe's DN tag (e.g.
   DN50) is treated as the bore diameter in F1–F4. Real schedule/wall
   thickness is not modelled. **VERIFY** if DN ≠ bore matters for a project.
@@ -168,21 +170,45 @@ for any valve credited in a calculation.
   only. No affinity-law scaling ($Q\propto N$, $H\propto N^2$) is applied
   in v1: a curve depicted at one speed is used as-is at any operating
   setting. **VERIFY** the depicted speed matches the intended duty.
-- **A27 — Operating-point solver scope (v1).** The F15 solve supports
-  exactly **one** centrifugal pump in the single-flow demonstrator model
-  (A2): the same trial flow Q is applied to every pipe/component when
-  building $H_{sys}(Q)$. Zero pumps, multiple centrifugal pumps
-  (series/parallel), and PD pumps are outside v1 and fail the solve
-  explicitly with the manual flow as fallback. The result therefore
-  inherits A2's topology limitation until the Phase 3 network solver.
-  Losses of components skipped at a trial flow are excluded from
-  $H_{sys}$ (with the standing ⚠ warnings) — a solve with skipped
-  losses is an approximation, flagged by those warnings.
+- **A27 — Operating-point solver scope.** The F15/F16 solve supports a
+  single circuit in a supported topology pattern: a series path/cycle
+  (any number of centrifugal or PD pumps in series — heads add) or one
+  parallel section (trunk pumps with passive branches, or parallel
+  branch pumps with passive trunk; A29). Zero pumps, multiple separate
+  pump circuits, and unsupported branching fail the solve explicitly
+  with the manual flow as fallback. The result inherits A2's
+  single-circuit limitation until the Phase 3 network solver. Losses
+  of components skipped at a trial flow are excluded from $H_{sys}$
+  (with the standing ⚠ warnings); components outside the focus circuit
+  are excluded from its system head with a stated warning.
 - **A28 — Efficiency for depicted curves.** Shaft power for a depicted
   H–Q curve uses the same constant per-instance efficiency η as the
   parametric model (A13); an H–Q curve alone determines hydraulic power
   $P=\rho gQH$ but not shaft power. Depicted efficiency/power curves
   are not supported in v1.
+
+- **A29 — Topology detection simplifications.** The graph is at element
+  level: a connection joins its two endpoint elements regardless of
+  which ports they are (except pump suction/discharge orientation,
+  A30). Parallel junctions are elements of degree 3 (typically tee
+  symbols); junction elements' own component losses are excluded from
+  path losses. Auxiliary ports (chiller refrigerant side, pump drain,
+  HX utility side) do not create hydraulic paths. Only ONE parallel
+  section per circuit is supported — nested/chained parallel sections
+  are unsupported. Branch-interior components are evaluated at their
+  branch flow; trunk components at total flow.
+- **A30 — Pump orientation.** Where pump connection ports are named
+  `suction`/`discharge`, direction along a path is enforced: reversed
+  or disagreeing pumps in a group fail the solve explicitly. Where
+  ports are unnamed (imported symbols), pumps are assumed oriented
+  along the evaluated path flow — the drawing/order is then the user's
+  responsibility. **VERIFY** pump orientation in the drawing.
+- **A31 — Unsupported topologies.** Degree patterns other than series
+  (≤2) or theta (two degree-3 junctions), pumps in all three theta
+  paths (mixed), self-loops, and multiple pump circuits are
+  unsupported: solve mode reports the reason; manual mode falls back
+  to one stated flow on every pipe (with a ⚠ when branching was
+  detected). Nothing is silently re-routed or approximated.
 
 ## Unverified items (explicit)
 
@@ -196,8 +222,11 @@ for any valve credited in a calculation.
    rows are ≤10 °C apart in the used range).
 7. User-depicted pump-curve points (A25) — accuracy and speed/trim
    provenance are the user's data, unverified by the application;
-   operating points inherit the single-stated-flow topology assumption
-   (A2/A27) until series/parallel network solving exists.
+   operating points inherit the single-circuit topology patterns
+   (A2/A27/A29) until general network solving exists.
+8. Topology-detection simplifications (A29/A30): element-level graph,
+   excluded junction losses, assumed orientation for unnamed ports —
+   VERIFY drawn junctions/pump directions match the intent.
 
 ---
 
