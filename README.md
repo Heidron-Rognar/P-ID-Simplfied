@@ -391,6 +391,7 @@ Formula.md         living register of every calculation formula (update with any
 Assumptions.md     living register of every calculation assumption and default value (update with any calc change)
 Research.md  every property classified User Input / Affected / Constant with dependencies + stale-risk map (Room→…→Tower)
 DEPENDENCY_ENGINE_PLAN.md universal engineering dependency engine — architecture + phased roadmap (governing plan)
+docs/dependency-engine-phase0-inspection.md  Phase 0 repo inspection: existing structures, reuse inventory, integration boundaries for the dependency engine
 js/app.js          palette / toolbar / inspector wiring (browser shell)
 tests/test-logic.js  headless data/routing/standards tests
 docs/ecf-compatibility-audit.md  internal data-model audit (symbols, ports, routes, JSON, canvas separation)

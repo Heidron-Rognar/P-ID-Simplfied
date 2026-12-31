@@ -1,0 +1,314 @@
+# Phase 0 — Repository inspection for the Universal Dependency Engine
+
+Date: 2026-12-30 · Branch: `arena/8ee6f05c-p-id-simplfied` · Base:
+`main` merge `4857032` + plan upload `022c9fb`
+Governing plan: [`DEPENDENCY_ENGINE_PLAN.md`](../DEPENDENCY_ENGINE_PLAN.md) ·
+Property classification map: [`Research.md`](../Research.md)
+Method: source inspection of all `js/` modules, `index.html`,
+`tests/test-logic.js`, and the registers — plus headless probes
+(`node`, same style as the test suite). **Phase 0 changes no code**;
+this document records what exists, what can be reused, where the
+integration boundaries are, and what is proposed next.
+
+## Verdict in one line
+
+The repo already has the right seams for the dependency engine:
+DOM-free calculation modules (`PID_CALC`, `PID_FLUIDS`,
+`PID_EQUIPMENT`, `PID_SIM`), a canvas/model component (`PID_EDITOR`)
+that the shell drives through callbacks, per-instance engineering
+data (`el.eng`) that survives save/load, and a property classification
+contract (`Research.md`). What's missing is exactly the plan's core:
+a property registry with classifications/statuses, a property-level
+dependency graph, change propagation with staleness, a calculation
+scheduler, and trace records. Today recalculation is
+**recompute-everything on every edit** while the sim is on — correct
+results, but no notion of *which* properties a change affects.
+
+---
+
+## 1. Repository architecture as-is
+
+Plain HTML/CSS/JS, no build step, no dependencies. Script load order
+in `index.html` (lines 146–156): symbol libraries → `routing.js` →
+`editor.js` → `calc.js` → `fluids.js` → `equipment.js` → `sim.js` →
+`app.js`. Logic modules expose `window.PID_*` and `module.exports`;
+`sim.js` also `require()`s `calc.js`/`fluids.js` when loaded headless.
+
+| Module | Responsibility today | DOM-free? |
+| --- | --- | --- |
+| `js/symbols.js` (+ `legacy-`, `equinor-`, `iso10628-symbols.js`, generated) | Symbol library: 500 symbols, 1,571 ports. Normalized def `{id, name, category, tagPrefix, standard, desc, w, h, ports[], svg}` | ✅ |
+| `js/routing.js` (`PID_ROUTING`) | Route geometry: `portWorld`, `routePoints`, `routePointsAtAngle`, `pointsToPath` — polylines are **derived**, never stored | ✅ |
+| `js/editor.js` (`PID_EDITOR`, ~1,760 lines) | Canvas **and** model in one component: elements/connections/texts/dimensions arrays, render, drag tools, port editing, undo snapshots, `toJSON`/`loadJSON`, exports | ❌ (owns the SVG) |
+| `js/calc.js` (`PID_CALC`) | Pure pipe helpers: velocity, Reynolds, Haaland friction, Darcy–Weisbach (`pipePressureDrop`) | ✅ |
+| `js/fluids.js` (`PID_FLUIDS`) | Water saturated-liquid table 0–100 °C, linear interpolation; glycol/brine/refrigerant explicitly unsupported (CoolProp pending). `properties()` returns `{ok, …}` or `{ok:false, error}` | ✅ |
+| `js/equipment.js` (`PID_EQUIPMENT`) | 20 component types with fields/defaults; per-instance merge (`valuesFor`); component evaluation (`evaluateComponent`); pump-curve sources + depiction rules | ✅ |
+| `js/sim.js` (`PID_SIM`, ~900 lines) | Single-circuit hydraulics: `computeConnections`, `evaluateAtFlow`, `detectTopology` (series/theta patterns), `computeSystem` (manual flow + operating-point solve by bisection) | ✅ |
+| `js/app.js` (~760 lines) | Browser shell only: palette, toolbar, inspector, sim bar, file I/O. Builds plain DTOs from editor state, calls `PID_SIM`, renders readouts | ❌ (shell) |
+| `tests/test-logic.js` | Headless suite (128 checks): symbols, routing, editor model, calc/fluids/sim/equipment behaviour | ✅ |
+
+Separation verdict: the plan's layering (canvas / registry / graph /
+propagation / scheduler / calculation modules / inspector) maps
+cleanly onto editor / *(new engine)* / equipment+calc+fluids+sim /
+app inspector. The one impurity: `editor.js` fuses canvas and model,
+and `app.js` reaches into editor privates for tool modes
+(`editor._placement` etc.). The engine must not deepen that coupling —
+it talks to the model through the same DTO style `app.js` already
+uses (§6).
+
+## 2. Existing node, port, and connection structures
+
+**Placed element** (`addElement`, `js/editor.js:371`):
+`{uid:'elN', symbolId, x, y, rotation, tag, label, labelOffsetX/Y, w, h}`
+plus optional `system` (validated against the `SYSTEMS` registry:
+process/steam/cooling-water/instrument-air/fuel-gas/electrical/drain),
+optional `ports` (per-instance shadow of the library ports, created
+lazily by `_editablePorts`), and extension fields (§4) — including
+`engType` and `eng` (§3).
+
+**Port**: `{id, x, y, dir}` (`dir` ∈ N/E/S/W), local symbol-box
+coordinates. IDs are unique per symbol: curated symbols use semantic
+IDs (`in`, `out`, `suction`, `discharge`, chiller `refrig-in/out`),
+imported ones mostly positional (`port-1`, `connector-2`). Users can
+add (`custom-N`), move (drag or exact X/Y), re-direction, and delete
+unused connectors per placed element (`addPort`/`updatePort`/
+`removePort`). **No label/role/setpoint field exists on ports yet** —
+the future CHWS/CHWR port-properties work hooks in here.
+
+**Connection**: `{id:'cN', fromEl, fromPort, toEl, toPort}` where
+`toEl` may be `null` (floating end with `endX/endY`), plus optional
+`label`, `sizeDN` (e.g. `'DN50'`), `system`, route overrides
+(`angle`, `routeOffset`, `routeShiftX/Y`), `reversed`, `arrowMode`.
+Endpoints are logical references; the drawn polyline is re-derived
+on demand via `editor.connectionPoints(conn)` → `PID_ROUTING`.
+
+**Element graph**: derived, not stored. `PID_SIM.detectTopology`
+builds the undirected element graph from completed connections
+(ports matter only for pump orientation) and classifies series /
+theta patterns, failing explicitly otherwise (Formula.md F16).
+
+## 3. Existing property structures
+
+**Component templates** (`PID_EQUIPMENT.TYPES`, 20 types):
+`{id, label, kind, matchSymbols[]/matchName, fields:[{key,label,unit}], defaults:{key:value}}`.
+Kinds: `rated-dp`, `k-factor`, `control-valve`, `orifice`,
+`pump-curve`, `pump-pd`. This is already a seed property-template
+system — fields carry key/label/unit; defaults carry the typical
+starting values.
+
+**Per-instance values**: `el.engType` (`'none'` opts out; absent =
+auto-match by symbol) and `el.eng` (sparse overrides). `valuesFor(el)`
+merges type defaults with finite numeric overrides; pump-centrifugal
+adds `curveSource` (`parametric|points|none`), `pumpCurvePoints`
+(`[{qM3h,hM}]`, sanitised, never extrapolated), `curveLabel`
+(provenance text). Inspector edits write through `el.eng[key]`
+(`js/app.js` eng-field handlers), accepting finite numbers only.
+
+**Validation today is scattered but real**: inspector rejects
+non-finite numbers; `evaluateComponent` guards every kind (rated
+flow > 0, β ∈ (0,1), η ∈ (0,1], Cv > 0, K ≥ 0, pump-curve problem
+strings); `cleanPumpCurvePoints` rejects ambiguous duplicates.
+There are no declared per-property ranges/units-checks in a registry
+sense, and no classification or status stored anywhere.
+
+**Scenario inputs live in the DOM, not the model**: fluid, bulk
+temperature, manual flow, roughness class, bend K, sim mode are read
+from sim-bar controls on every refresh (`refreshLiveSim`,
+`js/app.js:212`). They are not in the saved JSON. Moving them into a
+modelled scenario object is a Phase 4 decision (§7), not a Phase 0
+change.
+
+**Derived results are ephemeral**: `computeSystem` returns
+`pipe.results[]` (v/Re/f/Δp per connection), `components[]`
+(per-element Δp/head/power, or `{skipped, skipReason}`), `totals`,
+`operatingPoint`. The shell keeps only the last result
+(`lastSystem`) to paint the readout and the inspector "Live:" text.
+Nothing derived is persisted, and nothing carries a status beyond
+the ad-hoc `skipped` flag and warning strings.
+
+## 4. State management and recalculation today
+
+- **Single source of truth**: the `Editor` instance's arrays
+  (`elements`, `connections`, `texts`, `dimensions`) plus counters.
+  `app.js` holds only presentation state (theme in `localStorage`,
+  sim animation offsets, `lastSystem`).
+- **Undo**: full-model JSON snapshot strings (`_snapshot`, cap 60)
+  pushed before each mutation; restore re-renders and fires
+  `onChange`. Snapshots include extension fields (`eng`, custom
+  ports) because they serialize the live objects.
+- **Persistence**: `toJSON()`/`loadJSON()`. Known fields are
+  sanitised through whitelist handling; unknown/extension fields are
+  preserved verbatim by `copyUnknownFields` (prototype-polluting keys
+  excluded). ID counters resume past the highest loaded suffix.
+  New modelled fields must join the sanitised set + get a test
+  (AGENTS.md rule).
+- **Change notification**: editor callbacks `onChange`/`onSelect`/
+  `onStatus`. `onChange → updateStatus → refreshLiveSim()` (§3)
+  recomputes the **whole** system; engineering edits in the
+  inspector also call `refreshLiveSim()` directly. There is no
+  granularity, no dirty/stale marking, and no preservation of
+  unaffected results — because everything is recomputed, nothing can
+  *display* stale while sim is on. The failure mode `Research.md`
+  warns about is different: inputs that are stored but wired to
+  nothing (capacities, COP, airflows…) silently affect nothing.
+- **Observed wart**: `duplicate()` copies rotation/tag/label/system/
+  ports but **not** `engType`/`eng` — a duplicated pump falls back
+  to type defaults. Documented here so the Phase 4 sync design
+  mirrors the real model (or the user decides to fix it then).
+
+## 5. Gap analysis against the plan's five subsystems
+
+| Plan subsystem | Exists today | Gap |
+| --- | --- | --- |
+| 3.1 Property Registry | Templates (`TYPES` fields/defaults/units); per-instance sparse overrides; finite-number admission | No property **instances** with classification (Input/Derived/Reference/Constant), status, validation metadata, or source refs. Defaults are not classified (Research.md: editable defaults = User Input, never Constant) |
+| 3.2 Dependency Graph | Element-level topology detection in `sim.js`; dependencies implicit in code (`evaluateAtFlow` adjacency, `valuesFor` merging) | No property-level graph, no upstream/downstream traversal, no cycle detection, no calculation ordering |
+| 3.3 Change Propagation | Full recompute on `onChange` | No invalidation: affected-only marking, unaffected preservation, stale status, recalculated-but-unchanged distinction |
+| 3.4 Calculation Scheduler | Monolithic `computeSystem` (manual evaluate → topology detect → nested bisection → final evaluate) | No registered calculations (declared inputs/outputs), no ordering, no per-calculation error isolation. The coupled operating-point solve must register as a multi-output calculation block, not be faked into a DAG |
+| 3.5 Validation & Traceability | Formula/Assumption registers (F1–F17, A1–A33); `skipReason`/warning strings; `{ok:false,error}` fluid shape | No trace records (calculation id, input values used, outputs, units, status, errors) attached to results; user cannot yet ask "how was this number obtained?" per property |
+
+Classification mapping (`Research.md` → plan §2): User Input →
+**Primary Input**; Affected → **Derived**; code/table constants →
+**Constant**; **Reference** is new — the natural first citizens are
+fluid-property lookups (`PID_FLUIDS.properties`, later CoolProp):
+values retrieved from a property library, exactly the plan's wording.
+
+## 6. Integration boundaries (proposed, not built)
+
+1. **New DOM-free core module** `js/deps.js` → `window.PID_DEPS` +
+   `module.exports`, loaded in `index.html` before `app.js` with the
+   usual `?v=` cache bump. No DOM, no SVG, no knowledge of symbols or
+   HVAC (plan §9). Subsystems inside one module file as separate
+   internal sections (registry / graph / propagation / scheduler /
+   trace), mirroring the plan's five parts.
+2. **API shape (Phases 1–3)** — plain functions over a registry
+   object, styled after `PID_EQUIPMENT`/`PID_FLUIDS`:
+   `registerProperty(def)`, `getProperty(id)`, `setValue(id, value, source)`,
+   `addDependency(from, to)`, `downstreamOf(id)`, `topologicalOrder()`,
+   `findCycles()`, `registerCalculation({id, inputs, outputs, fn, formulaRef, assumptionsRef})`,
+   `run(changedIds)` → `{trace:[…]}`, `statusOf(id)`.
+   Statuses use the plan's enum: Valid / Stale / Missing /
+   Calculating / Error / Not Applicable.
+3. **Property identity**: template vs instance, both stable across
+   save/load. Instances are addressed as
+   `` `<ownerUid>.<key>` `` for element-owned properties (uids are
+   persisted), `` `<connId>.<key>` `` for pipe-owned ones,
+   `scenario.<key>` for §3's scenario inputs, and bare dotted IDs
+   (`chiller.evaporator.delta_t`, plan §4 style) for templates and
+   the generic demonstration graph. Port IDs are **not** baked into
+   property IDs (imported-symbol port IDs are positional).
+4. **Source of truth stays split deliberately**: the editor model
+   remains truth for canvas/topology; `el.eng` remains the backing
+   store for equipment Primary Inputs; derived values live only in
+   the registry (ephemeral; `Missing` after load until the first
+   run). An adapter in `app.js` (Phase 4) syncs model ⇄ registry:
+   element/eng edits → `setValue`; scheduler outputs → the DTOs
+   `refreshLiveSim`/inspector already consume. The engine never
+   renders and the canvas never calculates.
+5. **Undo/load**: after `_restore`/`loadJSON`, the adapter re-syncs
+   from the model and marks derived `Stale`/`Missing` — snapshots
+   are model JSON strings, so registry state must not be smuggled
+   into them.
+6. **Solver boundary**: `PID_SIM.computeSystem` keeps its internals
+   (bisection is iteration *inside* one calculation). Phase 4/5
+   registers it as one calculation with declared inputs (fluid
+   state, flows, eng values, topology DTO) and outputs (per-pipe
+   results, component results, operating point). Finer-grained
+   registration (e.g. `evaluateComponent` per element) is possible
+   later; the plan explicitly does not require iterative solvers in
+   the first implementation.
+
+## 7. Proposed changes by phase (refined against this codebase)
+
+- **Phase 1 — Registry** (standalone `js/deps.js`): register/get/set/
+  validate properties with classification, unit, status, defaults;
+  generic demo properties only in tests. No app wiring.
+- **Phase 2 — Graph**: dependency edges, upstream/downstream
+  traversal, topological order, cycle detection; tests for diamond
+  and independent-branch graphs.
+- **Phase 3 — Scheduler + trace**: registered calculations executed
+  in dependency order; the plan §8 A→E demonstration graph
+  (A=10,B=5 → C=25,D=50,E=47 after A:=20) as the acceptance test,
+  plus the plan's extra cases (missing dep, invalid value/unit,
+  cycle, simultaneous changes, calculation error,
+  recalculated-but-unchanged). Trace records per run.
+- **Phase 4 — App integration**: adapter sync (§6.4); inspector
+  shows registry status next to today's "Live:" text (the eng-editor
+  section is the natural host — it is already field-driven from
+  `TYPES.fields`); `el.eng` edits route through `setValue` so
+  staleness is real. Decide then: move sim-bar scenario inputs into
+  a modelled `scenario` object (new sanitised `loadJSON` field +
+  test) or keep them DOM-side as external Primary Inputs.
+- **Phase 5 — Engineering modules** (one at a time, each with
+  Formula/Assumptions/Research entries + anti-stale tests):
+  fluid properties as Reference provider first, then equipment
+  kinds as registered calculations wrapping today's
+  `evaluateComponent`, then the thermal chain per `Research.md` §11.
+
+Explicit non-goals for the foundation: no topology-solver rewrite,
+no HVAC formulas inside the engine, no JSON format change before
+Phase 4, no canvas changes beyond status display in Phase 4.
+
+## 8. Reusable components inventory
+
+| Existing piece | Reuse in the engine programme |
+| --- | --- |
+| `PID_EQUIPMENT.TYPES` (fields/defaults/units, `valuesFor` merge) | Seed templates for Phase 1/5 property registration; classification defaults per `Research.md` |
+| `PID_EQUIPMENT.evaluateComponent` + curve sanitizers | First registered calculations (Phase 5 wrapper); validation idioms (`pumpCurveProblem` strings → Error statuses) |
+| `PID_CALC` pure functions | Calculation-module examples; already DOM-free, unit-explicit |
+| `PID_FLUIDS.properties` `{ok/error}` shape | Reference-provider pattern; maps to Reference classification |
+| `PID_SIM` DTOs (`items`, `elements`, `params`) + result objects | Phase 4 adapter contract — already plain data, no DOM |
+| `Editor.portsFor/getElement/connectionPoints`, `SYSTEMS` registry | Owner/endpoint addressing for instances; registry-validation pattern to mirror |
+| `copyUnknownFields` + sanitised `loadJSON` | Persistence path for any future modelled state (with tests) |
+| Inspector eng-editor (field-driven UI) | Host for status display; proof that template-driven property UI works |
+| `tests/test-logic.js` harness | New engine sections slot in as numbered sections with `ok()` |
+| `Formula.md` / `Assumptions.md` / `Research.md` | Documentation layer the trace records will reference (formulaRef/assumptionsRef) |
+
+## 9. Risks and open questions
+
+1. **Dual source of truth** (`el.eng` vs registry values): mitigate
+   by the one-way sync rule in §6.4 — registry setValue is the only
+   write path for Primary Inputs after Phase 4; `el.eng` becomes its
+   backing store, never edited behind the engine's back.
+2. **Undo/restore and duplicate** mutate the model outside normal
+   edit handlers (§4 wart). Sync must hook restore, not just edits.
+3. **Scenario inputs are DOM state** (§3): they cannot be
+   registered properties until the Phase 4 decision; until then the
+   scheduler's fluid/manual-flow inputs are supplied by the adapter
+   per run.
+4. **Coupled solvers vs DAG ordering**: operating-point bisection
+   is a fixed-point search, not a DAG node. Registering at
+   calculation-block granularity (§6.6) avoids fake dependencies;
+   per-property granularity inside the parallel-section solve is a
+   later refinement, if ever.
+5. **Performance**: full recompute is fine at current drawing sizes;
+   incremental scheduling is an architectural requirement (plan),
+   not a performance rescue — tests should assert *which* properties
+   recalculate, using trace records, not wall-clock.
+6. **Open naming decision**: `js/deps.js`/`PID_DEPS` (short, matches
+   `calc`/`fluids`/`sim`) vs `js/dependency-engine.js`/`PID_DEPS`.
+   Recommendation: `js/deps.js`, with the plan's subsystem names as
+   section headers inside.
+
+---
+
+## 10. Engineering transparency report (plan §10)
+
+1. **Files created**: `docs/dependency-engine-phase0-inspection.md`
+   (this document). **Modified**: `README.md` (index line only).
+2. **Architecture changes**: none — inspection only. Proposed
+   boundaries in §6–§7 are recommendations for approval at the
+   Phase 1 gate, not implemented decisions.
+3. **Data structures introduced**: none in code. Existing structures
+   documented in §2–§3 with file/function references.
+4. **Algorithms implemented**: none.
+5. **Formulas introduced**: none.
+6. **Assumptions introduced**: no engineering assumptions or
+   defaults. Architectural proposals (§6–§9) are labelled as such;
+   `Formula.md`/`Assumptions.md` correctly unchanged.
+7. **Tests performed**: `node tests/test-logic.js` before and after;
+   headless counts (500 symbols / 1,571 ports / 20 equipment types;
+   chiller ports `in/out/refrig-in/refrig-out`).
+8. **Test results**: ✅ 128 passed, 0 failed (unchanged — docs-only).
+9. **Known limitations**: findings are from source inspection at
+   commit `022c9fb`; line references may drift. The `duplicate()`
+   `eng`-loss wart (§4) and DOM-resident scenario inputs (§3) are
+   documented, not fixed, in Phase 0.
