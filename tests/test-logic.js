@@ -3430,6 +3430,38 @@ ok(within47(CALC.orificeDp(qM3hExact50, cv50) * 1000, dpExact50, 2e-6),
 ok(within47(gold47.pressureDropPa, 137000, 0.01) && gold47.reynolds > 0,
   'dimensional forms hold at golden point (R29 lock)');
 
+/* §51 Audit R30 property invariants (12,000 random checks in probe;
+ * deterministic subset locked here): dp monotonic in Q/L/K and
+ * inversely in D; orifice permanent ratio in (0,1) and dp falls as
+ * beta grows; pump shaft >= hydraulic, head(Qr/2) on the parabola,
+ * zero flow skips; Cv equation round-trips exactly. */
+var p51 = FLUIDS.properties('water', { temperatureC: 35 });
+var base51 = { flowM3h: 40, diameterMm: 100, lengthM: 50, density: p51.densityKgM3,
+  dynamicViscosity: p51.dynamicViscosityPaS, minorK: 5, roughnessMm: 0.045 };
+function dp51(o) { return CALC.pipePressureDrop(Object.assign({}, base51, o)).pressureDropPa; }
+ok(dp51({ flowM3h: 55 }) > dp51({}) && dp51({ lengthM: 100 }) > dp51({}) &&
+  dp51({ minorK: 8 }) > dp51({}) && dp51({ diameterMm: 80 }) > dp51({}),
+  'dp monotonic in Q/L/K and inverse in D (R30 lock)');
+var or51a = EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0.3 },
+  { flowM3h: 40, densityKgM3: p51.densityKgM3, velocityMps: 2 });
+var or51b = EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0.6 },
+  { flowM3h: 40, densityKgM3: p51.densityKgM3, velocityMps: 2 });
+ok(or51a.permanentLossRatio > 0 && or51a.permanentLossRatio < 1 && or51a.kFactor <= or51a.orificeTapK &&
+  or51b.pressureDropPa < or51a.pressureDropPa,
+  'orifice invariants: ratio in (0,1), Kperm <= Ktap, dp falls with beta (R30 lock)');
+var pump51 = { curveSource: 'parametric', ratedFlowM3h: 100, ratedHeadM: 40, shutoffRatio: 1.3, efficiency: 0.7 };
+var pr51 = EQUIP.evaluateComponent('pump-centrifugal', pump51, { flowM3h: 50, densityKgM3: 998.2 });
+var hyd51 = 998.2 * 9.80665 * (50 / 3600) * pr51.headM / 1000;
+ok(pr51.shaftPowerKw >= hyd51 && Math.abs(pr51.headM - 49) < 1e-9 &&
+  EQUIP.evaluateComponent('pump-centrifugal', pump51, { flowM3h: 0, densityKgM3: 998.2 }).skipped === true,
+  'pump invariants: shaft >= hydraulic, parabola head, zero-flow skip (R30 lock)');
+var rt51 = true;
+[10, 87.5, 400].forEach(function (cv) {
+  var back = 123.4 / Math.sqrt(CALC.orificeDp(123.4 / 4.40287, cv) / 6.894757); /* 123.4 gpm in exact form */
+  if (Math.abs(back - cv) / cv > 1e-9) rt51 = false;
+});
+ok(rt51, 'Cv equation round-trips to 1e-9 (R30 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
