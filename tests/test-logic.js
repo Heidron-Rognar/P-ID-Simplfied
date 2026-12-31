@@ -3017,6 +3017,40 @@ var cvEquip36 = EQUIP.evaluateComponent('valve-control', { cv: 50 },
 ok(Math.abs(cvEquip36.pressureDropPa / 1000 - CALC.orificeDp(20, 50) * 0.9982) < 1e-9,
   'equipment Cv pressure = calc Cv (SG=1) x SG exactly (R23 lock)');
 
+/* §37 Audit round 24 — docs-vs-code drift guard: the Formula (F1-F20)
+ * and Assumptions (A1-A40) registers must stay complete and every
+ * F/A citation in js/ must resolve (AGENTS §98 same-commit rule). */
+var fs37 = require('fs'), path37 = require('path');
+var formula37 = fs37.readFileSync(path37.join(__dirname, '..', 'Formula.md'), 'utf8');
+var assump37 = fs37.readFileSync(path37.join(__dirname, '..', 'Assumptions.md'), 'utf8');
+function registerIn37(text, letter) {
+  var found = {};
+  var re = new RegExp('^## ' + letter + '(\\d{1,2})\\b', 'gm');
+  var m;
+  while ((m = re.exec(text)) !== null) found[parseInt(m[1], 10)] = true;
+  var re2 = new RegExp('\\*\\*' + letter + '(\\d{1,2})\\b', 'g');
+  while ((m = re2.exec(text)) !== null) found[parseInt(m[1], 10)] = true;
+  return found;
+}
+var fReg37 = registerIn37(formula37, 'F'), aReg37 = registerIn37(assump37, 'A');
+var fComplete37 = Object.keys(fReg37).length === 20 &&
+  Object.keys(fReg37).every(function (k) { return fReg37[k]; }) &&
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].every(function (n) { return fReg37[n]; });
+var aComplete37 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+  21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+  .every(function (n) { return aReg37[n]; });
+var jsFiles37 = fs37.readdirSync(path37.join(__dirname, '..', 'js'))
+  .filter(function (f) { return f.endsWith('.js'); });
+var citationsOk37 = jsFiles37.every(function (f) {
+  var src = fs37.readFileSync(path37.join(__dirname, '..', 'js', f), 'utf8');
+  var okAll = true;
+  src.replace(/\bF(\d{1,2})\b/g, function (_, n) { if (!fReg37[parseInt(n, 10)]) okAll = false; return _; });
+  src.replace(/\bA(\d{1,2})\b/g, function (_, n) { if (!aReg37[parseInt(n, 10)]) okAll = false; return _; });
+  return okAll;
+});
+ok(fComplete37 && aComplete37 && citationsOk37,
+  'Formula F1-F20 and Assumptions A1-A40 registers complete; every js/ citation resolves (R24 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips

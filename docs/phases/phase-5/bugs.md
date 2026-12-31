@@ -383,3 +383,49 @@ Documented residual: `routePointsAtAngle` can still fold >90° at a
 stub junction when a port faces away from its lane (stub ⟂ lane) —
 single-lane geometry cannot avoid it; CAN-04's slide guard covers
 the along-lane cases and always prevents lane inversion. Locks: §34.
+
+## Audit campaign R15–R24 (2026-12-31) — consolidated record
+
+Ten-round audit requested by user; suite 439 → 461 locks (§28–§37).
+
+- **R15 glycol deep-dive** (§28): EG grids exact vs CoolProp-published
+  Melinder values; PG ~0.5% vs inhibited-product tables accepted as
+  source-basis difference (locked to Melinder-exact). Defect fixed:
+  backend chain passed junk results through verbatim — now only
+  `{ok:boolean}` object results accepted; throwers fall through.
+- **R16 sim boundaries** (§29): `flowM3h=Infinity` slipped the
+  positive-flow gate — finite now required. All other knobs honest.
+- **R17 component abuse** (§30): all 20 types under numeric poison.
+  First pass vacuous (probe passed type objects, not ids) — caught by
+  R18 and re-run honestly; lock made non-vacuous.
+- **R18 pump curves + overflow** (§31): `ratedDpKpa=1e308` →
+  `pressureDropPa=Infinity` across rated kinds — computed results now
+  finite-guarded (`finish()`); throwing point getter crashed the
+  evaluator — curve sanitization now try/caught. Strict whole-curve
+  rejection (invalid point / duplicate-q-two-heads) confirmed by design.
+- **R19 deps adversarial #2** (§32): no defects. Reserved ids, cycle
+  storage with terminating propagation, 20k-deep iterative chains,
+  subscriber storm cap (MAX_EVENTS_PER_FLUSH), clone immunity.
+- **R20 graph property fuzz** (§33): 3000 random graphs vs independent
+  Warshall oracle — cyclic sets, topo order, witness cycles, dangling,
+  traversals all exact; permutation-invariant; invalid inputs rejected.
+  One probe-oracle bug (Warshall update) fixed along the way.
+- **R21 routing geometry** (§34): plain `routePoints` folded pipes back
+  through symbols when the elbow lane lay behind a stub — orientation
+  -swap guard added (cf. CAN-04); simplify no longer strands ≤0.5px
+  hops; junk geometry degrades instead of throwing. Residual
+  both-facing-away folds documented as single-elbow/single-lane limits.
+- **R22 mega-fuzz incl. BigInt** (§35): ~9000 hostile calls across all
+  module APIs. Fixed: frictionFactor subnormal-Re overflow, parseDN /
+  velocityByConnection / evaluateComponent / pumpCurveProblem /
+  valueInRange / routing throw sites, polylineLength/bendWeight NaN
+  propagation. Exemptions documented: routing NaN-out, pumpCurveRange
+  `maxQ=Infinity` unbounded sentinel.
+- **R23 physics invariants** (§36): monotonicity + identities vs
+  independent oracles (iterated Colebrook, bisection operating point).
+  No defects; one probe false alarm (Cv SG=1 by design in calc).
+- **R24 regression + drift** (§37): all round probes re-run clean
+  (round15 PG item = accepted basis difference). Formula F1–F20 and
+  Assumptions A1–A40 registers verified complete with all js/
+  citations resolving; new lock guards both registers. No stale
+  glycol-stub language, no TODO/FIXME, deterministic suite.
