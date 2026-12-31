@@ -2837,6 +2837,33 @@ ok(SIM.computeConnections(solveItems, Object.assign({}, topoBase12, { temperatur
   SIM.computeConnections(solveItems, Object.assign({}, topoBase12, { fluidId: 'ethylene-glycol', glycolVolPct: 61 })).ok === false,
   'temperature table edge (100 ok / 101 rejected) and glycol% >60 rejected (R16 lock)');
 
+/* §30 Audit round 17 — all 20 component types under poisoned numerics:
+ * evaluateComponent only ever returns finite numbers or an explicit skip. */
+function finiteWalk30(o) {
+  if (typeof o === 'number') return Number.isFinite(o);
+  if (Array.isArray(o)) return o.every(finiteWalk30);
+  if (o && typeof o === 'object') return Object.keys(o).every(function (k) { return finiteWalk30(o[k]); });
+  return true;
+}
+var ctx30 = { flowM3h: 20, densityKgM3: 998, rhoG: 998 * 9.80665 };
+var defaultsFinite30 = EQUIP.TYPES.every(function (t) {
+  return finiteWalk30(EQUIP.evaluateComponent(t, Object.assign({}, t.defaults), ctx30));
+});
+var poisonFinite30 = EQUIP.TYPES.every(function (t) {
+  var v = Object.assign({}, t.defaults);
+  var numKey = Object.keys(v).find(function (k) { return typeof v[k] === 'number'; });
+  if (!numKey) return true;
+  v[numKey] = 1e308;
+  return finiteWalk30(EQUIP.evaluateComponent(t, v, ctx30));
+});
+ok(defaultsFinite30 && poisonFinite30 && EQUIP.TYPES.length === 20,
+  'every component type returns only finite numbers at defaults and under 1e308 poison (R17 lock)');
+var pumpType30 = EQUIP.TYPES.find(function (t) { return t.id === 'pump-centrifugal'; });
+var dupCurveVals30 = Object.assign({}, pumpType30.defaults, { curveSource: 'points', ratedFlowM3h: 50,
+  pumpCurvePoints: [{ qM3h: 10, hM: 30 }, { qM3h: 10, hM: 25 }, { qM3h: 20, hM: 20 }] });
+ok(finiteWalk30(EQUIP.evaluateComponent(pumpType30, dupCurveVals30, ctx30)),
+  'depicted pump curve with duplicate-q points evaluates to finite output (R17 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
