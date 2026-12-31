@@ -397,7 +397,7 @@
         if (!el || typeof el !== 'object') return;
         var tid = resolveTypeId(el);
         if (!tid) return;
-        var isConn = !!connected[el.uid];
+        var isConn = el.uid != null && !!connected[el.uid]; /* uid-less records can never count as connected (double-audit guard) */
         if (tid === 'chiller') chillers.push({ el: el, connected: isConn });
         else if (tid === 'cooling-tower') { towers++; if (isConn) towerConnected = true; }
         else if (tid === 'fcu' || tid === 'ahu' || tid === 'acu') coils.push({ connected: isConn });

@@ -2438,6 +2438,25 @@ var plantWithTower15 = SIM.computeSystem(plantItems15, plantEls15.concat([
   { uid: 'elT', symbolId: 'legacy-vessels-tower', symbolName: 'Cooling Tower' }]), topoBase12);
 ok(plantWithTower15.ok && plantWithTower15.systemIssues.length === 0,
   'placing a cooling tower clears the completeness error');
+var matrixOk15 = true;
+['unset', 'water', 'air'].forEach(function (cond) {
+  [false, true].forEach(function (conn) {
+    [false, true].forEach(function (towerPresent) {
+      var mch = mkEl15('ch1', 'chiller', 'Chiller / Refrigeration Unit', cond === 'unset' ? undefined : { condenserType: cond });
+      var mels = [mch, pu15]; /* pump present: isolates the tower predicate */
+      if (towerPresent) mels.push(tw15);
+      var mcons = conn ? [conn15('pu1', 'ch1')] : [];
+      var hasTowerErr = EQUIP.systemIssues(mels, mcons).some(function (i) { return /no cooling tower/i.test(i.text); });
+      var expectTowerErr = !towerPresent && (cond === 'water' || (cond !== 'air' && conn));
+      if (hasTowerErr !== expectTowerErr) matrixOk15 = false;
+    });
+  });
+});
+ok(matrixOk15, 'condenser matrix (cond × connected × tower) matches the A40 rule in all 12 cases (double-audit lock)');
+ok(EQUIP.systemIssues([{ symbolId: 'chiller', symbolName: 'Chiller / Refrigeration Unit' }, pu15],
+  [{ fromEl: 'undefined', toEl: 'pu1' }]).length === 0,
+  'uid-less elements never count as connected (double-audit guard)');
+
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

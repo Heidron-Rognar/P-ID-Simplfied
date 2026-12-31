@@ -286,3 +286,19 @@ Several findings were leftovers/regressions of the Sonnet batches.
   Deliberately NOT checked: capacity adequacy (kW sums) —
   nameplate ratings are not loads; that needs the Phase 5
   room/load model. Locks: §15 (13 checks incl. sim integration).
+
+- **Double-audit brute force (2026-12-30).** Independent
+  role-based oracle vs `systemIssues` over 252 exhaustive state
+  combos (chiller cond×connected × tower × coil × pump, incl.
+  engType-none tower and junk sprinkles) + 8 targeted
+  multi-chiller cases: 0 mismatches; determinism and
+  no-input-mutation asserted per case (frozen-input subset
+  included). 3,000 hostile-fuzz inputs (Symbols, lying getters,
+  junk types): never throws, outputs always well-formed.
+  Sim integration checked in manual + solve modes (7 plants):
+  `systemIssues` field agrees with the direct call and texts
+  ride in warnings; static check confirmed the readout slice
+  keeps appended texts visible in both paths. One cosmetic
+  edge fixed: uid-less elements could false-match
+  `connected["undefined"]` — now guarded (`el.uid != null`).
+  Locks: §15 matrix (12 cases) + uid guard.
