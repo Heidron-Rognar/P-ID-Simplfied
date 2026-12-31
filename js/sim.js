@@ -100,8 +100,52 @@
     return map;
   }
 
+  var EQUIP = global.PID_EQUIPMENT || (typeof module !== 'undefined' ? require('./equipment.js') : null);
+
+  /* computeSystem(items, elements, params) — pipes (computeConnections)
+   * plus per-component engineering data (PID_EQUIPMENT) for every element
+   * that resolves to a component type and touches a completed pipe.
+   * items carry fromEl/toEl so adjacency (first completed pipe velocity)
+   * can be found. Returns {ok, error?, pipe, components:[{uid, typeId,
+   * label, kind, pressureDropPa?, pressureRisePa?, headM?, shaftPowerKw?,
+   * flowRatio?, kFactor?, skipped?, skipReason?}], totals:{pipeDpPa,
+   * componentDpPa, pumpRisePa, netPa}, warnings[]}. */
+  function computeSystem(items, elements, params) {
+    var pipe = computeConnections(items, params);
+    if (!pipe.ok) return { ok: false, error: pipe.error, pipe: pipe, components: [], warnings: [] };
+    var warnings = pipe.warnings.slice();
+    var adjacentVelocity = {};
+    (items || []).forEach(function (item, i) {
+      var r = pipe.results[i];
+      if (!r || r.skipped) return;
+      [item.fromEl, item.toEl].forEach(function (uid) {
+        if (uid && adjacentVelocity[uid] == null) adjacentVelocity[uid] = r.velocityMps;
+      });
+    });
+    var components = [], componentDp = 0, pumpRise = 0;
+    (elements || []).forEach(function (el) {
+      var resolved = EQUIP.valuesFor(el);
+      if (!resolved) return;
+      var ev = EQUIP.evaluateComponent(resolved.type.id, resolved.values, {
+        flowM3h: pipe.flowM3h, densityKgM3: pipe.fluid.densityKgM3,
+        velocityMps: adjacentVelocity[el.uid] == null ? null : adjacentVelocity[el.uid]
+      });
+      var entry = { uid: el.uid, typeId: resolved.type.id, kind: resolved.type.kind,
+        label: el.tag || el.label || el.uid };
+      Object.keys(ev).forEach(function (k) { entry[k] = ev[k]; });
+      if (ev.skipped) warnings.push(el.uid + ' (' + resolved.type.id + '): ' + ev.skipReason + '.');
+      else if (resolved.type.kind === 'pump-curve' || resolved.type.kind === 'pump-pd') pumpRise += ev.pressureRisePa || 0;
+      else componentDp += ev.pressureDropPa || 0;
+      components.push(entry);
+    });
+    return { ok: true, pipe: pipe, components: components, warnings: warnings,
+      totals: { pipeDpPa: pipe.totalPressureDropPa, componentDpPa: componentDp,
+        pumpRisePa: pumpRise, netPa: pumpRise - pipe.totalPressureDropPa - componentDp } };
+  }
+
   var api = { parseDN: parseDN, polylineLength: polylineLength,
-    computeConnections: computeConnections, velocityByConnection: velocityByConnection,
+    computeConnections: computeConnections, computeSystem: computeSystem,
+    velocityByConnection: velocityByConnection,
     DEFAULT_DIAMETER_MM: DEFAULT_DIAMETER_MM, DEFAULT_SCALE_MM_PER_UNIT: DEFAULT_SCALE_MM_PER_UNIT };
   global.PID_SIM = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -206,23 +206,31 @@
   $('arrow-size').addEventListener('input', function (e) { editor.setFlowArrowSize(e.target.value); });
 
   /* ---------- live simulation demonstrator (Phase 1-2 slice) ---------- */
-  var simLive = false, simRaf = null, simLastTs = 0, simOffsets = {}, simVelocities = {};
+  var simLive = false, simRaf = null, simLastTs = 0, simOffsets = {}, simVelocities = {}, lastSystem = null;
   var SIM_IDLE_TEXT = $('sim-readout').textContent;
   function simFmt(n, digits) { return Number(n).toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits }); }
   function refreshLiveSim() {
     if (!simLive) return;
     var scaleDefault = !(Number.isFinite(+editor.scaleMmPerUnit) && +editor.scaleMmPerUnit > 0);
     var items = editor.connections.map(function (c) {
-      return { id: c.id, sizeDN: c.sizeDN, floating: !c.toEl, points: editor.connectionPoints(c) };
+      return { id: c.id, sizeDN: c.sizeDN, floating: !c.toEl, fromEl: c.fromEl, toEl: c.toEl,
+        points: editor.connectionPoints(c) };
     });
-    var result = window.PID_SIM.computeConnections(items, {
+    var simElements = editor.elements.map(function (el) {
+      var sym = SYM.byId(el.symbolId);
+      return { uid: el.uid, symbolId: el.symbolId, symbolName: sym ? sym.name : '', engType: el.engType,
+        eng: el.eng, tag: el.tag, label: el.label };
+    });
+    var system = window.PID_SIM.computeSystem(items, simElements, {
       fluidId: $('sim-fluid').value, temperatureC: +$('sim-temp').value,
       flowM3h: +$('sim-flow').value, roughnessMm: +$('sim-rough').value, minorK: 0,
       scaleMmPerUnit: scaleDefault ? window.PID_SIM.DEFAULT_SCALE_MM_PER_UNIT : editor.scaleMmPerUnit,
       defaultDiameterMm: window.PID_SIM.DEFAULT_DIAMETER_MM
     });
+    lastSystem = system.ok ? system : null;
+    var result = system.pipe;
     var readout = $('sim-readout');
-    if (!result.ok) {
+    if (!system.ok) {
       simVelocities = {};
       editor.setSimFlow(true, simVelocities);
       readout.textContent = result.error;
@@ -247,7 +255,17 @@
     }
     if (result.warnings.length) text += ' · ⚠ ' + result.warnings.join(' ');
     if (skipped) text += ' · ' + skipped + ' floating/incomplete pipe(s) skipped.';
+    var computedComponents = system.components.filter(function (c) { return !c.skipped; });
+    if (system.components.length) {
+      text += ' · components ΣΔp ' + simFmt(system.totals.componentDpPa / 1000, 2) + ' kPa (' +
+        computedComponents.length + ' live)';
+      if (system.totals.pumpRisePa > 0) text += ' · pump rise ' + simFmt(system.totals.pumpRisePa / 1000, 1) + ' kPa';
+      text += ' · net ' + simFmt(system.totals.netPa / 1000, 1) + ' kPa';
+    }
+    var componentWarnings = system.warnings.slice(result.warnings.length);
+    if (componentWarnings.length) text += ' · ⚠ ' + componentWarnings.join(' ');
     readout.textContent = text;
+    if (editor.selectedId) renderInspector();
   }
   function simTick(ts) {
     if (!simLive) return;
@@ -275,6 +293,7 @@
     } else {
       if (simRaf) cancelAnimationFrame(simRaf);
       simRaf = null;
+      lastSystem = null;
       editor.setSimFlow(false, {});
       var readout = $('sim-readout');
       readout.textContent = SIM_IDLE_TEXT;
@@ -393,6 +412,31 @@
       '<label>Connector Y <input id="insp-port-y" type="number" min="0" max="' + el.h + '" value="' + selectedPort.y + '"></label>' +
       '<label>Direction <select id="insp-port-dir">' + ['N', 'E', 'S', 'W'].map(function (d) { return '<option value="' + d + '"' + (selectedPort.dir === d ? ' selected' : '') + '>' + d + '</option>'; }).join('') + '</select></label>' +
       '<button id="insp-port-del" class="danger" type="button">Delete connector</button></div>' : '';
+    var engResolved = window.PID_EQUIPMENT.valuesFor({ symbolId: el.symbolId, symbolName: sym ? sym.name : '', engType: el.engType, eng: el.eng });
+    var engTypeOptions = '<option value="auto"' + (!el.engType ? ' selected' : '') + '>Auto by symbol</option>' +
+      window.PID_EQUIPMENT.TYPES.map(function (t) {
+        return '<option value="' + t.id + '"' + (el.engType === t.id ? ' selected' : '') + '>' + escapeHtml(t.label) + '</option>';
+      }).join('') + '<option value="none"' + (el.engType === 'none' ? ' selected' : '') + '>None</option>';
+    var engLive = lastSystem ? lastSystem.components.filter(function (c) { return c.uid === el.uid; })[0] : null;
+    var engLiveText = '';
+    if (engLive) {
+      engLiveText = engLive.skipped ? 'Live: — (' + escapeHtml(engLive.skipReason || '') + ')'
+        : (engLive.headM != null ? 'Live: head ' + simFmt(engLive.headM, 1) + ' m · shaft ' + simFmt(engLive.shaftPowerKw, 2) + ' kW' +
+            (engLive.flowRatio != null ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : '')
+          : 'Live: Δp ' + simFmt(engLive.pressureDropPa / 1000, 2) + ' kPa' +
+            (engLive.kFactor != null ? ' (K=' + simFmt(engLive.kFactor, 2) + ')' : '') +
+            (engLive.flowRatio != null ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : ''));
+    }
+    var engFields = engResolved ? engResolved.type.fields.map(function (f) {
+      return '<label>' + escapeHtml(f.label) + ' (' + f.unit + ')<input class="insp-eng-field" type="number" step="any" data-eng-key="' + f.key +
+        '" value="' + engResolved.values[f.key] + '"></label>';
+    }).join('') : '<p class="hint">No component data for this symbol yet — assign a type above to inspect live Δp/head/power when connected.</p>';
+    var engEditor = '<section class="eng-editor"><h4>Engineering data</h4>' +
+      '<label>Component type<select id="insp-eng-type">' + engTypeOptions + '</select></label>' +
+      (engResolved ? '<p class="hint">' + escapeHtml(engResolved.type.label) + ' — defaults are typical starting values; edit per placed unit. Formulas: Formula.md · Assumptions: Assumptions.md.</p>' : '') +
+      engFields +
+      (engLiveText ? '<p class="hint eng-live">' + engLiveText + '</p>' : '<p class="hint">Press ▶ Live sim and connect this component to a completed pipe to see live values.</p>') +
+      '</section>';
     var portEditor = '<section class="connector-editor"><h4>Connectors · ' + ports.length + '</h4>' +
       '<p class="hint">Custom changes affect this placed symbol only. Turn on edit mode to drag connectors; adding one arms a click on the symbol.</p>' +
       '<div class="row"><button id="insp-port-mode" type="button" aria-pressed="' + editor.portEditMode + '">' + (editor.portEditMode ? 'Finish editing' : 'Edit connectors') + '</button>' +
@@ -410,10 +454,29 @@
       '</select></label>' +
       '<label>X <input id="insp-x" type="number" value="' + el.x + '"></label>' +
       '<label>Y <input id="insp-y" type="number" value="' + el.y + '"></label>' +
+      engEditor +
       portEditor +
       '<div class="row"><button id="insp-rot-btn">Rotate 90°</button><button id="insp-dup">Duplicate</button></div>' +
       '<button id="insp-del" class="danger">Delete symbol</button>';
     $('insp-system').addEventListener('change', function (e) { editor.setElementsSystem([el.uid], e.target.value); });
+    $('insp-eng-type').addEventListener('change', function (e) {
+      if (e.target.value === 'auto') delete el.engType; else el.engType = e.target.value;
+      if (e.target.value !== 'auto' && e.target.value !== 'none' && !el.eng) {
+        el.eng = {};
+        var engDefs = window.PID_EQUIPMENT.byId(e.target.value).defaults;
+        Object.keys(engDefs).forEach(function (k) { el.eng[k] = engDefs[k]; });
+      }
+      editor.render(); editor.onChange(); refreshLiveSim(); renderInspector();
+    });
+    box.querySelectorAll('.insp-eng-field').forEach(function (input) {
+      input.addEventListener('change', function () {
+        var v = parseFloat(input.value);
+        if (!Number.isFinite(v)) { renderInspector(); return; }
+        if (!el.eng) el.eng = {};
+        el.eng[input.getAttribute('data-eng-key')] = v;
+        editor.render(); editor.onChange(); refreshLiveSim(); renderInspector();
+      });
+    });
     $('insp-tag').addEventListener('change', function (e) { el.tag = e.target.value.trim(); editor.render(); editor.onChange(); });
     $('insp-label').addEventListener('change', function (e) { el.label = e.target.value.trim(); editor.render(); editor.onChange(); });
     $('insp-rot').addEventListener('change', function (e) { el.rotation = +e.target.value; editor.render(); editor.onChange(); });

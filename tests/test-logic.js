@@ -11,6 +11,7 @@ var Editor = require('../js/editor.js');
 var CALC = require('../js/calc.js');
 var FLUIDS = require('../js/fluids.js');
 var SIM = require('../js/sim.js');
+var EQUIP = require('../js/equipment.js');
 
 var fails = 0, pass = 0;
 function ok(cond, msg) { if (cond) { pass++; } else { fails++; console.error('  FAIL: ' + msg); } }
@@ -470,6 +471,88 @@ ok(Math.abs(simMap.c1 - 0.7074) < 0.002 && simMap.c3 === undefined,
 var simGlycol = SIM.computeConnections([], { fluidId: 'ethylene-glycol', temperatureC: 20, flowM3h: 5 });
 ok(simGlycol.ok === false && /CoolProp/.test(simGlycol.error),
   'simulator fails explicitly for fluids without a property source');
+
+/* 6. Engineering component data inside symbols (chiller/pumps/tower/FCU/
+ * AHU/ACU/valves/strainer/accessories) and K-factor losses. Expected values
+ * precomputed independently (Python): globe K=10 DN50 Q5 v=0.707355 ->
+ * 2497.25 Pa; strainer K=3 -> 749.18 Pa; chiller 50 kPa@50 m3/h at Q10 ->
+ * 2000 Pa; pump defaults at Q10 -> H=41.5625 m, shaft 1.739 kW; Cv=25 at
+ * Q5 (22.014 gpm, SG=0.9982) -> 5336.6 Pa; orifice beta=0.5 Cd=0.61 ->
+ * K=40.31, 10066.9 Pa. */
+ok(!!SYM.byId('fan-coil-unit') && !!SYM.byId('air-handling-unit') && !!SYM.byId('air-conditioning-unit') &&
+  SYM.byId('fan-coil-unit').ports.length >= 2,
+  'FCU/AHU/ACU symbols exist in the curated library with ports');
+ok(EQUIP.resolveTypeId({ symbolId: 'chiller' }) === 'chiller' &&
+  EQUIP.resolveTypeId({ symbolId: 'centrifugal-pump' }) === 'pump-centrifugal' &&
+  EQUIP.resolveTypeId({ symbolId: 'gate-valve' }) === 'valve-gate' &&
+  EQUIP.resolveTypeId({ symbolId: 'wye-strainer' }) === 'strainer' &&
+  EQUIP.resolveTypeId({ symbolId: 'anything', symbolName: 'Forced-Draft Cooling Tower' }) === 'cooling-tower',
+  'component types auto-resolve by symbol id and by cooling-tower name');
+ok(EQUIP.resolveTypeId({ symbolId: 'gate-valve', engType: 'ahu' }) === 'ahu' &&
+  EQUIP.resolveTypeId({ symbolId: 'chiller', engType: 'none' }) === null &&
+  EQUIP.resolveTypeId({ symbolId: 'note' }) === null,
+  'explicit per-instance type assignment overrides auto-match, and none disables it');
+var fcuValues = EQUIP.valuesFor({ symbolId: 'fan-coil-unit', eng: { ratedFlowM3h: 1.2 } });
+ok(fcuValues && fcuValues.type.id === 'fcu' && fcuValues.values.ratedFlowM3h === 1.2 && fcuValues.values.capacityKw === 5,
+  'per-instance overrides merge over type defaults');
+var V50 = 0.7073553026306459;
+var globeResult = EQUIP.evaluateComponent('valve-globe', { kFactor: 10 },
+  { flowM3h: 5, densityKgM3: 998.2, velocityMps: V50 });
+ok(Math.abs(globeResult.pressureDropPa - 2497.25) < 5, 'globe valve K=10 loss matches independent calculation');
+var strainerResult = EQUIP.evaluateComponent('strainer', { kFactor: 3 },
+  { flowM3h: 5, densityKgM3: 998.2, velocityMps: V50 });
+ok(Math.abs(strainerResult.pressureDropPa - 749.18) < 3, 'clean strainer K=3 loss matches independent calculation');
+var orificeResult = EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0.5 },
+  { flowM3h: 5, densityKgM3: 998.2, velocityMps: V50 });
+ok(Math.abs(orificeResult.kFactor - 40.3117) < 0.05 && Math.abs(orificeResult.pressureDropPa - 10066.9) < 60,
+  'orifice plate K(beta=0.5, Cd=0.61) and loss match independent calculation');
+var cvResult = EQUIP.evaluateComponent('valve-control', { cv: 25 },
+  { flowM3h: 5, densityKgM3: 998.2, velocityMps: V50 });
+ok(Math.abs(cvResult.pressureDropPa - 5336.6) < 30, 'control-valve Cv conversion matches independent calculation');
+var chillerResult = EQUIP.evaluateComponent('chiller', { ratedFlowM3h: 50, ratedDpKpa: 50 },
+  { flowM3h: 10, densityKgM3: 998.2, velocityMps: null });
+ok(Math.abs(chillerResult.pressureDropPa - 2000) < 1 && Math.abs(chillerResult.flowRatio - 0.2) < 1e-9,
+  'rated-dp quadratic scaling matches independent calculation');
+var pumpResult = EQUIP.evaluateComponent('pump-centrifugal',
+  EQUIP.valuesFor({ symbolId: 'centrifugal-pump' }).values, { flowM3h: 10, densityKgM3: 998.2, velocityMps: null });
+ok(Math.abs(pumpResult.headM - 41.5625) < 0.01 && Math.abs(pumpResult.shaftPowerKw - 1.739) < 0.01,
+  'centrifugal pump curve head and shaft power match independent calculation');
+var noVelocityValve = EQUIP.evaluateComponent('valve-ball', { kFactor: 0.05 },
+  { flowM3h: 5, densityKgM3: 998.2, velocityMps: null });
+ok(noVelocityValve.skipped === true, 'K-factor component without an adjacent pipe velocity is skipped explicitly');
+var systemResult = SIM.computeSystem([
+  { id: 'c1', sizeDN: 'DN50', floating: false, fromEl: 'el1', toEl: 'el2', points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] },
+  { id: 'c2', sizeDN: 'DN50', floating: false, fromEl: 'el2', toEl: 'el3', points: [{ x: 0, y: 0 }, { x: 500, y: 0 }] },
+  { id: 'c3', sizeDN: 'DN50', floating: false, fromEl: 'el3', toEl: 'el4', points: [{ x: 0, y: 0 }, { x: 500, y: 0 }] }
+], [
+  { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P-101' },
+  { uid: 'el2', symbolId: 'chiller', tag: 'CH-1' },
+  { uid: 'el3', symbolId: 'globe-valve', tag: 'XV-1' },
+  { uid: 'el4', symbolId: 'wye-strainer', tag: 'STR-1' }
+], { fluidId: 'water', temperatureC: 20, flowM3h: 5, roughnessMm: 0.045, minorK: 0,
+  scaleMmPerUnit: 10, defaultDiameterMm: 50 });
+var sysByUid = {};
+(systemResult.components || []).forEach(function (c) { sysByUid[c.uid] = c; });
+ok(systemResult.ok && systemResult.components.length === 4 && !sysByUid.el1.skipped && sysByUid.el1.headM > 43 &&
+  Math.abs(sysByUid.el2.pressureDropPa - 500) < 2 && Math.abs(sysByUid.el3.pressureDropPa - 2497.25) < 5 &&
+  Math.abs(sysByUid.el4.pressureDropPa - 749.18) < 3 &&
+  Math.abs(systemResult.totals.pipeDpPa - 2470.24) < 10 &&
+  Math.abs(systemResult.totals.componentDpPa - (500 + 2497.25 + 749.18)) < 10 &&
+  systemResult.totals.netPa > 0,
+  'connected pump->chiller->globe valve->strainer reports measurable head, component losses, and net pressure');
+var engLoader = Object.create(Editor.prototype);
+engLoader.elements = []; engLoader.connections = []; engLoader.texts = []; engLoader.dimensions = [];
+engLoader._uid = 1; engLoader._connUid = 1; engLoader._textUid = 1; engLoader._dimensionUid = 1;
+engLoader._undo = []; engLoader._redo = []; engLoader.snap = false; engLoader.gridSize = 10;
+engLoader.selectedId = null; engLoader.selectedIds = []; engLoader.selectedConnId = null;
+engLoader.selectedTextId = null; engLoader.selectedTextIds = []; engLoader.selectedPort = null; engLoader.selectedDimensionId = null;
+engLoader.render = function () {}; engLoader.onChange = function () {}; engLoader.onSelect = function () {}; engLoader.onStatus = function () {};
+engLoader.fit = function () {};
+engLoader.loadJSON({ elements: [{ uid: 'el9', symbolId: 'air-handling-unit', x: 0, y: 0, w: 120, h: 70,
+  engType: 'ahu', eng: { capacityKw: 75 } }], connections: [], texts: [], dimensions: [] });
+ok(engLoader.elements[0].engType === 'ahu' && engLoader.elements[0].eng.capacityKw === 75 &&
+  EQUIP.valuesFor(engLoader.elements[0]).values.capacityKw === 75,
+  'assigned component type and per-instance data survive JSON load');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

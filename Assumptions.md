@@ -1,0 +1,172 @@
+# Assumptions.md — Engineering assumptions register
+
+Living register of **every assumption behind the calculations** in this
+repository, so the user can verify each one. Per `AGENTS.md` §4, this file
+(with `Formula.md`) **must be updated in the same change** whenever
+calculation code is added or modified. Items marked **VERIFY** are defaults
+or typical values chosen by the agent that the user should confirm or
+replace with project/vendor data.
+
+---
+
+## Global assumptions
+
+- **A1 — Steady, incompressible, single-phase flow.** All simulator math
+  assumes steady flow of a liquid with constant properties evaluated at the
+  stated bulk temperature. No transients, compressibility, or two-phase
+  effects are modelled.
+- **A2 — One stated flow through every completed pipe.** The live-sim
+  demonstrator applies the single UI flow setting to *every* completed
+  connection (series interpretation). Branch splits, parallel paths, and
+  network balancing do not exist yet (Phase 3 solver). Floating
+  (unterminated) pipes are skipped explicitly, never assumed connected.
+- **A3 — Nominal diameter = internal diameter.** A pipe's DN tag (e.g.
+  DN50) is treated as the bore diameter in F1–F4. Real schedule/wall
+  thickness is not modelled. **VERIFY** if DN ≠ bore matters for a project.
+- **A4 — Pipe length from drawing geometry.** Length = derived route
+  polyline length × drawing scale (`scaleMmPerUnit` once a dimension has
+  calibrated it; otherwise an explicit default of 10 mm/unit is used and
+  flagged in the readout). Route geometry is presentation-derived
+  (`js/routing.js`), so lengths follow the drawn path including stubs.
+- **A5 — Alignment with Formula.md.** Where an assumption and a formula
+  disagree, Formula.md states the implemented math and this file states
+  the physical interpretation; flag any mismatch as a bug.
+
+## Fluid properties
+
+- **A6 — Water only today.** Water properties come from the saturated-liquid
+  table (ASHRAE Fundamentals), linearly interpolated in temperature
+  (Formula F5), valid 0–100 °C. Outside that range the simulator fails
+  explicitly.
+- **A7 — Pressure-independent liquid properties.** The saturated-table
+  values are used at any operating pressure; pressure dependence of liquid
+  ρ/μ/cp is neglected (small for water in HVAC ranges).
+- **A8 — Glycol, brine, refrigerant: no property source yet.** Ethylene/
+  propylene glycol, brines, and refrigerants return an explicit
+  "requires CoolProp integration (Phase 1)" failure. **Water values are
+  never substituted** for those fluids. Mixture composition/concentration
+  basis will be required state once CoolProp lands (per README/AGENTS).
+- **A9 — cp is reported but unused.** Specific heat is carried in the
+  property object for future energy balances; no current result depends on it.
+
+## Hydraulics (pipes)
+
+- **A10 — Straight-pipe model in the UI.** The sim bar sets ΣK = 0 for the
+  pipe segments themselves; all component losses (valves, strainer, …) are
+  modelled separately as components (F6–F9) attached to placed symbols.
+  Elbows/tees drawn *as components* are covered the same way; bends that
+  are merely part of a routed polyline carry no K.
+- **A11 — Roughness defaults (ε, mm).** Drawn tubing 0.0015 · commercial
+  steel 0.045 (default) · galvanised iron 0.26. Typical values from standard
+  roughness tables (e.g. Cengel & Cimbala Table 8-2). **VERIFY** per material/project.
+- **A12 — Default diameter.** A completed pipe with no DN tag uses DN50 and
+  is flagged as an estimate in the readout (`*` on the selected pipe,
+  ⚠ warning list). **VERIFY** the DN50 default if undesirable.
+- **A20 — Turbulent friction correlation only.** Haaland (F3) is applied at
+  all Reynolds numbers returned by the code. For Re ≲ 4000 the laminar
+  relation $f = 64/Re$ should govern; this branch does **not** exist yet, so
+  low-flow results are unverified. **Known limitation — fix before trusting
+  laminar/transitional results.**
+
+## Component data defaults (starting values, editable per placed unit)
+
+All values below live in `js/equipment.js` and are copied onto a placed
+element when its type is assigned; every value is editable in the inspector.
+They are *typical catalogue-class starting points for engineering review*,
+not vendor data for a specific model. **VERIFY** each against the intended
+equipment schedule.
+
+| Type | Default data | Basis |
+| --- | --- | --- |
+| Chiller | 350 kW, 50 m³/h, Δp 50 kPa @ rated, COP 5.0 | Mid-size water-cooled chiller class; evaporator Δp 30–70 kPa typical |
+| Centrifugal pump | 20 m³/h @ 35 m, shutoff ratio 1.25, η 0.65 | §A13 below |
+| PD pump | 10 m³/h, 400 kPa rise, η 0.70 | §A14 below |
+| Cooling tower | 500 kW rejection, 60 m³/h, Δp 40 kPa, fan 15 kW | Wet tower spray-system Δp class |
+| FCU | 5 kW, 0.9 m³/h, coil Δp 30 kPa, air 600 m³/h | Typical ceiling/wall FCU class |
+| AHU | 50 kW coil, 8 m³/h, coil Δp 50 kPa, air 5000 m³/h | Hydronic coil AHU class |
+| ACU | 10 kW, 3 m³/h, Δp 25 kPa, COP 3.2 | Packaged unit, hydronic-variant values |
+| Heat exchanger | 10 m³/h, Δp 30 kPa (one side) | Shell/plate HX class, one-side Δp only |
+
+- **A13 — Pump curve shape.** Parabolic curve through the rated point with
+  shutoff head = 1.25 × rated head (**VERIFY** ratio per pump), constant
+  efficiency η (no efficiency curve). Flows beyond the curve's zero-head
+  point are reported as "outside pump curve", never extrapolated silently.
+- **A14 — PD pump idealisation.** Constant pressure rise at any flow
+  (ideal positive displacement); real slip/relief behaviour not modelled.
+- **A15 — Control-valve equation regime.** F8 assumes liquid, non-choked,
+  incompressible service with SG = ρ/1000, standard US Cv definition.
+  Cavitation, flashing, choked flow, and valve inherent characteristics vs
+  opening are not modelled; Cv is a per-instance constant (fully-open
+  equivalent). **VERIFY** Cv source (manufacturer sizing) per valve.
+
+## Loss coefficients (K) defaults — typical fully-open values
+
+From `js/equipment.js`; editable per placed unit. Ranges are the typical
+published spreads (Crane TP-410 / Cengel & Cimbala minor-loss tables);
+the single default chosen is marked. **VERIFY** against manufacturer data
+for any valve credited in a calculation.
+
+| Component | Default K | Typical range | Notes |
+| --- | --- | --- | --- |
+| Gate valve (incl. MOV body) | 0.15 | 0.15–0.17 | Fully open |
+| Globe valve | 10 | 4–10 | Fully open; upper end for larger sizes |
+| Ball valve | 0.05 | 0.05–0.1 | Fully open, full port |
+| Butterfly valve | 0.3 | 0.3–0.9 | Fully open, wafer/lug class |
+| Check valve (swing/dual/lift) | 2.0 | 1.5–2.5 | Fully open, forward flow only assumed |
+| Generic valve (plug/diaphragm/solenoid/3-way) | 1.0 | wide | Placeholder class — **VERIFY** per symbol |
+| Y-strainer / filter-strainers (clean) | 3 | 1.5–5 (clean) | **A16:** fouling/blockage not modelled; increase K as fouling allowance |
+| Elbow 90° (flanged symbol) | 0.3 | 0.3 flanged · ~1.5 threaded | A threaded elbow needs a manual K edit |
+| Tee (branch path) | 1.5 | ~1.5 branch · ~0.5 run | Single K assumes branch-path flow |
+| Reducer/expander | 0.5 | 0.15–0.5 | Direction/size-ratio dependent; placeholder |
+| Orifice plate | β = 0.5 → K ≈ 40.3 | β-driven (F9) | **A17:** Cd = 0.61 constant (sharp-edged) |
+
+- **A16 — Strainer state.** K is the *clean* value. No fouling factor,
+  mesh area ratio, or Δp-vs-blockage curve is modelled; the user raises K
+  manually to represent fouling allowance.
+- **A17 — Orifice discharge coefficient.** Cd = 0.61 constant regardless of
+  β/Re/tap arrangement. Refine per ISO 5167 if orifice metering accuracy
+  is ever credited.
+- **A18 — Rating utilisation thresholds.** `flowRatio` (F12) flags are
+  interpretive only: < 0.70 "low vs rated", > 1.30 "high vs rated". These
+  are agent-chosen review aids, not physical limits or standards.
+- **A19 — Relief/safety-type symbols carry no auto K.** The relief-valve
+  symbol is intentionally *not* auto-mapped to a loss type (normally
+  closed); assign a type manually if a relieving path must be modelled.
+
+## Component-result wiring assumptions
+
+- **A21 — Adjacent-pipe velocity.** A K/orifice/control component uses the
+  velocity of the *first* completed pipe touching it (connection order).
+  With mixed diameters at one component this is an approximation; the
+  component's own port size is not otherwise modelled.
+- **A22 — One Δp per component instance.** Each placed symbol counts once,
+  at the circuit flow. Multi-port equipment (chiller refrigerant side,
+  HX second side, 3-way branch) is represented by its single hydronic
+  rating; the other side is not solved.
+- **A23 — Pump/component coexistence.** Pump pressure rise and all loss Δp
+  are summed in the readout's net figure (rise − pipe losses − component
+  losses). This is an energy-balance indicator for the demonstrator, not a
+  converged operating-point solve: the operating flow is *set by the user*,
+  not found from the pump/system curve intersection. That solve is Phase 3.
+- **A24 — Visual flow animation is not physical time.** Dash speed is
+  proportional to velocity with a display scale factor (48 px per m/s·s);
+  reversed connections animate backwards. No transient/physical time
+  exists in this demonstrator.
+
+## Unverified items (explicit)
+
+1. Laminar/transitional friction (A20) — Haaland applied outside its regime.
+2. All catalogue-class defaults (component table, K table) — typical values
+   awaiting project/manufacturer verification; editable per instance.
+3. Control-valve cavitation/choked regimes and opening-dependent Cv (A15).
+4. Orifice Cd variation with β/Re (A17); no ISO 5167 tap modelling.
+5. No uncertainty/sensitivity analysis is performed on any result.
+6. Water-table interpolation error between rows is unquantified (linear;
+   rows are ≤10 °C apart in the used range).
+
+---
+
+*Update rule: any change to calculation code must add/revise the matching
+A-entry here (and the matching F-entry in `Formula.md`) in the same commit,
+with new defaults/assumptions flagged above for user verification.
+See `AGENTS.md` §4.*

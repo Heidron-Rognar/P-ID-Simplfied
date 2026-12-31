@@ -382,6 +382,39 @@
            '<line x1="30" y1="12" x2="30" y2="0" ' + S + '/><line x1="70" y1="48" x2="70" y2="60" ' + S + '/>'
     },
     {
+      id: 'fan-coil-unit', name: 'Fan Coil Unit (FCU)', category: 'Equipment', tagPrefix: 'FCU', w: 100, h: 60,
+      standard: 'Project symbol (HVAC terminal equipment)',
+      desc: 'Fan coil unit — coil with fan; hydronic in/out (water side), air discharged at top.',
+      ports: [{ id: 'in', x: 0, y: 30, dir: 'W' }, { id: 'out', x: 100, y: 30, dir: 'E' }],
+      svg: '<rect x="8" y="14" width="84" height="38" rx="4" ' + F + '/>' +
+           '<circle cx="50" cy="27" r="9" ' + F + '/><path d="M50 20 L50 34 M43 27 L57 27 M45 22 L55 32 M55 22 L45 32" ' + S + '/>' +
+           '<polyline points="20,46 30,38 40,46 50,38 60,46 70,38 80,46" ' + S + '/>' +
+           '<line x1="0" y1="30" x2="8" y2="30" ' + S + '/><line x1="92" y1="30" x2="100" y2="30" ' + S + '/>'
+    },
+    {
+      id: 'air-handling-unit', name: 'Air Handling Unit (AHU)', category: 'Equipment', tagPrefix: 'AHU', w: 120, h: 70,
+      standard: 'Project symbol (HVAC terminal equipment)',
+      desc: 'Air handling unit — filter section, coil, and fan in one casing; hydronic coil in/out and air outlet on top.',
+      ports: [{ id: 'in', x: 0, y: 35, dir: 'W' }, { id: 'out', x: 120, y: 35, dir: 'E' }, { id: 'air-out', x: 60, y: 0, dir: 'N' }],
+      svg: '<rect x="6" y="12" width="108" height="46" rx="4" ' + F + '/>' +
+           '<line x1="30" y1="12" x2="30" y2="58" ' + S + '/><line x1="42" y1="12" x2="42" y2="58" ' + S + '/>' +
+           '<polyline points="52,56 60,22 68,56 76,22 84,56" ' + S + '/>' +
+           '<circle cx="100" cy="35" r="11" ' + F + '/><path d="M100 26 L100 44 M92 35 L108 35" ' + S + '/>' +
+           '<line x1="0" y1="35" x2="6" y2="35" ' + S + '/><line x1="114" y1="35" x2="120" y2="35" ' + S + '/>' +
+           '<line x1="60" y1="12" x2="60" y2="0" ' + S + '/>'
+    },
+    {
+      id: 'air-conditioning-unit', name: 'Air Conditioning Unit (ACU)', category: 'Equipment', tagPrefix: 'ACU', w: 100, h: 60,
+      standard: 'Project symbol (HVAC terminal equipment)',
+      desc: 'Packaged air-conditioning unit — casing with fan and coil face; in/out connections and power port on top.',
+      ports: [{ id: 'in', x: 0, y: 30, dir: 'W' }, { id: 'out', x: 100, y: 30, dir: 'E' }, { id: 'power', x: 50, y: 0, dir: 'N' }],
+      svg: '<rect x="8" y="12" width="84" height="38" rx="4" ' + F + '/>' +
+           '<circle cx="38" cy="31" r="13" ' + F + '/><path d="M38 21 L38 41 M28 31 L48 31 M31 24 L45 38 M45 24 L31 38" ' + S + '/>' +
+           '<line x1="62" y1="18" x2="62" y2="44" ' + S + '/><line x1="72" y1="18" x2="72" y2="44" ' + S + '/><line x1="82" y1="18" x2="82" y2="44" ' + S + '/>' +
+           '<line x1="0" y1="30" x2="8" y2="30" ' + S + '/><line x1="92" y1="30" x2="100" y2="30" ' + S + '/>' +
+           '<line x1="50" y1="12" x2="50" y2="0" ' + S + '/>'
+    },
+    {
       id: 'wye-strainer', name: 'Wye Strainer', category: 'Equipment', tagPrefix: 'Y', w: 80, h: 80,
       standard: 'ISO 10628-2',
       desc: 'Y-strainer — inline strainer body with a blowdown pocket (Y branch).',

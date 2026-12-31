@@ -36,14 +36,15 @@ replacement drawing engine (see "Platform direction").
 | Capability | Status |
 | --- | --- |
 | SVG canvas editor: drag/drop placement, snap, pan/zoom, rotate, duplicate, box-select, 60-level undo/redo, themes | ✅ Implemented (`js/editor.js`) |
-| 497 engineering symbols (60 curated + 87 legacy mxGraph + 55 Equinor + 295 ISO 10628‑2) with ports, search/filter palette | ✅ Implemented (`js/symbols.js`, generated collections) |
+| 500 engineering symbols (63 curated + 87 legacy mxGraph + 55 Equinor + 295 ISO 10628‑2) with ports, search/filter palette | ✅ Implemented (`js/symbols.js`, generated collections) |
 | Port-to-port pipe connections with derived orthogonal/angled routing, floating endpoints, per-instance connector editing | ✅ Implemented (`js/routing.js`, `js/editor.js`) |
 | Dimensions (mm, calibrating scale, anchored to ports/edges/pipes), text annotations, DN pipe tags, system color coding | ✅ Implemented |
 | JSON save/load, SVG/PNG export, print-to-PDF | ✅ Implemented |
 | Engineering extension fields on elements/ports/connections survive save/load round-trips | ✅ Implemented (see `docs/ecf-compatibility-audit.md`) |
 | **Edit mode** — construct networks visually, add/remove equipment, connect components, configure drawing parameters | ✅ Drawing editor today; engineering configuration is Phase 1–2 |
 | `PID_CALC` — pipe velocity, Reynolds number, orifice Δp, Haaland friction factor, Darcy–Weisbach pipe Δp | ⚠️ Pure helpers (`js/calc.js`), used by the live-sim demonstrator |
-| **Live simulation demonstrator** — single-circuit parametric hydraulics: set fluid (water today)/temperature/flow/roughness and watch animated flow (dash speed ∝ velocity) plus per-pipe v/Re/Δp readouts update live. Explicitly *not* a network solver (no branch splits, pump curves, or fitting database) | ⚠️ Demonstrator (`js/fluids.js`, `js/sim.js`, sim bar in the shell) |
+| **Live simulation demonstrator** — single-circuit parametric hydraulics: set fluid (water today)/temperature/flow/roughness and watch animated flow (dash speed ∝ velocity) plus per-pipe v/Re/Δp readouts update live. Explicitly *not* a network solver (no branch splits or operating-point solve) | ⚠️ Demonstrator (`js/fluids.js`, `js/sim.js`, sim bar in the shell) |
+| **Engineering component data in symbols** — chiller, pumps, cooling tower, FCU, AHU, ACU, heat exchanger, valves (K factors / control-valve Cv), strainer, and accessories carry rated/default data (auto by symbol or assigned per placed unit in the inspector, editable, saved in JSON); when connected they report live Δp / pump head & shaft power / flow-vs-rated in the sim readout and inspector. All formulas in `Formula.md`, all assumptions/defaults in `Assumptions.md` | ✅ Implemented (`js/equipment.js`) — defaults are typical starting values to verify |
 | Typed quantities/units, fluid definitions, CoolProp / PsychroLib integration | 🔭 Planned — Phase 1 |
 | Engineering component model on the existing graph: typed connections, dependency graph, automatic recalculation, live values; first equipment models (coil, pump, chiller, pipe/duct…) | 🔭 Planned — Phase 2 |
 | Hydraulic/thermal network solver with convergence diagnostics | 🔭 Planned — Phase 3 |
@@ -280,7 +281,7 @@ tested claim.
 
 ## What's included (current application)
 
-- **60 curated symbols** across 5 categories — Valves, Equipment, Instruments, Piping, and Annotations (`js/symbols.js`), plus **87 legacy mxGraph shapes**, **55 Equinor symbols**, and **295 symbols from the PFD Studio ISO 10628-2:2012 collection** (`js/legacy-symbols.js`, `js/equinor-symbols.js`, `js/iso10628-symbols.js`) — 497 total. Imported collections remain distinct and should be checked against the applicable licensed standard before contractual use.
+- **63 curated symbols** across 5 categories — Valves, Equipment, Instruments, Piping, and Annotations (`js/symbols.js`), plus **87 legacy mxGraph shapes**, **55 Equinor symbols**, and **295 symbols from the PFD Studio ISO 10628-2:2012 collection** (`js/legacy-symbols.js`, `js/equinor-symbols.js`, `js/iso10628-symbols.js`) — 500 total. Imported collections remain distinct and should be checked against the applicable licensed standard before contractual use.
 - The Equinor source JSON and MIT license are in `assets/equinor-engineering-symbols/`. The PFD Studio ISO symbol source is pinned in `assets/pfd-studio/`; its symbols and adaptations are separately licensed **CC BY-SA 4.0** with attribution in `assets/pfd-studio/ATTRIBUTION.md`. The rest of the application remains under its own license.
   - **Equipment → ISO 10628‑2** (graphical symbols for process plants): pumps/compressors as
     circles with impeller marks, vessels/tanks as capsules with elliptical heads, shell‑&‑tube
@@ -292,7 +293,7 @@ tested claim.
     flow/level meters, actuators, steam traps).
   - **Piping → ISO 14617‑2 / ISO 10628‑2**: elbow, tee, reducer, flange, blind, flow arrow, line
     break, orifice plate, spectacle blind.
-  The 60 curated symbols still carry legacy standard references; they have not yet been audited against current editions. Use the **standard filter** in the palette to show symbols by source/reference, not as a compliance certification.
+  The curated symbols still carry legacy/provided standard references; they have not yet been audited against current editions. (The three HVAC terminal-unit symbols — FCU/AHU/ACU — are new project symbols and make no standard claim.) Use the **standard filter** in the palette to show symbols by source/reference, not as a compliance certification.
 - **Editable pipe/arrow connections** — click and drag a route while holding the left mouse button to reposition its path without detaching endpoints; select it to set a name/tag, choose where arrowheads appear (start, end, both, middle, or none), choose a 25°, 30°, 45°, 60°, 75°, or 90° route angle, reverse arrow direction, or delete it. Floating endpoints remain draggable and connectable (`js/routing.js`, `js/editor.js`).
 - **Adjustable flow arrows** — toggle them on and use the toolbar size slider to make arrows smaller or larger.
 - **SVG canvas editor** with drag/drop, grid snap, pan/zoom, move, click‑click and drag
@@ -381,6 +382,9 @@ js/editor.js       SVG canvas editor (PID_EDITOR)
 js/calc.js         engineering-calc helpers (PID_CALC: velocity, Reynolds, Haaland, Darcy-Weisbach)
 js/fluids.js       working-fluid properties (PID_FLUIDS: water table today; glycol etc. await CoolProp)
 js/sim.js          live-sim demonstrator core (PID_SIM: single-circuit parametric pipe hydraulics)
+js/equipment.js    engineering component data + evaluation (PID_EQUIPMENT: chiller/pumps/tower/FCU/AHU/ACU/valves/strainer/accessories)
+Formula.md         living register of every calculation formula (update with any calc change — AGENTS.md §4)
+Assumptions.md     living register of every calculation assumption and default value (update with any calc change)
 js/app.js          palette / toolbar / inspector wiring (browser shell)
 tests/test-logic.js  headless data/routing/standards tests
 docs/ecf-compatibility-audit.md  internal data-model audit (symbols, ports, routes, JSON, canvas separation)

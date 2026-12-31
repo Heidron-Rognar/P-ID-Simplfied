@@ -135,6 +135,21 @@ engineering content. The agent is responsible for transparency: report
 fully, then continue unless the user redirects — the report itself is not
 a pre-approval gate.
 
+**Formula/Assumptions registers — always update (mandatory):** whenever a
+change touches calculations (formulas, physical-property calculations,
+equipment models/data, hydraulic/thermal calculations, K factors, solver
+or simulation behavior, or any engineering default value), the agent
+**must update `Formula.md` and `Assumptions.md` in the same commit**:
+`Formula.md` gains/revises an entry for every formula used (equation,
+variables with units, reference, implementing file/function), and
+`Assumptions.md` gains/revises an entry for every assumption and default
+value introduced (with basis/source and a **VERIFY** flag where the user
+must confirm typical/default data). The goal is that the user can verify
+all engineering from those two files alone. A calculation change without
+corresponding Formula.md/Assumptions.md updates is incomplete — say so
+explicitly in the Engineering Change Report if any item could not be
+updated.
+
 **UI-only changes** (styling, layout, navigation, and other
 non-engineering changes) require only a concise implementation summary.
 Canvas/data-model fixes follow the UI rule unless they touch engineering
@@ -195,7 +210,9 @@ for Node tests. Match the surrounding style in each file.
 | `js/routing.js` | Pure, DOM-free: `portWorld`, `routePoints`, `routePointsAtAngle`, `pointsToPath`. Route geometry is derived from endpoints + stored overrides (`angle`, `routeOffset`, `routeShiftX/Y`), never stored as points | Visual (presentation geometry) |
 | `js/calc.js` | Pure, DOM-free `PID_CALC`: `pipeVelocity`, `reynolds`, `orificeDp`, `frictionFactor` (Haaland), `pipePressureDrop` (Darcy–Weisbach + minorK) | Calculation |
 | `js/fluids.js` | Pure `PID_FLUIDS`: water saturated-liquid property table (interpolated); glycol/brine/refrigerant explicitly unsupported until CoolProp (Phase 1) — never substitute water values | Calculation/Properties |
-| `js/sim.js` | Pure `PID_SIM`: single-circuit parametric pipe hydraulics over drawing connections (route length × scale, DN diameter, explicit skips/warnings). Live-sim *demonstrator* — not the network solver | Calculation/Simulation |
+| `js/sim.js` | Pure `PID_SIM`: single-circuit parametric pipe hydraulics over drawing connections (route length × scale, DN diameter, explicit skips/warnings) plus per-component results via `computeSystem`. Live-sim *demonstrator* — not the network solver | Calculation/Simulation |
+| `js/equipment.js` | Pure `PID_EQUIPMENT`: engineering component types with rated/default data (chiller, pumps, cooling tower, FCU/AHU/ACU, heat exchanger, valves incl. K/Cv, strainer, accessories) auto-matched to symbols or assigned per element (`engType`/`eng`); K-factor, rated-Δp, Cv, orifice, and pump-curve evaluation | Domain/Calculation |
+| `Formula.md` / `Assumptions.md` | Living registers of every formula and assumption/default used in calculations — **must be updated in the same commit as any calculation change** (§4) | Reference (mandatory) |
 | `tests/test-logic.js` | Headless Node tests for symbols/ports/routing/editor model. Run: `node tests/test-logic.js` | Tests |
 | `docs/ecf-compatibility-audit.md` | Verified audit of the internal model (symbols, ports, routes, JSON fidelity, canvas separation). Read before touching the data model | Reference |
 
@@ -341,6 +358,10 @@ editor; engineering configuration in Phases 1–2), **Solve** (Phases 3–4),
 - Keep new engineering code headless-testable in the `PID_ROUTING`/
   `PID_CALC` pattern (pure functions, `module.exports`, tests), and keep
   the drawing editor fully operable without the engineering layers.
+- **Calculation changes ship with `Formula.md` + `Assumptions.md` updates**
+  in the same commit (§4) — every new formula, assumption, and default
+  engineering value (rated data, K factors, thresholds) listed there for
+  user verification.
 - When a task is documentation-only, restrict edits to documentation
   files and say so in the report.
 
