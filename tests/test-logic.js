@@ -3462,6 +3462,46 @@ var rt51 = true;
 });
 ok(rt51, 'Cv equation round-trips to 1e-9 (R30 lock)');
 
+/* §52 Audit R31 explicit edge matrix — expected behaviour per case:
+ * invalid calc inputs -> null (never a guessed number); out-of-table
+ * fluids -> {ok:false} with the valid range in the message; invalid
+ * equipment ratings -> skipped with a reason. Zero flow in a pipe is
+ * an undefined friction regime (null); the orifice Cv equation has no
+ * regime and returns exactly 0. Huge-but-finite inputs stay finite. */
+var base52 = { flowM3h: 20, diameterMm: 50, lengthM: 50, density: 998.2,
+  dynamicViscosity: 0.001002, minorK: 2, roughnessMm: 0.045 };
+function pd52(o) { return CALC.pipePressureDrop(Object.assign({}, base52, o)); }
+ok(pd52({ flowM3h: 0 }) === null && pd52({ flowM3h: -5 }) === null &&
+  pd52({ diameterMm: 0 }) === null && pd52({ dynamicViscosity: 0 }) === null &&
+  pd52({ density: 0 }) === null && pd52({ minorK: -3 }) === null &&
+  pd52({ density: undefined }) === null,
+  'pipePressureDrop rejects zero/negative/blank inputs with null (R31 lock)');
+var huge52 = pd52({ flowM3h: 1e12 });
+ok(huge52 && Number.isFinite(huge52.pressureDropPa) && CALC.orificeDp(0, 100) === 0 &&
+  CALC.orificeDp(10, 0) === null && CALC.orificeDp(-1, 100) === null &&
+  Number.isFinite(CALC.orificeDp(1e9, 1)),
+  'huge inputs stay finite; orifice zero-flow is exactly 0 (R31 lock)');
+ok(CALC.frictionFactor(0, 50, 0.045) === null && CALC.frictionFactor(1, 50, 0.045) === 64 &&
+  CALC.frictionFactor(-100, 50, 0.045) === null &&
+  within47(CALC.frictionFactor(1e12, 50, 1.5), 0.0573, 0.01),
+  'frictionFactor edges: Re=0 null, Re=1 laminar 64, rough asymptote finite (R31 lock)');
+var f52a = FLUIDS.properties('water', { temperatureC: -50 });
+var f52b = FLUIDS.properties('water', { temperatureC: 150 });
+var f52c = FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 1.5 });
+ok(f52a.ok === false && /0–100/.test(f52a.error) && f52b.ok === false &&
+  f52c.ok === false && FLUIDS.properties('water', { temperatureC: 100 }).ok === true,
+  'out-of-table fluids error explicitly with valid range (R31 lock)');
+var pump52 = { curveSource: 'parametric', ratedFlowM3h: 100, ratedHeadM: 40, shutoffRatio: 1.3 };
+function pumpAt52(eta) {
+  return EQUIP.evaluateComponent('pump-centrifugal', Object.assign({}, pump52, { efficiency: eta }),
+    { flowM3h: 50, densityKgM3: 998.2 });
+}
+ok(pumpAt52(0).skipped === true && pumpAt52(1.5).skipped === true &&
+  EQUIP.evaluateComponent('valve-control', { cvRating: 0 }, { flowM3h: 5, densityKgM3: 998.2 }).skipped === true &&
+  EQUIP.evaluateComponent('orifice-plate', { betaRatio: 1 }, { flowM3h: 5, densityKgM3: 998.2, velocityMps: 1 }).skipped === true &&
+  EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0 }, { flowM3h: 5, densityKgM3: 998.2, velocityMps: 1 }).skipped === true,
+  'equipment edges skip with reasons, never guess (R31 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
