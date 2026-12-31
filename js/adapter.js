@@ -1,21 +1,22 @@
-/* Drawing adapter — Phase 4 slice 1 (PID_ADAPTER).
+/* Drawing adapter — Phase 4 slices 1–2 (PID_ADAPTER).
  *
  * Owns the ONE property registry (+ scheduler) for the current
  * drawing and keeps it in sync with the editor model. The canvas
  * and sim contain no dependency-engine logic; they talk to this
- * adapter (slice 1: port-property registration + lifecycle only —
- * inspector edits syncing through registry write paths and sim
- * reads land in later slices; see Assumptions A44).
+ * adapter (slice 1: port-property registration + lifecycle;
+ * slice 2: element field properties + inspector write-through +
+ * scenario registration — see Assumptions A44/A45. Sim reads
+ * through the registry land in slice 3).
  *
  * Property id scheme (B0-7, defined here):
  *   element:  el:<enc(uid)>
+ *   element field: el:<enc(uid)>:<enc(fieldKey)>   (slice 2)
  *   port:     port:<enc(uid)>:<enc(portId)>
- *   scenario: scenario:<enc(name)>          (B0-5; reserved now,
- *                                            sim-bar registration is a
- *                                            later slice — until then the
- *                                            adapter would supply scenario
- *                                            inputs per run, never persist
- *                                            them in drawing JSON)
+ *   scenario: scenario:<enc(name)>          (B0-5; app-level sim
+ *                                            inputs, slice 2. They
+ *                                            survive drawing loads —
+ *                                            only drawing-scoped
+ *                                            properties clear)
  * <enc> is encodeURIComponent, so uids/port ids containing ':' or
  * other separators cannot collide across namespaces, and parse is
  * the exact inverse. Ids are drawing-scoped: element uids repeat
@@ -23,6 +24,17 @@
  * registry before registering the new drawing — never "mark the
  * previous drawing's values stale", they would resurrect under
  * recycled ids.
+ *
+ * Element field properties (slice 2, A45): one 'input' property per
+ * numeric engineering field of each element's resolved equipment
+ * type (descriptors supplied by the shell's fieldsFor callback,
+ * range-filtered through PID_EQUIPMENT.valuesFor), seeded with the
+ * type default and the stored el.eng override when one exists.
+ * Provenance = 'user' when a stored override differs from the
+ * default, else 'default'. Inspector edits write through
+ * setFieldValue() (el.eng + registry, one undo checkpoint); undo
+ * restores values because refresh re-syncs fields from el.eng —
+ * unlike ports, whose values still re-register empty (A44 residual).
  *
  * Port properties (slice 1): one 'input' property per element port,
  * dataType 'any' (a port's quantity — temperature, flow, pressure —
@@ -129,6 +141,11 @@
     var s = parseNamespaced(id, 'scenario', 1);
     return s ? { name: s[0] } : null;
   }
+  function elementFieldPropertyId(uid, fieldKey) { return namespacedId('el', [uid, fieldKey]); }
+  function parseElementFieldPropertyId(id) {
+    var s = parseNamespaced(id, 'el', 2);
+    return s ? { uid: s[0], fieldKey: s[1] } : null;
+  }
 
   /* Port role/label conventions (Research §5/§11). Generic names map
    * to a role; the chiller evaporator-side ports carry the CHWS/CHWR
@@ -174,6 +191,13 @@
       } catch (e) { scheduler = null; } /* registry sync still works without a scheduler */
     }
 
+    var optsFieldsFor = typeof opts.fieldsFor === 'function' ? opts.fieldsFor : null;
+    /* Scenario state (B0-5, slice 2): name -> {label, unit, dataType,
+     * value}. App-level (sim-bar) — deliberately NOT cleared by
+     * loadDrawing; loadDrawing re-registers these after its clear().
+     * Never persisted into drawing JSON. */
+    var scenarioState = Object.create(null);
+
     var attachedEditor = null;
     var lastSignature = null;
     var lastDrawingId = null;
@@ -210,18 +234,36 @@
       return out;
     }
 
-    /* Desired port properties for a drawing's elements. Junk entries
-     * (non-objects, missing/duplicate uids, throwing getters, ports
-     * without string ids) are skipped with reasons, never thrown.
-     * Per-element atomicity (He-1 audit H1/H2/H7): a hostile element
-     * (throwing symbolId getter, throwing portsFor, hostile ports
-     * array) is skipped whole with a reason — it can no longer abort
-     * the sync or leave half its ports registered. */
-    function desiredPorts(elements, portsFor) {
-      var defs = Object.create(null), skipped = [];
+    /* Engine-known unit or null: field units the engine's unit
+     * registry does not know ('vol%', exotic units) register
+     * unit-less instead of failing registration; the declared unit
+     * stays visible in the description. */
+    function knownUnit(unit) {
+      if (typeof unit !== 'string' || !unit) return null;
+      try {
+        var units = deps && deps.UNITS;
+        if (units && Object.prototype.hasOwnProperty.call(units, unit)) return unit;
+      } catch (e) { /* fall through */ }
+      return null;
+    }
+
+    /* Desired port + field properties for a drawing's elements.
+     * Junk entries (non-objects, missing/duplicate uids, throwing
+     * getters, ports without string ids) are skipped with reasons,
+     * never thrown. Per-element atomicity (He-1 audit H1/H2/H7): a
+     * hostile element (throwing symbolId getter, throwing portsFor,
+     * hostile ports array) is skipped whole with a reason — it can
+     * no longer abort the sync or leave half its ports registered.
+     * Fields (slice 2) are collected in a separate pass after the
+     * element's ports merge, so a throwing fieldsFor or a single
+     * junk descriptor skips fields only, never ports (and a hostile
+     * element skips fields without fieldsFor ever being called). */
+    function desiredModel(elements, portsFor, fieldsFor) {
+      var portDefs = Object.create(null), fieldDefs = Object.create(null), skipped = [];
       var seenUid = Object.create(null);
       safeList(elements).forEach(function (el, idx) {
         var uid = null;
+        var symbolId = '';
         var tempDefs = [];
         var tempIds = Object.create(null);
         try {
@@ -235,7 +277,7 @@
             return;
           }
           seenUid[uid] = true;
-          var symbolId = safeString(el.symbolId);
+          symbolId = safeString(el.symbolId);
           var rawPorts = typeof portsFor === 'function' ? portsFor(el) : el.ports;
           if (rawPorts == null) rawPorts = [];
           else if (!Array.isArray(rawPorts)) {
@@ -254,7 +296,7 @@
               skipped.push({ uid: uid, portId: pid, reason: 'port id could not be encoded' });
               return;
             }
-            if (tempIds[id] || defs[id]) {
+            if (tempIds[id] || portDefs[id]) {
               skipped.push({ uid: uid, portId: pid, reason: 'duplicate port id "' + pid + '" on element "' + uid + '"' });
               return;
             }
@@ -272,13 +314,96 @@
             ' could not be read (' + (e && e.message ? e.message : e) + '); skipped whole' });
           return;
         }
-        tempDefs.forEach(function (d) { defs[d.id] = d; });
+        tempDefs.forEach(function (d) { portDefs[d.id] = d; });
+        if (typeof fieldsFor === 'function' && uid) {
+          collectFields(el, uid, symbolId, fieldsFor, fieldDefs, skipped);
+        }
       });
-      var signature = JSON.stringify(Object.keys(defs).sort().map(function (id) {
-        var d = defs[id];
+      var portRows = Object.keys(portDefs).sort().map(function (id) {
+        var d = portDefs[id];
         return [d.id, d.name, d.description, d.ownerId];
-      }));
-      return { defs: defs, skipped: skipped, signature: signature };
+      });
+      var fieldRows = Object.keys(fieldDefs).sort().map(function (id) {
+        var d = fieldDefs[id];
+        /* Values ride along (slice 2): an eng-field edit — or an
+         * undo restoring one — changes topology not at all, but
+         * refresh must still re-sync the registry value. The
+         * unchanged fast-path may only fire when effective inputs
+         * are unchanged too. */
+        return [d.id, d.name, d.description, d.ownerId, d.registerUnit || '',
+          d.hasOverride ? d.value : d.defaultValue, d.hasOverride ? 1 : 0];
+      });
+      var signature = JSON.stringify({ p: portRows, f: fieldRows });
+      return { portDefs: portDefs, fieldDefs: fieldDefs, skipped: skipped, signature: signature };
+    }
+
+    /* Field descriptors come from the shell's fieldsFor(el) callback:
+     * [{key, label, unit, value (effective), defaultValue, hasOverride}].
+     * The adapter validates defensively — junk descriptors skip with
+     * reasons, never throw, never block the element's ports. */
+    function collectFields(el, uid, symbolId, fieldsFor, fieldDefs, skipped) {
+      var rawFields;
+      try { rawFields = fieldsFor(el); } catch (e) {
+        skipped.push({ uid: uid, reason: 'element "' + uid + '" fields could not be read (' +
+          (e && e.message ? e.message : e) + '); fields skipped' });
+        return;
+      }
+      if (rawFields == null) return;
+      if (!Array.isArray(rawFields)) {
+        skipped.push({ uid: uid, reason: 'element "' + uid + '" fields are not an array; fields skipped' });
+        return;
+      }
+      safeList(rawFields).forEach(function (fd) {
+        var key = null;
+        try {
+          if (!fd || typeof fd !== 'object') {
+            skipped.push({ uid: uid, reason: 'element "' + uid + '" has a non-object field descriptor' });
+            return;
+          }
+          key = fd.key;
+          if (typeof key !== 'string' || !key) {
+            skipped.push({ uid: uid, reason: 'element "' + uid + '" has a field without a string key' });
+            return;
+          }
+          var value = fd.value;
+          var dflt = fd.defaultValue;
+          if (typeof value !== 'number' || !Number.isFinite(value) ||
+              typeof dflt !== 'number' || !Number.isFinite(dflt)) {
+            skipped.push({ uid: uid, fieldKey: key, reason: 'field "' + key + '" of "' + uid +
+              '" has no finite effective/default value; skipped' });
+            return;
+          }
+          var id = elementFieldPropertyId(uid, key);
+          if (!id) {
+            skipped.push({ uid: uid, fieldKey: key, reason: 'field id could not be encoded' });
+            return;
+          }
+          if (fieldDefs[id]) {
+            skipped.push({ uid: uid, fieldKey: key, reason: 'duplicate field key "' + key + '" on element "' + uid + '"' });
+            return;
+          }
+          var label = (typeof fd.label === 'string' && fd.label) ? fd.label : key;
+          var unit = (typeof fd.unit === 'string' && fd.unit) ? fd.unit : '';
+          var regUnit = knownUnit(unit);
+          fieldDefs[id] = {
+            id: id, uid: uid, fieldKey: key, symbolId: symbolId,
+            name: label, unit: unit, registerUnit: regUnit,
+            value: value, defaultValue: dflt, hasOverride: fd.hasOverride === true,
+            description: 'Input ' + key + ' of ' + uid + (symbolId ? ' (' + symbolId + ')' : '') +
+              ' — ' + label + (unit ? ' [' + unit + ']' : '') +
+              (unit && !regUnit ? ' (unit not in engine registry)' : ''),
+            ownerId: uid
+          };
+        } catch (e) {
+          skipped.push({ uid: uid, fieldKey: key, reason: 'field ' + (key ? '"' + key + '"' : '(unreadable)') +
+            ' of "' + uid + '" could not be read (' + (e && e.message ? e.message : e) + '); skipped' });
+        }
+      });
+    }
+
+    function fieldsForOf(fieldsFor) {
+      if (typeof fieldsFor === 'function') return fieldsFor;
+      return optsFieldsFor;
     }
 
     function portsForOf(drawing, portsFor) {
@@ -290,19 +415,28 @@
       return null;
     }
 
-    function applyDefs(desired, clearFirst, skipped) {
+    function applyModel(desired, clearFirst, skipped) {
       var failures = 0;
-      if (clearFirst) registry.clear();
-      /* Unregister adapter-owned (port:) properties no longer desired.
-       * Other namespaces (future scenario/element props) are not
-       * touched by refresh; loadDrawing's clear() already reset all. */
+      if (clearFirst) {
+        registry.clear();
+        /* Scenario inputs are app-level (B0-5): re-register them
+         * with their preserved values so a drawing load never
+         * loses sim-bar state. Failures count like any other. */
+        Object.keys(scenarioState).forEach(function (name) {
+          if (!registerOneScenario(name)) failures++;
+        });
+      }
+      /* Unregister adapter-owned drawing properties (port:/el-field:)
+       * no longer desired. Scenario properties are never swept —
+       * they are app state, not drawing state. */
       registry.listProperties().forEach(function (rec) {
-        if (parsePortPropertyId(rec.id) && !desired.defs[rec.id]) {
+        if ((parsePortPropertyId(rec.id) && !desired.portDefs[rec.id]) ||
+            (parseElementFieldPropertyId(rec.id) && !desired.fieldDefs[rec.id])) {
           registry.unregisterProperty(rec.id);
         }
       });
-      Object.keys(desired.defs).forEach(function (id) {
-        var def = desired.defs[id];
+      Object.keys(desired.portDefs).forEach(function (id) {
+        var def = desired.portDefs[id];
         var existing = registry.getProperty(id);
         if (existing && (existing.name !== def.name || existing.description !== def.description ||
             existing.ownerId !== def.ownerId)) {
@@ -317,36 +451,91 @@
           if (!r.ok) { failures++; skipped.push({ uid: def.uid, portId: def.portId, reason: r.error }); }
         }
       });
+      Object.keys(desired.fieldDefs).forEach(function (id) {
+        var def = desired.fieldDefs[id];
+        var existing = registry.getProperty(id);
+        if (existing && (existing.name !== def.name || existing.description !== def.description ||
+            existing.ownerId !== def.ownerId || (existing.unit || null) !== def.registerUnit)) {
+          registry.unregisterProperty(id);
+          existing = null;
+        }
+        if (!existing) {
+          var regDef = {
+            id: id, name: def.name, description: def.description, ownerId: def.ownerId,
+            classification: 'input', dataType: 'number', defaultValue: def.defaultValue
+          };
+          if (def.registerUnit) regDef.unit = def.registerUnit;
+          if (def.hasOverride) regDef.value = def.value;
+          var rf = registry.registerProperty(regDef);
+          if (!rf.ok) { failures++; skipped.push({ uid: def.uid, fieldKey: def.fieldKey, reason: rf.error }); }
+        } else if (def.hasOverride) {
+          if (!existing.hasValue || existing.value !== def.value) {
+            var rs = registry.setValue(id, def.value);
+            if (!rs.ok) { failures++; skipped.push({ uid: def.uid, fieldKey: def.fieldKey, reason: rs.error }); }
+          }
+        } else if (existing.hasValue && existing.value !== existing.defaultValue) {
+          /* Stored override removed (undo / type switch): fall back
+           * to the type default with 'default' provenance. */
+          var rr = registry.resetValue(id);
+          if (!rr.ok) { failures++; skipped.push({ uid: def.uid, fieldKey: def.fieldKey, reason: rr.error }); }
+        }
+      });
       return failures;
     }
 
     /* The signature caches DESIRED state; verify it against ACTUAL
      * registry state before trusting the unchanged fast-path, so an
      * externally unregistered property (or a partially-applied
-     * earlier sync) is repaired by the next refresh (He-1 H5/H8). */
-    function signatureMatchesRegistry(desired) {
-      var current = registry.listProperties()
-        .filter(function (rec) { return !!parsePortPropertyId(rec.id); })
-        .map(function (rec) { return rec.id; }).sort();
-      var want = Object.keys(desired.defs).sort();
-      return JSON.stringify(current) === JSON.stringify(want);
+     * earlier sync) is repaired by the next refresh (He-1 H5/H8).
+     * Slice 2 adds field VALUES to the check: setFieldValue and
+     * legacy el.eng writes move registry values outside refresh, so
+     * a signature armed before such a write cannot see the drift —
+     * e.g. setFieldValue(80) then undo would otherwise reproduce
+     * the pre-write signature while the registry still holds 80. */
+    function signatureMatchesRegistryState(desired) {
+      var portsNow = [], fieldsNow = [];
+      registry.listProperties().forEach(function (rec) {
+        if (parsePortPropertyId(rec.id)) portsNow.push(rec.id);
+        else if (parseElementFieldPropertyId(rec.id)) fieldsNow.push(rec.id);
+      });
+      portsNow.sort();
+      fieldsNow.sort();
+      /* Scenario properties deliberately excluded: app-level state,
+       * re-registered on clear and self-healed by setScenarioValue. */
+      if (JSON.stringify(portsNow) !== JSON.stringify(Object.keys(desired.portDefs).sort()) ||
+          JSON.stringify(fieldsNow) !== JSON.stringify(Object.keys(desired.fieldDefs).sort())) return false;
+      var ok = true;
+      Object.keys(desired.fieldDefs).forEach(function (id) {
+        if (!ok) return;
+        var def = desired.fieldDefs[id];
+        var rec = registry.getProperty(id);
+        if (!rec) { ok = false; return; }
+        if (def.hasOverride) {
+          if (!rec.hasValue || rec.value !== def.value) ok = false;
+        } else if (rec.hasValue && rec.value !== rec.defaultValue) {
+          ok = false;
+        }
+      });
+      return ok;
     }
 
     /* New drawing lifecycle (B0-6): clear EVERYTHING first, then
      * register this drawing's port properties. Call after every
      * loadJSON / new-sheet path in the shell. */
-    function loadDrawing(drawing, portsFor) {
+    function loadDrawing(drawing, portsFor, fieldsFor) {
       if (!usable) return fail('adapter has no usable registry');
       try {
-        var desired = desiredPorts(drawing && drawing.elements, portsForOf(drawing, portsFor));
+        var desired = desiredModel(drawing && drawing.elements, portsForOf(drawing, portsFor), fieldsForOf(fieldsFor));
         var skipped = desired.skipped.slice();
-        var failures = applyDefs(desired, true, skipped);
+        var failures = applyModel(desired, true, skipped);
         /* Only a fully-applied sync may claim the signature (He-1
          * H5/H8): after a partial failure the signature must not
          * suppress the next refresh's repair pass. */
         lastSignature = failures ? null : desired.signature;
         lastDrawingId = editorDrawingId(drawing);
-        return { ok: true, cleared: true, registered: Object.keys(desired.defs),
+        return { ok: true, cleared: true, registered: Object.keys(desired.portDefs),
+          fieldsRegistered: Object.keys(desired.fieldDefs),
+          scenariosRegistered: Object.keys(scenarioState).map(scenarioPropertyId),
           skipped: skipped };
       } catch (e) {
         lastSignature = null;
@@ -374,20 +563,237 @@
           return loadDrawing(attachedEditor);
         }
         if (did && !lastDrawingId) lastDrawingId = did;
-        var desired = desiredPorts(attachedEditor.elements, portsForOf(attachedEditor, null));
-        if (desired.signature === lastSignature && signatureMatchesRegistry(desired)) {
-          return { ok: true, unchanged: true, registered: Object.keys(desired.defs), skipped: desired.skipped };
+        var desired = desiredModel(attachedEditor.elements, portsForOf(attachedEditor, null), fieldsForOf(null));
+        if (desired.signature === lastSignature && signatureMatchesRegistryState(desired)) {
+          return { ok: true, unchanged: true, registered: Object.keys(desired.portDefs),
+            fieldsRegistered: Object.keys(desired.fieldDefs), skipped: desired.skipped };
         }
         var skipped = desired.skipped.slice();
-        var failures = applyDefs(desired, false, skipped);
+        var failures = applyModel(desired, false, skipped);
         lastSignature = failures ? null : desired.signature;
         if (did) lastDrawingId = did;
-        return { ok: true, unchanged: false, registered: Object.keys(desired.defs), skipped: skipped };
+        return { ok: true, unchanged: false, registered: Object.keys(desired.portDefs),
+          fieldsRegistered: Object.keys(desired.fieldDefs), skipped: skipped };
       } catch (e) {
         lastSignature = null;
         lastDrawingId = null;
         return fail('adapter refresh failed: ' + (e && e.message ? e.message : e));
       }
+    }
+
+    /* ---------- scenario inputs (B0-5, slice 2) ---------- */
+    function scenarioDataTypeOf(value) {
+      if (typeof value === 'number') return 'number';
+      if (typeof value === 'string') return 'string';
+      return 'any';
+    }
+    function scenarioValueOk(value) {
+      return (typeof value === 'number' && Number.isFinite(value)) || typeof value === 'string';
+    }
+
+    /* (Re)register one scenario property from preserved state.
+     * Returns false on refusal (callers count sync failures). */
+    function registerOneScenario(name) {
+      var st = scenarioState[name];
+      if (!st) return false;
+      var id = scenarioPropertyId(name);
+      if (!id) return false;
+      if (registry.getProperty(id)) registry.unregisterProperty(id);
+      var regDef = {
+        id: id, name: st.label || name,
+        description: 'Scenario input ' + name + ' (app-level, B0-5)',
+        ownerId: 'scenario', classification: 'input', dataType: st.dataType, value: st.value
+      };
+      var u = knownUnit(st.unit);
+      if (u) regDef.unit = u;
+      var r = registry.registerProperty(regDef);
+      return !!r.ok;
+    }
+
+    /* Register (or update) scenario inputs: [{name, label?, unit?, value}].
+     * Values must be finite numbers or strings; junk entries skip with
+     * reasons. Re-registering a name replaces its preserved state;
+     * loadDrawing re-registers all of them after its clear. */
+    function registerScenarios(list) {
+      if (!usable) return fail('adapter has no usable registry');
+      if (!Array.isArray(list)) return fail('registerScenarios needs an array of descriptors');
+      var registered = [], skipped = [];
+      safeList(list).forEach(function (desc) {
+        var name = null;
+        try {
+          if (!desc || typeof desc !== 'object') {
+            skipped.push({ reason: 'scenario descriptor is not an object' });
+            return;
+          }
+          name = desc.name;
+          if (typeof name !== 'string' || !name) {
+            skipped.push({ reason: 'scenario descriptor has no string name' });
+            return;
+          }
+          var value = desc.value;
+          if (!scenarioValueOk(value)) {
+            skipped.push({ name: name, reason: 'scenario "' + name + '" value must be a finite number or a string' });
+            return;
+          }
+          scenarioState[name] = {
+            label: (typeof desc.label === 'string' && desc.label) ? desc.label : name,
+            unit: (typeof desc.unit === 'string' && desc.unit) ? desc.unit : null,
+            dataType: scenarioDataTypeOf(value),
+            value: value
+          };
+          if (registerOneScenario(name)) registered.push(scenarioPropertyId(name));
+          else skipped.push({ name: name, reason: 'scenario "' + name + '" could not be registered' });
+        } catch (e) {
+          skipped.push({ name: name, reason: 'scenario ' + (name ? '"' + name + '"' : '(unreadable)') +
+            ' could not be read (' + (e && e.message ? e.message : e) + ')' });
+        }
+      });
+      return { ok: true, registered: registered, skipped: skipped };
+    }
+
+    /* Write one scenario value (sim-bar edits). Self-heals: an
+     * unregistered scenario registers first; a value whose type no
+     * longer matches the registered dataType re-registers. */
+    function setScenarioValue(name, value) {
+      if (!usable) return fail('adapter has no usable registry');
+      if (typeof name !== 'string' || !name) return fail('setScenarioValue needs a scenario name');
+      if (!scenarioValueOk(value)) return fail('scenario "' + name + '" value must be a finite number or a string');
+      var st = scenarioState[name];
+      if (!st) {
+        st = scenarioState[name] = { label: name, unit: null, dataType: scenarioDataTypeOf(value), value: value };
+      } else {
+        st.value = value;
+      }
+      var id = scenarioPropertyId(name);
+      if (!id) return fail('scenario name could not be encoded');
+      if (!registry.getProperty(id)) {
+        return registerOneScenario(name)
+          ? { ok: true, registered: true }
+          : fail('scenario "' + name + '" could not be registered');
+      }
+      var r = registry.setValue(id, value);
+      if (r.ok) return { ok: true };
+      st.dataType = scenarioDataTypeOf(value);
+      return registerOneScenario(name)
+        ? { ok: true, reregistered: true }
+        : fail('scenario "' + name + '" value rejected (' + r.error + ')');
+    }
+
+    function getScenarioValue(name) {
+      if (!usable || typeof name !== 'string' || !name) return null;
+      var id = scenarioPropertyId(name);
+      var rec = id ? registry.getProperty(id) : null;
+      if (!rec) return null;
+      return rec.hasValue ? rec.value : rec.defaultValue;
+    }
+
+    function scenarioProperties() {
+      if (!usable) return [];
+      return registry.listProperties().filter(function (rec) { return !!parseScenarioPropertyId(rec.id); });
+    }
+
+    /* ---------- element field properties (slice 2) ---------- */
+    function findElement(uid) {
+      if (!attachedEditor) return null;
+      var els;
+      try { els = attachedEditor.elements; } catch (e) { return null; }
+      var list = safeList(els);
+      for (var i = 0; i < list.length; i++) {
+        var el = list[i];
+        try { if (el && typeof el === 'object' && el.uid === uid) return el; } catch (e) { /* skip hostile entry */ }
+      }
+      return null;
+    }
+
+    function getFieldProperty(uid, fieldKey) {
+      if (!usable) return null;
+      var id = elementFieldPropertyId(uid, fieldKey);
+      return id ? registry.getProperty(id) : null;
+    }
+
+    function fieldProperties() {
+      if (!usable) return [];
+      return registry.listProperties().filter(function (rec) { return !!parseElementFieldPropertyId(rec.id); });
+    }
+
+    /* Registry-backed view of one field for UI display: effective
+     * value, provenance ('user' = stored override differing from the
+     * type default, else 'default' — A45), status, unit. */
+    function getFieldState(uid, fieldKey) {
+      if (!usable) return null;
+      var id = elementFieldPropertyId(uid, fieldKey);
+      if (!id) return null;
+      var rec = registry.getProperty(id);
+      if (!rec) return null;
+      var provenance = (rec.hasValue && !(rec.hasDefault && rec.value === rec.defaultValue)) ? 'user' : 'default';
+      return {
+        id: id, uid: uid, fieldKey: fieldKey,
+        value: rec.hasValue ? rec.value : rec.defaultValue,
+        hasValue: rec.hasValue,
+        defaultValue: rec.hasDefault ? rec.defaultValue : null,
+        provenance: provenance,
+        status: rec.status,
+        unit: rec.unit
+      };
+    }
+
+    /* Inspector write path (A45): one undo checkpoint, then el.eng
+     * and the registry property move together; a registry refusal
+     * rolls el.eng back. Refusals (non-finite value, unregistered
+     * field, unknown element, hostile record) change NOTHING — the
+     * shell falls back to its legacy direct el.eng write. Does not
+     * run the scheduler: no calculations consume fields until a
+     * later slice registers them (deps-level staleness propagation
+     * on setValue already covers future dependents). */
+    function setFieldValue(uid, fieldKey, value) {
+      if (!usable) return fail('adapter has no usable registry');
+      if (!attachedEditor) return fail('adapter is not attached to an editor');
+      if (typeof uid !== 'string' || !uid || typeof fieldKey !== 'string' || !fieldKey) {
+        return fail('setFieldValue needs an element uid and a field key');
+      }
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        return fail('field value must be a finite number');
+      }
+      var id = elementFieldPropertyId(uid, fieldKey);
+      if (!id) return fail('field id could not be encoded');
+      if (!registry.getProperty(id)) {
+        return fail('field "' + fieldKey + '" of "' + uid + '" is not registered');
+      }
+      var el = findElement(uid);
+      if (!el) return fail('unknown element "' + uid + '"');
+      var prevEng = null, prevHas = false, prevVal = undefined;
+      try {
+        prevEng = el.eng;
+        if (prevEng != null && (typeof prevEng !== 'object' || Array.isArray(prevEng))) {
+          return fail('element "' + uid + '" eng record is not an object');
+        }
+        if (prevEng) {
+          prevHas = Object.prototype.hasOwnProperty.call(prevEng, fieldKey);
+          if (prevHas) prevVal = prevEng[fieldKey];
+        }
+      } catch (e) {
+        return fail('element "' + uid + '" could not be read (' + (e && e.message ? e.message : e) + ')');
+      }
+      try {
+        if (typeof attachedEditor.pushUndo === 'function') attachedEditor.pushUndo();
+      } catch (e) {
+        return fail('undo checkpoint failed (' + (e && e.message ? e.message : e) + ')');
+      }
+      try {
+        if (!prevEng) el.eng = {};
+        el.eng[fieldKey] = value;
+      } catch (e) {
+        return fail('element "' + uid + '" eng could not be written (' + (e && e.message ? e.message : e) + ')');
+      }
+      var r = registry.setValue(id, value);
+      if (!r.ok) {
+        try {
+          if (prevHas) el.eng[fieldKey] = prevVal;
+          else delete el.eng[fieldKey];
+        } catch (e) { /* best-effort rollback */ }
+        return fail('registry refused the value (' + r.error + ')');
+      }
+      return { ok: true, property: r.property };
     }
 
     function attach(editor) {
@@ -416,16 +822,26 @@
       attach: attach,
       detach: detach,
       portProperties: portProperties,
-      getPortProperty: getPortProperty
+      getPortProperty: getPortProperty,
+      fieldProperties: fieldProperties,
+      getFieldProperty: getFieldProperty,
+      getFieldState: getFieldState,
+      setFieldValue: setFieldValue,
+      registerScenarios: registerScenarios,
+      setScenarioValue: setScenarioValue,
+      getScenarioValue: getScenarioValue,
+      scenarioProperties: scenarioProperties
     };
   }
 
   var api = {
     createAdapter: createAdapter,
     elementPropertyId: elementPropertyId,
+    elementFieldPropertyId: elementFieldPropertyId,
     portPropertyId: portPropertyId,
     scenarioPropertyId: scenarioPropertyId,
     parseElementPropertyId: parseElementPropertyId,
+    parseElementFieldPropertyId: parseElementFieldPropertyId,
     parsePortPropertyId: parsePortPropertyId,
     parseScenarioPropertyId: parseScenarioPropertyId,
     portRole: portRole,

@@ -15,16 +15,39 @@
   var storedTheme = null;
   try { storedTheme = localStorage.getItem('pid-theme'); } catch (ignore) { /* storage is optional */ }
   editor.setTheme(themeNames.indexOf(storedTheme) >= 0 ? storedTheme : 'cassette');
-  /* Phase 4 slice 1 (A44): one registry+scheduler per drawing, owned
-   * by PID_ADAPTER. attach() registers the initial drawing's port
-   * properties; onChange refresh keeps them diff-synced through
-   * edits and undo/redo restores; every loadJSON path below calls
-   * loadDrawing() (clear-then-register, B0-6). Failure-degraded:
-   * the editor/sim keep working exactly as before if the engine
-   * modules are unavailable. */
+  /* Phase 4 slices 1-2 (A44/A45): one registry+scheduler per
+   * drawing, owned by PID_ADAPTER. attach() registers the initial
+   * drawing's port + field properties; onChange refresh keeps them
+   * diff-synced through edits and undo/redo restores; every
+   * loadJSON path below calls loadDrawing() (clear-then-register,
+   * B0-6). Failure-degraded: the editor/sim keep working exactly
+   * as before if the engine modules are unavailable. */
+  /* Field descriptors for the adapter (slice 2): the same
+   * range-filtered resolution the inspector renders, so registry
+   * values are exactly the primary inputs the sim consumes. */
+  function appFieldsFor(el) {
+    try {
+      var sym = SYM && SYM.byId ? SYM.byId(el.symbolId) : null;
+      var resolved = window.PID_EQUIPMENT.valuesFor({
+        symbolId: el.symbolId, symbolName: sym ? sym.name : '',
+        engType: el.engType, eng: el.eng });
+      if (!resolved) return [];
+      var eng = el.eng || {};
+      return resolved.type.fields.map(function (f) {
+        var raw = eng[f.key];
+        return {
+          key: f.key, label: f.label, unit: f.unit,
+          value: resolved.values[f.key],
+          defaultValue: resolved.type.defaults[f.key],
+          hasOverride: typeof raw === 'number' && Number.isFinite(raw) &&
+            window.PID_EQUIPMENT.valueInRange(f.key, raw)
+        };
+      });
+    } catch (e) { return []; } /* hostile element records resolve to no fields */
+  }
   try {
     if (window.PID_ADAPTER) {
-      adapter = window.PID_ADAPTER.createAdapter();
+      adapter = window.PID_ADAPTER.createAdapter({ fieldsFor: appFieldsFor });
       if (adapter && adapter.usable) { adapter.attach(editor); window.PID_ADAPTER_INSTANCE = adapter; }
       else adapter = null;
     }
@@ -407,19 +430,45 @@
       setStatus('Live sim off.');
     }
   });
+  /* Scenario inputs (B0-5, slice 2): sim-bar state mirrored into
+   * the registry as scenario: properties. Writes ride along on the
+   * existing listeners; refreshLiveSim still reads the DOM inputs
+   * directly — the registry read-flip is slice 3. minorK is a
+   * hardcoded 0 in refreshLiveSimNow (no UI input), not registered. */
+  function syncScenario(name, value) {
+    if (adapter && adapter.setScenarioValue) {
+      try { adapter.setScenarioValue(name, value); } catch (e) { /* mirror is best-effort */ }
+    }
+  }
+  if (adapter && adapter.registerScenarios) {
+    try {
+      adapter.registerScenarios([
+        { name: 'fluidId', label: 'Working fluid', value: $('sim-fluid').value },
+        { name: 'temperatureC', label: 'Fluid temperature', unit: '°C', value: +$('sim-temp').value },
+        { name: 'glycolVolPct', label: 'Glycol concentration', unit: 'vol%', value: $('sim-glycol') ? +$('sim-glycol').value : 30 },
+        { name: 'flowM3h', label: 'Volumetric flow', unit: 'm³/h', value: +$('sim-flow').value },
+        { name: 'roughnessMm', label: 'Pipe roughness', unit: 'mm', value: +$('sim-rough').value },
+        { name: 'bendK', label: 'Route bend loss coefficient', value: $('sim-bendk') ? +$('sim-bendk').value : 0.3 },
+        { name: 'mode', label: 'Simulation mode', value: $('sim-mode') ? $('sim-mode').value : 'manual' }
+      ]);
+    } catch (e) { /* scenario mirror is best-effort; DOM inputs stay authoritative */ }
+  }
   $('sim-temp').addEventListener('input', function (e) {
-    $('sim-temp-out').textContent = e.target.value + ' °C'; refreshLiveSim();
+    $('sim-temp-out').textContent = e.target.value + ' °C';
+    syncScenario('temperatureC', +e.target.value); refreshLiveSim();
   });
   $('sim-flow').addEventListener('input', function (e) {
-    $('sim-flow-out').textContent = (+e.target.value).toLocaleString() + ' m³/h'; refreshLiveSim();
+    $('sim-flow-out').textContent = (+e.target.value).toLocaleString() + ' m³/h';
+    syncScenario('flowM3h', +e.target.value); refreshLiveSim();
   });
-  $('sim-fluid').addEventListener('change', refreshLiveSim);
+  $('sim-fluid').addEventListener('change', function (e) { syncScenario('fluidId', e.target.value); refreshLiveSim(); });
   if ($('sim-glycol')) $('sim-glycol').addEventListener('input', function (e) {
-    $('sim-glycol-out').textContent = e.target.value + ' vol%'; refreshLiveSim();
+    $('sim-glycol-out').textContent = e.target.value + ' vol%';
+    syncScenario('glycolVolPct', +e.target.value); refreshLiveSim();
   });
-  $('sim-rough').addEventListener('change', refreshLiveSim);
-  if ($('sim-mode')) $('sim-mode').addEventListener('change', refreshLiveSim);
-  if ($('sim-bendk')) $('sim-bendk').addEventListener('change', refreshLiveSim);
+  $('sim-rough').addEventListener('change', function (e) { syncScenario('roughnessMm', +e.target.value); refreshLiveSim(); });
+  if ($('sim-mode')) $('sim-mode').addEventListener('change', function (e) { syncScenario('mode', e.target.value); refreshLiveSim(); });
+  if ($('sim-bendk')) $('sim-bendk').addEventListener('change', function (e) { syncScenario('bendK', +e.target.value); refreshLiveSim(); });
 
   /* ---------- inspector ---------- */
   function systemSelectMarkup(id, current, emptyLabel) {
@@ -613,8 +662,19 @@
         '<p class="hint">Water-cooled chillers need a cooling tower in the drawing; the live status bar and sim readout warn when one is missing.</p>';
     }
     var engFields = engResolved ? engFieldList.map(function (f) {
+      /* Registry provenance/status chip (slice 2, A45): shown only
+       * when the adapter is live and the field is registered —
+       * without the engine the inspector renders exactly as before. */
+      var prov = '';
+      if (adapter && adapter.getFieldState) {
+        var fst = adapter.getFieldState(el.uid, f.key);
+        if (fst) {
+          prov = '<span class="eng-prov">' + (fst.provenance === 'user' ? 'user override' : 'type default') +
+            (fst.status !== 'valid' ? ' · ' + escapeHtml(fst.status) : '') + '</span>';
+        }
+      }
       return '<label>' + escapeHtml(f.label) + ' (' + f.unit + ')<input class="insp-eng-field" type="number" step="any" data-eng-key="' + f.key +
-        '" value="' + engResolved.values[f.key] + '"></label>';
+        '" value="' + engResolved.values[f.key] + '">' + prov + '</label>';
     }).join('') : '<p class="hint">No component data for this symbol yet — assign a type above to inspect live Δp/head/power when connected.</p>';
     var engEditor = '<section class="eng-editor"><h4>Engineering data</h4>' +
       '<label>Component type<select id="insp-eng-type">' + engTypeOptions + '</select></label>' +
@@ -663,9 +723,21 @@
       input.addEventListener('change', function () {
         var v = parseFloat(input.value);
         if (!Number.isFinite(v)) { renderInspector(); return; }
-        editor.pushUndo();
-        if (!el.eng) el.eng = {};
-        el.eng[input.getAttribute('data-eng-key')] = v;
+        var key = input.getAttribute('data-eng-key');
+        /* Registry write path first (slice 2, A45): the adapter
+         * checkpoints undo and moves el.eng + the field property
+         * together. Any refusal falls back to the legacy direct
+         * write — observable behavior is unchanged either way. */
+        var written = false;
+        if (adapter && adapter.setFieldValue) {
+          var wr = adapter.setFieldValue(el.uid, key, v);
+          written = !!(wr && wr.ok);
+        }
+        if (!written) {
+          editor.pushUndo();
+          if (!el.eng) el.eng = {};
+          el.eng[key] = v;
+        }
         editor.render(); editor.onChange(); refreshLiveSim(); renderInspector();
       });
     });

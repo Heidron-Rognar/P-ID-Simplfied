@@ -634,3 +634,47 @@ topology is unchanged. Locks §64.
 A-entry here (and the matching F-entry in `Formula.md`) in the same commit,
 with new defaults/assumptions flagged above for user verification.
 See `AGENTS.md` §4.*
+
+## A45. Phase 4 slice 2 — element field properties, inspector write-through, scenario inputs (2026-12-31)
+
+- One 'input' property per numeric engineering field of each
+  element's resolved equipment type: id `el:<uid>:<fieldKey>`,
+  dataType 'number', unit from the equipment field when the engine
+  unit registry knows it (unknown units register unit-less; the
+  declared unit stays in the description), defaultValue = type
+  default, value seeded when a valid stored override exists.
+  Descriptors come from the shell's fieldsFor callback built on
+  `PID_EQUIPMENT.valuesFor` + `valueInRange` — the same
+  range-filtered effective values the sim consumes. `el.eng` may
+  still hold out-of-range stored values that valuesFor ignores
+  (pre-existing behavior, unchanged).
+- Provenance: 'user' when the property holds a value differing from
+  its defaultValue, else 'default' (a reset-to-default counts as
+  'default' even though hasValue is then set). The inspector shows
+  provenance + non-valid status per field when the adapter is live.
+- Inspector edits write through `adapter.setFieldValue`: finite-only
+  validation, one `pushUndo()` checkpoint, `el.eng` and the registry
+  property move together, registry refusal rolls `el.eng` back. Any
+  refusal falls back to the legacy direct `el.eng` write, so UI
+  behavior is identical with or without the engine. No constraints
+  are registered this slice (range policing stays in valuesFor/sim
+  reads) and no scheduler run is triggered (no calculations consume
+  fields yet; deps-level staleness on setValue covers future
+  dependents).
+- Undo/redo restores field values: refresh re-syncs fields from
+  `el.eng` (setValue or reset-to-default), closing the A44-addendum
+  residual for fields. Port values still re-register empty after
+  undo across a replacement (unchanged residual). The unchanged
+  fast-path verifies field VALUES against registry state, not just
+  ids: setFieldValue and legacy `el.eng` writes move values outside
+  refresh, and a signature armed before such a write would
+  otherwise mask the drift after undo (caught by the §65 locks
+  during slice-2 development).
+- Scenario inputs (B0-5): sim-bar state registered as
+  `scenario:<name>` inputs (fluidId, temperatureC, glycolVolPct,
+  flowM3h, roughnessMm, bendK, mode; minorK is a hardcoded 0 with
+  no UI input and is not registered). App-level: preserved across
+  loadDrawing clears (re-registered with values), never persisted
+  to drawing JSON, never swept by refresh. refreshLiveSim still
+  reads the DOM inputs this slice; the registry read-flip is
+  slice 3. Locks §65.
