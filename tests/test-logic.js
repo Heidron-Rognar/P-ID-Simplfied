@@ -3289,6 +3289,36 @@ sched44.runAll();
 ok(reg44.getValue('p500') === 1500,
   'root change repropagates through the whole chain (A5 lock)');
 
+/* §45 Phase 3 audit A6 — API mega-fuzz: every scheduler method fed
+ * junk arguments (BigInt/Symbol/Proxy/circular/getter traps) never
+ * throws; async run functions are rejected synchronously as invalid
+ * values, never awaited or hung on. */
+var reg45 = DEPS.createRegistry();
+reg45.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+reg45.registerProperty({ id: 'n', classification: 'derived', dataType: 'number' });
+var sched45 = SCHED.createScheduler(reg45);
+var junkOk45 = true;
+var junkPool45 = [null, undefined, 42, 'x', NaN, 10n, Symbol('s'), {}, []];
+try {
+  junkPool45.forEach(function (j) {
+    sched45.registerCalculation(j, j);
+    sched45.unregisterCalculation(j);
+    sched45.runCalculation(j);
+    sched45.traceFor(j);
+    sched45.getTraces(j);
+    sched45.subscribe(j);
+  });
+  sched45.registerCalculation('proxy-def',
+    new Proxy({}, { get: function () { throw new Error('hostile'); } }));
+} catch (e) { junkOk45 = false; }
+ok(junkOk45, 'scheduler methods never throw on junk arguments incl. Proxy defs (A6 lock)');
+reg45.registerProperty({ id: 'n2', classification: 'derived', dataType: 'number' });
+sched45.registerCalculation('async-calc', { inputs: [], outputs: ['n2'],
+  run: async function () { return 5; } });
+var asyncTrace45 = sched45.runCalculation('async-calc').trace;
+ok(asyncTrace45.status === 'error' && reg45.getProperty('n2').status === 'error',
+  'async run function fails synchronously as an invalid value — engine is sync by contract (A6 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips

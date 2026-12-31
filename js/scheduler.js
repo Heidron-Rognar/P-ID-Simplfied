@@ -21,6 +21,11 @@
  * registered calculation id, so every scheduled result is
  * provenanced (lastCalculationId); manual writes stay null (F-12).
  *
+ * One scheduler per registry is the intended use: output ownership
+ * is enforced within a scheduler, so two schedulers on one registry
+ * write last-writer-wins (the registry still enforces freshness and
+ * provenance, but single-writer guarantees no longer hold).
+ *
  * Per-calculation error isolation: a throwing run function, an
  * invalid returned value, or an undeclared-input read fails only
  * that calculation (outputs marked error where writable); dependent
