@@ -100,6 +100,18 @@
     if (!/^\d+$/.test(raw) || +raw < 1) return null;
     return 'DN' + String(parseInt(raw, 10));
   }
+  /* Copy fields that loadJSON does not model (for example ECF properties a
+   * host application attaches) so a save/load round-trip is lossless for
+   * extension data. Known fields keep their sanitised values above, and
+   * prototype-polluting keys are never copied. */
+  function copyUnknownFields(source, target, handled) {
+    if (!source || typeof source !== 'object') return;
+    Object.keys(source).forEach(function (key) {
+      if (handled[key] || key === '__proto__' || key === 'constructor' || key === 'prototype') return;
+      target[key] = source[key];
+    });
+  }
+
   function sanitizeDimensionAnchor(anchor) {
     if (!anchor || typeof anchor !== 'object') return null;
     if (anchor.type === 'connection' && typeof anchor.connId === 'string' && Number.isInteger(+anchor.segment) && +anchor.segment >= 0 && Number.isFinite(+anchor.t)) {
@@ -154,6 +166,8 @@
     this.selectedPort = null; // { el, port }
     this.flowArrows = false;
     this.flowArrowSize = 4;
+    this.simFlow = false;        // live-simulation flow animation (presentation only)
+    this.simVelocities = {};     // connection id -> velocity m/s (visual speed ∝ this)
     this.onChange = opts.onChange || function () {};
     this.onSelect = opts.onSelect || function () {};
     this.onStatus = opts.onStatus || function () {};
@@ -234,6 +248,15 @@
   };
   Editor.prototype.setPortMarkers = function (enabled) {
     this.showPortMarkers = !!enabled;
+    this.render();
+  };
+  /* Live-simulation presentation: dashed animated flow on connections.
+   * Velocities come from PID_SIM via the shell; the canvas itself does no
+   * engineering — it only renders dashes whose animation speed (driven by
+   * the shell's animation loop) is proportional to the given velocity. */
+  Editor.prototype.setSimFlow = function (enabled, velocities) {
+    this.simFlow = !!enabled;
+    this.simVelocities = velocities || {};
     this.render();
   };
   Editor.prototype.setFlowArrowSize = function (size) {
@@ -379,6 +402,17 @@
     var hasOverride = connection.angle != null || connection.routeOffset != null || connection.routeShiftX != null || connection.routeShiftY != null;
     return hasOverride ? RT.routePointsAtAngle(start, end, start.dir, endDirection, connection.angle == null ? 90 : connection.angle,
       connection.routeOffset, connection.routeShiftX, connection.routeShiftY) : RT.routePoints(start, end, start.dir, endDirection);
+  };
+  Editor.prototype.getConnection = function (cid) {
+    for (var i = 0; i < this.connections.length; i++) if (this.connections[i].id === cid) return this.connections[i];
+    return null;
+  };
+  /* Public route geometry for a connection, for ECF/export consumers: the
+   * stored connection holds endpoint references plus route overrides, and
+   * the actual polyline is derived here via PID_ROUTING. Returns null when
+   * an endpoint element or port cannot be resolved. */
+  Editor.prototype.connectionPoints = function (connection) {
+    return this._connectionPoints(connection);
   };
   Editor.prototype._dimensionLinePoints = function (dimension, a, b) {
     var orientation = dimension.orientation || (Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? 'horizontal' : 'vertical');
@@ -801,14 +835,22 @@
                  labelOffsetX: Number.isFinite(+e.labelOffsetX) ? +e.labelOffsetX : 0,
                  labelOffsetY: Number.isFinite(+e.labelOffsetY) ? +e.labelOffsetY : 0,
                  w: sym ? sym.w : (e.w || 80), h: sym ? sym.h : (e.h || 80) };
-      if (Array.isArray(e.ports)) el.ports = e.ports.map(function (p) { return { id: String(p.id), x: +p.x, y: +p.y, dir: p.dir }; });
+      if (Array.isArray(e.ports)) el.ports = e.ports.map(function (p) {
+        var port = { id: String(p.id), x: +p.x, y: +p.y, dir: p.dir };
+        copyUnknownFields(p, port, { id: 1, x: 1, y: 1, dir: 1 });
+        return port;
+      });
       if (SYSTEM_MAP[e.system]) el.system = e.system;
+      copyUnknownFields(e, el, { uid: 1, symbolId: 1, x: 1, y: 1, rotation: 1, tag: 1, label: 1,
+        labelOffsetX: 1, labelOffsetY: 1, w: 1, h: 1, ports: 1, system: 1 });
       return el;
     }, this);
     this.texts = (data.texts || []).map(function (item) {
-      return { id: item.id || ('txt' + (this._textUid++)), x: +item.x || 0, y: +item.y || 0,
+      var text = { id: item.id || ('txt' + (this._textUid++)), x: +item.x || 0, y: +item.y || 0,
         text: String(item.text || ''), fontSize: Math.max(8, Math.min(96, +item.fontSize || 16)),
         color: /^#[0-9a-f]{6}$/i.test(item.color || '') ? item.color : THEME.ink };
+      copyUnknownFields(item, text, { id: 1, x: 1, y: 1, text: 1, fontSize: 1, color: 1 });
+      return text;
     }, this);
     this.dimensions = (data.dimensions || []).map(function (d) {
       var dimension = { id: d.id || ('dim' + (this._dimensionUid++)), x1: +d.x1 || 0, y1: +d.y1 || 0,
@@ -819,6 +861,8 @@
       var anchor1 = sanitizeDimensionAnchor(d.anchor1), anchor2 = sanitizeDimensionAnchor(d.anchor2);
       if (anchor1) dimension.anchor1 = anchor1;
       if (anchor2) dimension.anchor2 = anchor2;
+      copyUnknownFields(d, dimension, { id: 1, x1: 1, y1: 1, x2: 1, y2: 1, orientation: 1,
+        offsetX: 1, offsetY: 1, valueMm: 1, valueOverride: 1, anchor1: 1, anchor2: 1 });
       return dimension;
     }, this);
     this._dimensionUid = Math.max(this._dimensionUid, this.dimensions.reduce(function (next, d) {
@@ -840,9 +884,20 @@
       if (c.toEl == null && Number.isFinite(+c.endX) && Number.isFinite(+c.endY)) {
         conn.endX = +c.endX; conn.endY = +c.endY;
       }
+      copyUnknownFields(c, conn, { id: 1, fromEl: 1, fromPort: 1, toEl: 1, toPort: 1, label: 1,
+        sizeDN: 1, system: 1, angle: 1, routeOffset: 1, routeShiftX: 1, routeShiftY: 1,
+        reversed: 1, arrowMode: 1, endX: 1, endY: 1 });
       return conn;
     }, this);
-    this._uid = Math.max(this._uid, this.elements.length + 1);
+    /* Resume sequential ids past the highest loaded suffix. Counting
+     * elements/connections is unsafe: a drawing with deletions (el1, el3)
+     * would otherwise mint a duplicate el3/c1 on the next edit. */
+    this._uid = Math.max(this._uid || 1, this.elements.reduce(function (next, el) {
+      var n = parseInt(String(el.uid).replace(/^el/, ''), 10); return Number.isFinite(n) ? Math.max(next, n + 1) : next;
+    }, 1));
+    this._connUid = Math.max(this._connUid || 1, this.connections.reduce(function (next, c) {
+      var n = parseInt(String(c.id).replace(/^c/, ''), 10); return Number.isFinite(n) ? Math.max(next, n + 1) : next;
+    }, 1));
     this._textUid = Math.max(this._textUid, this.texts.reduce(function (next, item) { var n = parseInt(String(item.id).replace(/^txt/, ''), 10); return Number.isFinite(n) ? Math.max(next, n + 1) : next; }, 1));
     this.clearSelection(); this.fit();
   };
@@ -881,6 +936,12 @@
       path.setAttribute('stroke-width', self.selectedConnId === c.id || dimensionHover ? '3' : '2');
       path.setAttribute('data-conn', c.id);
       path.setAttribute('pointer-events', 'stroke');
+      if (self.simFlow) {
+        path.setAttribute('class', 'pid-sim-flow');
+        path.setAttribute('stroke-dasharray', '12 10');
+        var simV = self.simVelocities[c.id];
+        path.setAttribute('data-sim-velocity', simV == null ? '0' : String(simV));
+      }
       var markerId = self.flowArrows ? self._arrowMarker(connColor) : null;
       var arrowMode = c.arrowMode || 'end';
       var atStart = arrowMode === 'start' || arrowMode === 'both';
@@ -1683,6 +1744,11 @@
     // Keep exports presentation-clean: omit temporary wires and editor-only port handles.
     var temp = clone.querySelector('#pid-temp'); if (temp) temp.remove();
     clone.querySelectorAll('.pid-port, .pid-port-hit').forEach(function (port) { port.remove(); });
+    clone.querySelectorAll('.pid-sim-flow').forEach(function (simPath) {
+      if (!simPath.removeAttribute) return;
+      simPath.removeAttribute('class'); simPath.removeAttribute('stroke-dasharray');
+      simPath.removeAttribute('stroke-dashoffset'); simPath.removeAttribute('data-sim-velocity');
+    });
     clone.querySelectorAll('text').forEach(function (text) {
       if (text && typeof text.setAttribute === 'function') text.setAttribute('font-family', THEME.fontDiagram);
     });

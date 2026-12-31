@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>P&ID Simplified — Piping &amp; Instrumentation Diagram Editor</title>
-<link rel="stylesheet" href="css/style.css?v=20261215-vhs1986-gradient-paint">
+<link rel="stylesheet" href="css/style.css?v=20261231-live-sim">
 </head>
 <body>
 <header class="topbar">
@@ -94,6 +94,41 @@
 
   <section class="canvas-panel">
     <svg id="canvas" role="application" aria-label="P and ID drawing sheet"></svg>
+    <div class="simbar" id="simbar" aria-label="Live simulation">
+      <button id="btn-sim-toggle" type="button" aria-pressed="false" title="Live single-circuit hydraulics: Manual = one stated flow through every completed pipe; Solve with pump = operating point from pump curve ∩ system curve (series pumps or supported parallel section). Dash speed ∝ velocity (scaled). Not a general network solver yet.">▶ Live sim</button>
+      <label>Mode
+        <select id="sim-mode" aria-label="Simulation mode">
+          <option value="manual" selected>Manual flow</option>
+          <option value="solve">Solve with pump</option>
+        </select>
+      </label>
+      <label>Fluid
+        <select id="sim-fluid" aria-label="Working fluid">
+          <option value="water" selected>Water</option>
+          <option value="ethylene-glycol">Ethylene glycol / water</option>
+          <option value="propylene-glycol">Propylene glycol / water</option>
+          <option value="brine">Brine</option>
+          <option value="refrigerant">Refrigerant</option>
+        </select>
+      </label>
+      <label>Temp <input type="range" id="sim-temp" min="0" max="90" step="1" value="20" aria-label="Fluid temperature °C"><output id="sim-temp-out">20 °C</output></label>
+      <label>Flow <input type="range" id="sim-flow" min="0" max="50" step="0.5" value="10" aria-label="Volumetric flow m³/h"><output id="sim-flow-out">10 m³/h</output></label>
+      <label>Roughness
+        <select id="sim-rough" aria-label="Pipe roughness mm">
+          <option value="0.0015">Drawn tubing · 0.0015 mm</option>
+          <option value="0.045" selected>Commercial steel · 0.045 mm</option>
+          <option value="0.26">Galvanised iron · 0.26 mm</option>
+        </select>
+      </label>
+      <label>Pipe bends
+        <select id="sim-bendk" aria-label="Route bend loss coefficient" title="Loss per weighted 90° bend in the drawn pipe route (angle/90 per corner)">
+          <option value="0">Off</option>
+          <option value="0.3" selected>Flanged 90° · K 0.3/bend</option>
+          <option value="1.5">Threaded 90° · K 1.5/bend</option>
+        </select>
+      </label>
+      <span id="sim-readout" role="status">Live sim off. Draw pipes (add DN tags with the DN tool for real diameters), then press ▶ Live sim. Glycol/brine/refrigerant properties need the Phase 1 CoolProp integration and fail explicitly until then.</span>
+    </div>
     <footer class="statusbar">
       <span id="status-msg">Ready.</span>
       <span class="status-right">
@@ -113,8 +148,11 @@
 <script src="js/equinor-symbols.js"></script>
 <script src="js/iso10628-symbols.js"></script>
 <script src="js/routing.js?v=20261215-dimensions-dn"></script>
-<script src="js/editor.js?v=20261215-vhs1986-gradient-paint"></script>
+<script src="js/editor.js?v=20261231-pump-curve-v1"></script>
 <script src="js/calc.js"></script>
-<script src="js/app.js?v=20261215-vhs1986-gradient-paint"></script>
+<script src="js/fluids.js?v=20261231-pump-curve-v1"></script>
+<script src="js/equipment.js?v=20261231-fittings-v1"></script>
+<script src="js/sim.js?v=20261231-fittings-v1"></script>
+<script src="js/app.js?v=20261231-fittings-v1"></script>
 </body>
 </html>

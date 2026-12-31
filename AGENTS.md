@@ -1,0 +1,51 @@
+# AGENTS.md — P&ID Simplified
+
+## Goal
+
+Turn this P&ID editor into an HVAC multi-sim: rearrange chillers and pumps
+(series or parallel), change room design conditions, and see results live.
+Fluid and moist-air properties come from CoolProp. Build in stages; this
+file covers stage 1.
+
+## Repo facts
+
+- Plain HTML/CSS/JS. No build step, no dependencies.
+- Logic modules expose `window.PID_*` and `module.exports`. Keep
+  calculation code DOM-free.
+- Element: `{uid, symbolId, ..., ports?, system}`. Connection:
+  `{fromEl, fromPort, toEl, toPort, system}`; `toEl` may be null
+  (floating connections may carry `endX`/`endY`).
+- Read ports with `editor.portsFor(el)`.
+- `loadJSON` (in `js/editor.js`) sanitises known fields via whitelist
+  handling, and preserves unknown/extension fields via
+  `copyUnknownFields`. Add any new modelled field to the handled/
+  sanitised set in `loadJSON` (with a test) rather than letting it ride
+  along unvalidated.
+- When you change a script, bump or add its `?v=` in `index.html`.
+- Tests: `node tests/test-logic.js`.
+
+## Calculation changes: Formula.md + Assumptions.md (mandatory)
+
+Whenever a change touches calculations — formulas, fluid/moist-air
+property calculations, equipment models or data, K factors, hydraulic or
+thermal calculations, or solver/simulation behaviour — update
+`Formula.md` and `Assumptions.md` in the same commit:
+
+- `Formula.md`: an entry for every formula used (equation, variables with
+  units, reference, implementing file/function).
+- `Assumptions.md`: an entry for every assumption and default engineering
+  value introduced (basis/source, flagged **VERIFY** where the user must
+  confirm typical/default data).
+
+The goal is that the user can verify all engineering from those two files
+alone. Keep `Research.md` in sync in the same commit whenever a
+property is added, removed, reclassified (User Input / Affected /
+Constant), or its dependencies/status change — it is the anti-staleness
+map: an Affected property whose upstream input changed must recalculate,
+and the register records which properties can currently go stale.
+
+## Stage 1
+
+This file covers stage 1 only. Build in stages: deliver and validate each
+stage before expanding scope into later stages, which will be specified
+separately.

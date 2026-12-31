@@ -8,6 +8,10 @@ var equinorSymbols = require('../js/equinor-symbols.js');
 var iso10628Symbols = require('../js/iso10628-symbols.js');
 var RT = require('../js/routing.js');
 var Editor = require('../js/editor.js');
+var CALC = require('../js/calc.js');
+var FLUIDS = require('../js/fluids.js');
+var SIM = require('../js/sim.js');
+var EQUIP = require('../js/equipment.js');
 
 var fails = 0, pass = 0;
 function ok(cond, msg) { if (cond) { pass++; } else { fails++; console.error('  FAIL: ' + msg); } }
@@ -382,6 +386,415 @@ if (originalXmlSerializer === undefined) delete global.XMLSerializer;
 else global.XMLSerializer = originalXmlSerializer;
 ok(visiblePort.removed && hitPort.removed && removedTemp && exportedSvg.indexOf('<svg/>') >= 0,
   'SVG export removes visible connector markers, invisible hit targets, and temporary layer');
+
+/* 4. ECF-facing model guarantees: stable ids after load, lossless extension
+ * fields, and public route geometry. */
+var ecfLoader = Object.create(Editor.prototype);
+ecfLoader.elements = []; ecfLoader.connections = []; ecfLoader.texts = []; ecfLoader.dimensions = [];
+ecfLoader._uid = 1; ecfLoader._connUid = 1; ecfLoader._textUid = 1; ecfLoader._dimensionUid = 1;
+ecfLoader._undo = []; ecfLoader._redo = []; ecfLoader.snap = false; ecfLoader.gridSize = 10;
+ecfLoader.selectedId = null; ecfLoader.selectedIds = []; ecfLoader.selectedConnId = null;
+ecfLoader.selectedTextId = null; ecfLoader.selectedTextIds = []; ecfLoader.selectedPort = null; ecfLoader.selectedDimensionId = null;
+ecfLoader.render = function () {}; ecfLoader.onChange = function () {}; ecfLoader.onSelect = function () {}; ecfLoader.onStatus = function () {};
+ecfLoader.fit = function () {};
+ecfLoader.loadJSON({
+  app: 'P-ID-Simplfied', version: 1,
+  elements: [
+    { uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0, tag: 'XV-1', label: 'Inlet',
+      system: 'bogus', properties: { fluid: 'water' }, ecfId: 'ECF-VLV-1',
+      ports: [{ id: 'in', x: 0, y: 40, dir: 'W', nozzle: 'N1' }, { id: 'out', x: 80, y: 40, dir: 'E' }] },
+    { uid: 'el3', symbolId: 'gate-valve', x: 200, y: 0, w: 80, h: 80, rotation: 0, tag: 'XV-2', label: 'Outlet' }
+  ],
+  connections: [{ id: 'c7', fromEl: 'el1', fromPort: 'out', toEl: 'el3', toPort: 'in',
+    sizeDN: 'DN50', angle: 999, ecfLineId: 'ECF-LINE-1' }],
+  texts: [{ id: 'txt2', x: 10, y: 10, text: 'Note', fontSize: 16, color: '#111111', ecfRef: 'ECF-TXT-1' }],
+  dimensions: []
+});
+ok(ecfLoader.elements[0].ecfId === 'ECF-VLV-1' && ecfLoader.elements[0].properties.fluid === 'water' &&
+  ecfLoader.elements[0].ports[0].nozzle === 'N1' && ecfLoader.connections[0].ecfLineId === 'ECF-LINE-1' &&
+  ecfLoader.texts[0].ecfRef === 'ECF-TXT-1',
+  'host/ECF extension fields on elements, ports, connections, and texts survive loadJSON');
+ok(ecfLoader.elements[0].system === undefined && ecfLoader.connections[0].angle === undefined,
+  'known fields keep sanitisation on load (invalid system and route angle are dropped, not copied as extensions)');
+var afterLoadEl = ecfLoader.addElement('gate-valve', 400, 0);
+ecfLoader.addConnection(afterLoadEl.uid, 'in', 'el1', 'in');
+var elementUids = ecfLoader.elements.map(function (el) { return el.uid; });
+var connectionIds = ecfLoader.connections.map(function (c) { return c.id; });
+ok(new Set(elementUids).size === elementUids.length && new Set(connectionIds).size === connectionIds.length &&
+  afterLoadEl.uid === 'el4' && connectionIds.indexOf('c8') >= 0,
+  'sequential ids resume past the highest loaded suffix (el1/el3 -> el4, c7 -> c8) without duplicates');
+ok(ecfLoader.getConnection('c7') === ecfLoader.connections[0] && ecfLoader.getConnection('missing') === null,
+  'getConnection resolves a stored connection by id');
+var ecfPoints = ecfLoader.connectionPoints(ecfLoader.connections[0]);
+ok(ecfPoints && ecfPoints.length >= 2 && ecfPoints[0].x === 80 && ecfPoints[0].y === 40 &&
+  ecfPoints[ecfPoints.length - 1].x === 200 && ecfPoints[ecfPoints.length - 1].y === 40 &&
+  JSON.stringify(ecfPoints) === JSON.stringify(ecfLoader._connectionPoints(ecfLoader.connections[0])),
+  'connectionPoints exposes the derived route polyline from port to port without detached endpoints');
+ok(ecfLoader.connectionPoints({ fromEl: 'el1', fromPort: 'no-such-port', toEl: 'el3', toPort: 'in' }) === null,
+  'connectionPoints returns null for an unresolvable port instead of a detached route');
+
+/* 5. Live-simulation demonstrator: fluid properties, Darcy-Weisbach pipe
+ * hydraulics, and single-circuit parametric simulation. Expected values
+ * below were computed independently (Python) from the stated formulas:
+ * water 20 °C (ρ=998.2 kg/m³, μ=1.002e-3 Pa·s), ε=0.045 mm, K=0. */
+var water20 = FLUIDS.properties('water', { temperatureC: 20 });
+ok(water20.ok && Math.abs(water20.densityKgM3 - 998.2) < 1.5 &&
+  Math.abs(water20.dynamicViscosityPaS - 1.002e-3) < 3e-5 && Math.abs(water20.cpJkgK - 4182) < 15,
+  'water properties at 20 °C match the standard saturated-liquid table');
+var glycolProps = FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 0.4 });
+ok(!glycolProps.ok && /CoolProp/.test(glycolProps.error),
+  'glycol properties fail explicitly pending CoolProp instead of substituting water values');
+ok(Math.abs(CALC.frictionFactor(100000, 50, 0) - 0.01779) < 0.0008,
+  'smooth-pipe Haaland friction factor at Re=1e5 matches Blasius (0.01779)');
+var caseA = CALC.pipePressureDrop({ flowM3h: 5, diameterMm: 50, lengthM: 10, roughnessMm: 0.045,
+  density: 998.2, dynamicViscosity: 1.002e-3, minorK: 0 });
+ok(caseA && Math.abs(caseA.velocityMps - 0.7074) < 0.002 && Math.abs(caseA.reynolds - 35234) < 60 &&
+  Math.abs(caseA.frictionFactor - 0.02473) < 0.0004 && Math.abs(caseA.pressureDropPa - 1235.1) < 25,
+  'Darcy-Weisbach case A (5 m³/h, DN50, 10 m) matches independent calculation');
+ok(CALC.pipePressureDrop({ flowM3h: 0, diameterMm: 50, lengthM: 10, density: 998, dynamicViscosity: 1e-3 }) === null,
+  'pipe pressure drop rejects zero flow instead of inventing a result');
+var simResult = SIM.computeConnections([
+  { id: 'c1', sizeDN: 'DN50', floating: false, points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] },
+  { id: 'c2', sizeDN: 'DN100', floating: false, points: [{ x: 0, y: 0 }, { x: 500, y: 0 }] },
+  { id: 'c3', floating: true, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] },
+  { id: 'c4', floating: false, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }
+], { fluidId: 'water', temperatureC: 20, flowM3h: 5, roughnessMm: 0.045, minorK: 0,
+  scaleMmPerUnit: 10, defaultDiameterMm: 50 });
+ok(simResult.ok && simResult.computedCount === 3 && Math.abs(simResult.results[0].pressureDropPa - 1235.1) < 25 &&
+  Math.abs(simResult.results[1].velocityMps - 0.1768) < 0.001 && Math.abs(simResult.results[1].pressureDropPa - 21.34) < 1 &&
+  simResult.results[2].skipped === true && simResult.results[3].estimatedDiameter === true &&
+  simResult.warnings.length === 1,
+  'simulator computes per-pipe hydraulics, skips floating pipes, and flags estimated diameters');
+var simMap = SIM.velocityByConnection(simResult);
+ok(Math.abs(simMap.c1 - 0.7074) < 0.002 && simMap.c3 === undefined,
+  'velocity map for the animation loop contains computed pipes only');
+var simGlycol = SIM.computeConnections([], { fluidId: 'ethylene-glycol', temperatureC: 20, flowM3h: 5 });
+ok(simGlycol.ok === false && /CoolProp/.test(simGlycol.error),
+  'simulator fails explicitly for fluids without a property source');
+
+/* 6. Engineering component data inside symbols (chiller/pumps/tower/FCU/
+ * AHU/ACU/valves/strainer/accessories) and K-factor losses. Expected values
+ * precomputed independently (Python): globe K=10 DN50 Q5 v=0.707355 ->
+ * 2497.25 Pa; strainer K=3 -> 749.18 Pa; chiller 50 kPa@50 m3/h at Q10 ->
+ * 2000 Pa; pump defaults at Q10 -> H=41.5625 m, shaft 1.739 kW; Cv=25 at
+ * Q5 (22.014 gpm, SG=0.9982) -> 5336.6 Pa; orifice beta=0.5 Cd=0.61 ->
+ * K=40.31, 10066.9 Pa. */
+ok(!!SYM.byId('fan-coil-unit') && !!SYM.byId('air-handling-unit') && !!SYM.byId('air-conditioning-unit') &&
+  SYM.byId('fan-coil-unit').ports.length >= 2,
+  'FCU/AHU/ACU symbols exist in the curated library with ports');
+ok(EQUIP.resolveTypeId({ symbolId: 'chiller' }) === 'chiller' &&
+  EQUIP.resolveTypeId({ symbolId: 'centrifugal-pump' }) === 'pump-centrifugal' &&
+  EQUIP.resolveTypeId({ symbolId: 'gate-valve' }) === 'valve-gate' &&
+  EQUIP.resolveTypeId({ symbolId: 'wye-strainer' }) === 'strainer' &&
+  EQUIP.resolveTypeId({ symbolId: 'anything', symbolName: 'Forced-Draft Cooling Tower' }) === 'cooling-tower',
+  'component types auto-resolve by symbol id and by cooling-tower name');
+ok(EQUIP.resolveTypeId({ symbolId: 'gate-valve', engType: 'ahu' }) === 'ahu' &&
+  EQUIP.resolveTypeId({ symbolId: 'chiller', engType: 'none' }) === null &&
+  EQUIP.resolveTypeId({ symbolId: 'note' }) === null,
+  'explicit per-instance type assignment overrides auto-match, and none disables it');
+var fcuValues = EQUIP.valuesFor({ symbolId: 'fan-coil-unit', eng: { ratedFlowM3h: 1.2 } });
+ok(fcuValues && fcuValues.type.id === 'fcu' && fcuValues.values.ratedFlowM3h === 1.2 && fcuValues.values.capacityKw === 5,
+  'per-instance overrides merge over type defaults');
+var V50 = 0.7073553026306459;
+var globeResult = EQUIP.evaluateComponent('valve-globe', { kFactor: 10 },
+  { flowM3h: 5, densityKgM3: 998.2, velocityMps: V50 });
+ok(Math.abs(globeResult.pressureDropPa - 2497.25) < 5, 'globe valve K=10 loss matches independent calculation');
+var strainerResult = EQUIP.evaluateComponent('strainer', { kFactor: 3 },
+  { flowM3h: 5, densityKgM3: 998.2, velocityMps: V50 });
+ok(Math.abs(strainerResult.pressureDropPa - 749.18) < 3, 'clean strainer K=3 loss matches independent calculation');
+var orificeResult = EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0.5 },
+  { flowM3h: 5, densityKgM3: 998.2, velocityMps: V50 });
+ok(Math.abs(orificeResult.kFactor - 40.3117) < 0.05 && Math.abs(orificeResult.pressureDropPa - 10066.9) < 60,
+  'orifice plate K(beta=0.5, Cd=0.61) and loss match independent calculation');
+var cvResult = EQUIP.evaluateComponent('valve-control', { cv: 25 },
+  { flowM3h: 5, densityKgM3: 998.2, velocityMps: V50 });
+ok(Math.abs(cvResult.pressureDropPa - 5336.6) < 30, 'control-valve Cv conversion matches independent calculation');
+var chillerResult = EQUIP.evaluateComponent('chiller', { ratedFlowM3h: 50, ratedDpKpa: 50 },
+  { flowM3h: 10, densityKgM3: 998.2, velocityMps: null });
+ok(Math.abs(chillerResult.pressureDropPa - 2000) < 1 && Math.abs(chillerResult.flowRatio - 0.2) < 1e-9,
+  'rated-dp quadratic scaling matches independent calculation');
+var pumpResult = EQUIP.evaluateComponent('pump-centrifugal',
+  EQUIP.valuesFor({ symbolId: 'centrifugal-pump' }).values, { flowM3h: 10, densityKgM3: 998.2, velocityMps: null });
+ok(Math.abs(pumpResult.headM - 41.5625) < 0.01 && Math.abs(pumpResult.shaftPowerKw - 1.739) < 0.01,
+  'centrifugal pump curve head and shaft power match independent calculation');
+var noVelocityValve = EQUIP.evaluateComponent('valve-ball', { kFactor: 0.05 },
+  { flowM3h: 5, densityKgM3: 998.2, velocityMps: null });
+ok(noVelocityValve.skipped === true, 'K-factor component without an adjacent pipe velocity is skipped explicitly');
+var systemResult = SIM.computeSystem([
+  { id: 'c1', sizeDN: 'DN50', floating: false, fromEl: 'el1', toEl: 'el2', points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] },
+  { id: 'c2', sizeDN: 'DN50', floating: false, fromEl: 'el2', toEl: 'el3', points: [{ x: 0, y: 0 }, { x: 500, y: 0 }] },
+  { id: 'c3', sizeDN: 'DN50', floating: false, fromEl: 'el3', toEl: 'el4', points: [{ x: 0, y: 0 }, { x: 500, y: 0 }] }
+], [
+  { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P-101' },
+  { uid: 'el2', symbolId: 'chiller', tag: 'CH-1' },
+  { uid: 'el3', symbolId: 'globe-valve', tag: 'XV-1' },
+  { uid: 'el4', symbolId: 'wye-strainer', tag: 'STR-1' }
+], { fluidId: 'water', temperatureC: 20, flowM3h: 5, roughnessMm: 0.045, minorK: 0,
+  scaleMmPerUnit: 10, defaultDiameterMm: 50 });
+var sysByUid = {};
+(systemResult.components || []).forEach(function (c) { sysByUid[c.uid] = c; });
+ok(systemResult.ok && systemResult.components.length === 4 && !sysByUid.el1.skipped && sysByUid.el1.headM > 43 &&
+  Math.abs(sysByUid.el2.pressureDropPa - 500) < 2 && Math.abs(sysByUid.el3.pressureDropPa - 2497.25) < 5 &&
+  Math.abs(sysByUid.el4.pressureDropPa - 749.18) < 3 &&
+  Math.abs(systemResult.totals.pipeDpPa - 2470.24) < 10 &&
+  Math.abs(systemResult.totals.componentDpPa - (500 + 2497.25 + 749.18)) < 10 &&
+  systemResult.totals.netPa > 0,
+  'connected pump->chiller->globe valve->strainer reports measurable head, component losses, and net pressure');
+var engLoader = Object.create(Editor.prototype);
+engLoader.elements = []; engLoader.connections = []; engLoader.texts = []; engLoader.dimensions = [];
+engLoader._uid = 1; engLoader._connUid = 1; engLoader._textUid = 1; engLoader._dimensionUid = 1;
+engLoader._undo = []; engLoader._redo = []; engLoader.snap = false; engLoader.gridSize = 10;
+engLoader.selectedId = null; engLoader.selectedIds = []; engLoader.selectedConnId = null;
+engLoader.selectedTextId = null; engLoader.selectedTextIds = []; engLoader.selectedPort = null; engLoader.selectedDimensionId = null;
+engLoader.render = function () {}; engLoader.onChange = function () {}; engLoader.onSelect = function () {}; engLoader.onStatus = function () {};
+engLoader.fit = function () {};
+engLoader.loadJSON({ elements: [{ uid: 'el9', symbolId: 'air-handling-unit', x: 0, y: 0, w: 120, h: 70,
+  engType: 'ahu', eng: { capacityKw: 75 } }], connections: [], texts: [], dimensions: [] });
+ok(engLoader.elements[0].engType === 'ahu' && engLoader.elements[0].eng.capacityKw === 75 &&
+  EQUIP.valuesFor(engLoader.elements[0]).values.capacityKw === 75,
+  'assigned component type and per-instance data survive JSON load');
+
+/* 7. User-depicted pump curves (v1) + operating-point solver. Expected
+ * values precomputed independently (Python, same circuit as section 6:
+ * 20 m DN50 + chiller + globe K=10 + strainer K=3, water 20 °C):
+ * parametric defaults -> Qop=31.0049 m³/h, Hop=22.7215 m; depicted
+ * points sampled from that parabola at Q=0/10/20/30/40 (piecewise-linear
+ * between) -> Qop=30.9386, Hop=22.6253 m, shaft=2.928 kW. Interpolation
+ * at Q=5/15 on those points: 42.65625 / 38.28125 m. */
+var depictedPts = [{ qM3h: 40, hM: 8.75 }, { qM3h: 0, hM: 43.75 }, { qM3h: 20, hM: 35 },
+  { qM3h: 10, hM: 41.5625 }, { qM3h: 30, hM: 24.0625 }];
+var depictedSorted = EQUIP.sanitizePumpCurve(depictedPts);
+ok(depictedSorted && depictedSorted.length === 5 && depictedSorted[0].qM3h === 0 && depictedSorted[4].qM3h === 40,
+  'depicted pump curve points are sorted by flow on sanitisation');
+ok(Math.abs(EQUIP.pumpHeadAt({ curveSource: 'points', pumpCurvePoints: depictedPts }, 5) - 42.65625) < 1e-9 &&
+  Math.abs(EQUIP.pumpHeadAt({ curveSource: 'points', pumpCurvePoints: depictedPts }, 15) - 38.28125) < 1e-9 &&
+  EQUIP.pumpHeadAt({ curveSource: 'points', pumpCurvePoints: depictedPts }, 41) === null,
+  'depicted curve interpolates piecewise-linearly and does not extrapolate beyond its range');
+ok(EQUIP.cleanPumpCurvePoints([{ qM3h: 0, hM: 10 }, { qM3h: 0, hM: 11 }]) === null &&
+  EQUIP.cleanPumpCurvePoints([{ qM3h: -1, hM: 10 }, { qM3h: 5, hM: 9 }]) === null,
+  'depicted curve rejects conflicting duplicate flows and negative values');
+var depictedEval = EQUIP.evaluateComponent('pump-centrifugal',
+  { curveSource: 'points', pumpCurvePoints: depictedPts, efficiency: 0.65 },
+  { flowM3h: 5, densityKgM3: 998.2, velocityMps: null });
+ok(!depictedEval.skipped && Math.abs(depictedEval.headM - 42.65625) < 1e-9 &&
+  depictedEval.curveSource === 'points' && depictedEval.flowRatio === null && depictedEval.shaftPowerKw > 0,
+  'depicted-curve pump evaluates head/power with constant efficiency and no rated flow ratio');
+var noneEval = EQUIP.evaluateComponent('pump-centrifugal',
+  { curveSource: 'none', efficiency: 0.65 }, { flowM3h: 5, densityKgM3: 998.2, velocityMps: null });
+ok(noneEval.skipped === true && /no pump curve/.test(noneEval.skipReason),
+  'pump with curve source none is skipped explicitly instead of inventing a curve');
+var partialPts = EQUIP.valuesFor({ symbolId: 'centrifugal-pump',
+  eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 5, hM: 40 }] } });
+ok(partialPts.values.pumpCurvePoints.length === 1 && EQUIP.pumpCurveProblem(partialPts.values) != null,
+  'a single depicted point is preserved for editing but cannot yet form a curve');
+var solveItems = [
+  { id: 'c1', sizeDN: 'DN50', floating: false, fromEl: 'el1', toEl: 'el2', points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] },
+  { id: 'c2', sizeDN: 'DN50', floating: false, fromEl: 'el2', toEl: 'el3', points: [{ x: 0, y: 0 }, { x: 500, y: 0 }] },
+  { id: 'c3', sizeDN: 'DN50', floating: false, fromEl: 'el3', toEl: 'el4', points: [{ x: 0, y: 0 }, { x: 500, y: 0 }] }
+];
+function solveElements(pumpEng) {
+  return [
+    { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P-101', eng: pumpEng },
+    { uid: 'el2', symbolId: 'chiller', tag: 'CH-1' },
+    { uid: 'el3', symbolId: 'globe-valve', tag: 'XV-1' },
+    { uid: 'el4', symbolId: 'wye-strainer', tag: 'STR-1' }
+  ];
+}
+var solveBase = { fluidId: 'water', temperatureC: 20, flowM3h: 5, roughnessMm: 0.045, minorK: 0,
+  scaleMmPerUnit: 10, defaultDiameterMm: 50, solveOperatingPoint: true };
+var paraSolved = SIM.computeSystem(solveItems, solveElements(undefined), solveBase);
+ok(paraSolved.ok && paraSolved.operatingPoint.solved &&
+  Math.abs(paraSolved.operatingPoint.flowM3h - 31.0049) < 0.02 &&
+  Math.abs(paraSolved.operatingPoint.headM - 22.7215) < 0.02 &&
+  Math.abs(paraSolved.pipe.flowM3h - paraSolved.operatingPoint.flowM3h) < 1e-9 &&
+  Math.abs(paraSolved.totals.netPa) < 5,
+  'parametric pump operating point matches independent pump/system intersection');
+var depSolved = SIM.computeSystem(solveItems,
+  solveElements({ curveSource: 'points', pumpCurvePoints: depictedPts }), solveBase);
+var depPumpEntry = (depSolved.components || []).filter(function (c) { return c.uid === 'el1'; })[0];
+ok(depSolved.ok && depSolved.operatingPoint.solved && depSolved.operatingPoint.source === 'points' &&
+  Math.abs(depSolved.operatingPoint.flowM3h - 30.9386) < 0.02 &&
+  Math.abs(depSolved.operatingPoint.headM - 22.6253) < 0.02 &&
+  depPumpEntry && Math.abs(depPumpEntry.shaftPowerKw - 2.928) < 0.01,
+  'depicted-curve operating point matches independent piecewise-linear intersection');
+var beyondSolved = SIM.computeSystem(solveItems,
+  solveElements({ curveSource: 'points', pumpCurvePoints: depictedSorted.slice(0, 3) }), solveBase);
+ok(beyondSolved.ok && !beyondSolved.operatingPoint.solved &&
+  /beyond the depicted pump curve/.test(beyondSolved.operatingPoint.reason) &&
+  Math.abs(beyondSolved.pipe.flowM3h - 5) < 1e-9,
+  'operating point beyond the depicted range is not extrapolated; manual flow is the fallback');
+var belowSolved = SIM.computeSystem(solveItems,
+  solveElements({ curveSource: 'points', pumpCurvePoints: [{ qM3h: 10, hM: 0.8 }, { qM3h: 20, hM: 0.5 }] }), solveBase);
+ok(belowSolved.ok && !belowSolved.operatingPoint.solved && /below the pump curve/.test(belowSolved.operatingPoint.reason),
+  'undersized depicted curve reports no operating point within its range');
+var multiSolved = SIM.computeSystem(solveItems,
+  solveElements(undefined).concat([{ uid: 'el5', symbolId: 'centrifugal-pump', tag: 'P-102' }]), solveBase);
+ok(multiSolved.ok && multiSolved.operatingPoint.solved &&
+  multiSolved.operatingPoint.pumps.length === 1 && multiSolved.operatingPoint.pumps[0] === 'el1' &&
+  Math.abs(multiSolved.operatingPoint.flowM3h - 31.0049) < 0.02 &&
+  multiSolved.warnings.some(function (w) { return /outside it/.test(w); }),
+  'an isolated pump outside the focus circuit is excluded from the solve with a warning (series/parallel in §8)');
+var noneSolved = SIM.computeSystem(solveItems, solveElements({ curveSource: 'none' }), solveBase);
+ok(noneSolved.ok && !noneSolved.operatingPoint.solved && /no pump curve/.test(noneSolved.operatingPoint.reason),
+  'solve mode with curve source none falls back to manual flow with a stated reason');
+engLoader.loadJSON({ elements: [{ uid: 'el10', symbolId: 'centrifugal-pump', x: 0, y: 0, w: 90, h: 60,
+  eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 20, hM: 35 }, { qM3h: 0, hM: 43.75 }] } }],
+  connections: [], texts: [], dimensions: [] });
+var loadedPumpValues = EQUIP.valuesFor(engLoader.elements[0]);
+ok(loadedPumpValues.values.curveSource === 'points' &&
+  Math.abs(EQUIP.pumpHeadAt(loadedPumpValues.values, 10) - 39.375) < 1e-9,
+  'depicted pump curve points survive JSON load and interpolate after reload');
+
+/* 8. Series/parallel topology (next slice before v2 digitising).
+ * Expected values precomputed independently (Python): series 2 pumps
+ * Q=39.1509 Hsum=20.4404 (each 10.2202); parallel loads (trunk pump,
+ * incl. junction-end losses K=1.0/branch, §9) Qtot=39.0703 branches
+ * 28.1112/10.9590 Hb=4.0753; manual total 10 split 7.1542/2.8458;
+ * parallel pumps 28.6091 each, Qtot=57.2181, head 25.8458, shaft
+ * 3.0933 kW each. */
+function tEdge(id, a, pa, b, pb, lenM) {
+  return { id: id, sizeDN: 'DN50', floating: false, fromEl: a, fromPort: pa, toEl: b, toPort: pb,
+    points: [{ x: 0, y: 0 }, { x: lenM * 100, y: 0 }] };
+}
+var topoBase = { fluidId: 'water', temperatureC: 20, flowM3h: 10, roughnessMm: 0.045, minorK: 0,
+  scaleMmPerUnit: 10, defaultDiameterMm: 50 };
+var series2 = SIM.computeSystem([
+  tEdge('c1', 'el1', 'discharge', 'el2', 'suction', 10),
+  tEdge('c2', 'el2', 'discharge', 'el3', 'in', 5),
+  tEdge('c3', 'el3', 'out', 'el4', 'in', 5)
+], [
+  { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1' },
+  { uid: 'el2', symbolId: 'centrifugal-pump', tag: 'P2' },
+  { uid: 'el3', symbolId: 'chiller', tag: 'CH' },
+  { uid: 'el4', symbolId: 'wye-strainer', tag: 'S' }
+], Object.assign({}, topoBase, { flowM3h: 5, solveOperatingPoint: true }));
+var seriesPumpHeads = (series2.components || []).filter(function (c) { return c.typeId === 'pump-centrifugal'; })
+  .map(function (c) { return c.headM; });
+ok(series2.ok && series2.operatingPoint.solved && series2.operatingPoint.topology === 'series-loop' &&
+  series2.operatingPoint.pumps.length === 2 &&
+  Math.abs(series2.operatingPoint.flowM3h - 39.1509) < 0.02 &&
+  Math.abs(series2.operatingPoint.headM - 20.4404) < 0.02 &&
+  seriesPumpHeads.length === 2 && Math.abs(seriesPumpHeads[0] - 10.2202) < 0.01 &&
+  Math.abs(series2.operatingPoint.headM - series2.operatingPoint.systemHeadM) < 0.01,
+  'two series pumps add heads and solve against chiller+strainer system');
+var thetaItems = [
+  tEdge('t1', 'el11', 'out', 'el1', 'suction', 5), tEdge('t2', 'el1', 'discharge', 'el10', 'in', 5),
+  tEdge('b1a', 'el10', 'out', 'el2', 'in', 2.5), tEdge('b1b', 'el2', 'out', 'el11', 'in', 2.5),
+  tEdge('b2a', 'el10', 'out', 'el3', 'in', 2.5), tEdge('b2b', 'el3', 'out', 'el11', 'in', 2.5)
+];
+var thetaEls = [
+  { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1' },
+  { uid: 'el2', symbolId: 'chiller', tag: 'CH' },
+  { uid: 'el3', symbolId: 'heat-exchanger', tag: 'HX' },
+  { uid: 'el10', symbolId: 'tee', tag: 'J1' }, { uid: 'el11', symbolId: 'tee', tag: 'J2' }
+];
+var thetaSolved = SIM.computeSystem(thetaItems, thetaEls, Object.assign({}, topoBase, { solveOperatingPoint: true }));
+ok(thetaSolved.ok && thetaSolved.operatingPoint.solved &&
+  thetaSolved.operatingPoint.topology === 'parallel-section' && thetaSolved.operatingPoint.case === 'trunk-pumps' &&
+  Math.abs(thetaSolved.operatingPoint.flowM3h - 39.0703) < 0.02 &&
+  Math.abs(thetaSolved.operatingPoint.branchFlowsM3h[0] - 28.1112) < 0.02 &&
+  Math.abs(thetaSolved.operatingPoint.branchFlowsM3h[1] - 10.9590) < 0.02 &&
+  Math.abs(thetaSolved.operatingPoint.junctionHeadM - 4.0753) < 0.01 &&
+  Math.abs(thetaSolved.operatingPoint.headM - thetaSolved.operatingPoint.systemHeadM) < 0.01,
+  'common trunk pump splits flow between parallel chiller/HX branches by equal junction head (junction-end losses included)');
+var thetaManual = SIM.computeSystem(thetaItems, thetaEls, Object.assign({}, topoBase, { flowM3h: 10 }));
+var b1Pipe = (thetaManual.pipe.results || []).filter(function (r) { return r.id === 'b1a'; })[0];
+ok(thetaManual.ok && thetaManual.branchFlowsM3h &&
+  Math.abs(thetaManual.branchFlowsM3h[0] - 7.1542) < 0.01 &&
+  Math.abs(thetaManual.branchFlowsM3h[1] - 2.8458) < 0.01 &&
+  b1Pipe && Math.abs(b1Pipe.flowM3h - 7.1542) < 0.01,
+  'manual total flow splits across parallel branches by resistance (not the same flow everywhere)');
+var parPumpItems = [
+  tEdge('b1a', 'el10', 'out', 'el1', 'suction', 2.5), tEdge('b1b', 'el1', 'discharge', 'el11', 'in', 2.5),
+  tEdge('b2a', 'el10', 'out', 'el2', 'suction', 2.5), tEdge('b2b', 'el2', 'discharge', 'el11', 'in', 2.5),
+  tEdge('t1', 'el11', 'out', 'el4', 'in', 5), tEdge('t2', 'el4', 'out', 'el10', 'in', 5)
+];
+var parPumpEls = [
+  { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1' },
+  { uid: 'el2', symbolId: 'centrifugal-pump', tag: 'P2' },
+  { uid: 'el4', symbolId: 'wye-strainer', tag: 'S' },
+  { uid: 'el10', symbolId: 'tee', tag: 'JS' }, { uid: 'el11', symbolId: 'tee', tag: 'JD' }
+];
+var parSolved = SIM.computeSystem(parPumpItems, parPumpEls, Object.assign({}, topoBase, { solveOperatingPoint: true }));
+var parShafts = (parSolved.components || []).filter(function (c) { return c.typeId === 'pump-centrifugal'; })
+  .map(function (c) { return c.shaftPowerKw; });
+ok(parSolved.ok && parSolved.operatingPoint.solved && parSolved.operatingPoint.case === 'parallel-pumps' &&
+  Math.abs(parSolved.operatingPoint.flowM3h - 57.2181) < 0.02 &&
+  Math.abs(parSolved.operatingPoint.branchFlowsM3h[0] - 28.6091) < 0.02 &&
+  Math.abs(parSolved.operatingPoint.branchFlowsM3h[1] - 28.6091) < 0.02 &&
+  Math.abs(parSolved.operatingPoint.headM - 25.8458) < 0.02 &&
+  parShafts.length === 2 && Math.abs(parShafts[0] - 3.0933) < 0.01 &&
+  Math.abs(parSolved.operatingPoint.headM - parSolved.operatingPoint.systemHeadM) < 0.01,
+  'two parallel pumps share a common junction head against branch+trunk losses');
+var mixedSolved = SIM.computeSystem([
+  tEdge('t1', 'el11', 'out', 'el1', 'suction', 5), tEdge('t2', 'el1', 'discharge', 'el10', 'in', 5),
+  tEdge('b1a', 'el10', 'out', 'el2', 'suction', 2.5), tEdge('b1b', 'el2', 'discharge', 'el11', 'in', 2.5),
+  tEdge('b2a', 'el10', 'out', 'el3', 'suction', 2.5), tEdge('b2b', 'el3', 'discharge', 'el11', 'in', 2.5)
+], [
+  { uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'el2', symbolId: 'centrifugal-pump' },
+  { uid: 'el3', symbolId: 'centrifugal-pump' }, { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' }
+], Object.assign({}, topoBase, { solveOperatingPoint: true }));
+ok(mixedSolved.ok && !mixedSolved.operatingPoint.solved && /mixed/.test(mixedSolved.operatingPoint.reason),
+  'pumps in all three paths fail explicitly as mixed (unsupported placement)');
+var reversedSolved = SIM.computeSystem([
+  tEdge('b1a', 'el10', 'out', 'el1', 'suction', 2.5), tEdge('b1b', 'el1', 'discharge', 'el11', 'in', 2.5),
+  tEdge('b2a', 'el10', 'out', 'el2', 'discharge', 2.5), tEdge('b2b', 'el2', 'suction', 'el11', 'in', 2.5),
+  tEdge('t1', 'el11', 'out', 'el4', 'in', 5), tEdge('t2', 'el4', 'out', 'el10', 'in', 5)
+], parPumpEls, Object.assign({}, topoBase, { solveOperatingPoint: true }));
+ok(reversedSolved.ok && !reversedSolved.operatingPoint.solved && /opposite directions/.test(reversedSolved.operatingPoint.reason),
+  'a backwards parallel pump is rejected by suction/discharge port orientation');
+var starSolved = SIM.computeSystem([
+  tEdge('c1', 'el10', 'out', 'el1', 'in', 5), tEdge('c2', 'el10', 'out', 'el2', 'in', 5),
+  tEdge('c3', 'el10', 'out', 'el3', 'in', 5), tEdge('c4', 'el10', 'out', 'el4', 'in', 5)
+], [
+  { uid: 'el10', symbolId: 'tee' }, { uid: 'el1', symbolId: 'centrifugal-pump' },
+  { uid: 'el2', symbolId: 'chiller' }, { uid: 'el3', symbolId: 'heat-exchanger' }, { uid: 'el4', symbolId: 'wye-strainer' }
+], Object.assign({}, topoBase, { solveOperatingPoint: true }));
+ok(starSolved.ok && !starSolved.operatingPoint.solved && /branching topology/.test(starSolved.operatingPoint.reason),
+  'unsupported branching (degree-4 junction) fails the solve with a stated reason');
+
+
+/* 9. Fitting losses: route bends, tee run vs branch, junction ends.
+ * Expected (Python): DN50 Q5 velocity head rho*v^2/2 = 249.73 Pa, so a
+ * straight 10 m pipe (1235.12 Pa) + one K0.3 bend = 1310.04 Pa; tee run
+ * K0.5 -> 124.86 Pa, tee branch K1.5 -> 374.59 Pa at the same flow. */
+ok(SIM.bendWeight([{ x: 0, y: 0 }, { x: 100, y: 0 }]) === 0 &&
+  Math.abs(SIM.bendWeight([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }]) - 1) < 1e-9 &&
+  Math.abs(SIM.bendWeight([{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }]) - 1) < 1e-9 &&
+  Math.abs(SIM.bendWeight([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 200, y: 100 }]) - 0.5) < 1e-9,
+  'route bend weighting: straight=0, collinear points ignored, 90°=1, 45°=0.5');
+var lPipe = SIM.computeConnections([
+  { id: 'c1', sizeDN: 'DN50', floating: false, points: [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 500 }] }
+], { fluidId: 'water', temperatureC: 20, flowM3h: 5, roughnessMm: 0.045, minorK: 0, bendK: 0.3,
+  scaleMmPerUnit: 10, defaultDiameterMm: 50 });
+var lPipeStraight = SIM.computeConnections([
+  { id: 'c1', sizeDN: 'DN50', floating: false, points: [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 500 }] }
+], { fluidId: 'water', temperatureC: 20, flowM3h: 5, roughnessMm: 0.045, minorK: 0,
+  scaleMmPerUnit: 10, defaultDiameterMm: 50 });
+ok(lPipe.ok && Math.abs(lPipe.results[0].bendWeight - 1) < 1e-9 &&
+  Math.abs(lPipe.results[0].pressureDropPa - 1310.04) < 1.5 &&
+  Math.abs(lPipeStraight.results[0].pressureDropPa - 1235.12) < 1.5,
+  'a drawn 90° route bend charges its K while the same route with bends off does not');
+function teeRunSystem(teeInPort) {
+  return SIM.computeSystem([
+    tEdge('c1', 'el1', 'discharge', 'el2', teeInPort, 5),
+    tEdge('c2', 'el2', 'out', 'el3', 'in', 5)
+  ], [
+    { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1' },
+    { uid: 'el2', symbolId: 'tee', tag: 'T1' },
+    { uid: 'el3', symbolId: 'wye-strainer', tag: 'S1' }
+  ], Object.assign({}, topoBase, { flowM3h: 5 }));
+}
+var teeRunEntry = (teeRunSystem('in').components || []).filter(function (c) { return c.uid === 'el2'; })[0];
+var teeBranchEntry = (teeRunSystem('branch').components || []).filter(function (c) { return c.uid === 'el2'; })[0];
+ok(teeRunEntry && Math.abs(teeRunEntry.kFactor - 0.5) < 1e-9 &&
+  Math.abs(teeRunEntry.pressureDropPa - 124.86) < 1 &&
+  teeBranchEntry && Math.abs(teeBranchEntry.kFactor - 1.5) < 1e-9 &&
+  Math.abs(teeBranchEntry.pressureDropPa - 374.59) < 1.5,
+  'tee loss depends on through-path: run K0.5 straight vs branch K1.5 turning');
+var thetaTopo = SIM.detectTopology(thetaItems, thetaEls);
+ok(thetaTopo.kind === 'theta' && thetaTopo.branches.every(function (b) { return b.applyJunctionLoss === true; }),
+  'parallel branch paths carry junction-end losses at both junctions');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

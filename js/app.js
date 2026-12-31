@@ -205,6 +205,128 @@
   });
   $('arrow-size').addEventListener('input', function (e) { editor.setFlowArrowSize(e.target.value); });
 
+  /* ---------- live simulation demonstrator (Phase 1-2 slice) ---------- */
+  var simLive = false, simRaf = null, simLastTs = 0, simOffsets = {}, simVelocities = {}, lastSystem = null;
+  var SIM_IDLE_TEXT = $('sim-readout').textContent;
+  function simFmt(n, digits) { return Number(n).toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits }); }
+  function refreshLiveSim() {
+    if (!simLive) return;
+    var scaleDefault = !(Number.isFinite(+editor.scaleMmPerUnit) && +editor.scaleMmPerUnit > 0);
+    var items = editor.connections.map(function (c) {
+      return { id: c.id, sizeDN: c.sizeDN, floating: !c.toEl, fromEl: c.fromEl, toEl: c.toEl,
+        fromPort: c.fromPort, toPort: c.toPort, points: editor.connectionPoints(c) };
+    });
+    var simElements = editor.elements.map(function (el) {
+      var sym = SYM.byId(el.symbolId);
+      return { uid: el.uid, symbolId: el.symbolId, symbolName: sym ? sym.name : '', engType: el.engType,
+        eng: el.eng, tag: el.tag, label: el.label };
+    });
+    var system = window.PID_SIM.computeSystem(items, simElements, {
+      fluidId: $('sim-fluid').value, temperatureC: +$('sim-temp').value,
+      flowM3h: +$('sim-flow').value, roughnessMm: +$('sim-rough').value, minorK: 0,
+      solveOperatingPoint: $('sim-mode') && $('sim-mode').value === 'solve',
+      bendK: $('sim-bendk') ? +$('sim-bendk').value : 0.3,
+      scaleMmPerUnit: scaleDefault ? window.PID_SIM.DEFAULT_SCALE_MM_PER_UNIT : editor.scaleMmPerUnit,
+      defaultDiameterMm: window.PID_SIM.DEFAULT_DIAMETER_MM
+    });
+    lastSystem = system.ok ? system : null;
+    var result = system.pipe;
+    var readout = $('sim-readout');
+    if (!system.ok) {
+      simVelocities = {};
+      editor.setSimFlow(true, simVelocities);
+      readout.textContent = result.error;
+      readout.classList.add('sim-error');
+      return;
+    }
+    readout.classList.remove('sim-error');
+    simVelocities = window.PID_SIM.velocityByConnection(result);
+    editor.setSimFlow(true, simVelocities);
+    var velocities = result.results.filter(function (r) { return !r.skipped; }).map(function (r) { return r.velocityMps; });
+    var skipped = result.results.filter(function (r) { return r.skipped; }).length;
+    var text = simFmt(result.flowM3h, 1) + ' m³/h · ' + result.fluid.fluidId + ' ' + result.fluid.temperatureC +
+      ' °C · ΣΔp ' + simFmt(result.totalPressureDropPa / 1000, 2) + ' kPa over ' + result.computedCount +
+      ' pipe(s)' + (velocities.length ? ' · v ' + simFmt(Math.min.apply(null, velocities), 2) + '–' +
+        simFmt(Math.max.apply(null, velocities), 2) + ' m/s' : '') +
+      (scaleDefault ? ' · route length at default 10 mm/unit (calibrate with a dimension)' : '');
+    var selected = result.results.filter(function (r) { return r.id === editor.selectedConnId && !r.skipped; })[0];
+    if (selected) {
+      text += ' · selected ' + selected.id + ': DN' + selected.diameterMm + (selected.estimatedDiameter ? '*' : '') +
+        ' L=' + simFmt(selected.lengthM, 1) + ' m' + (selected.bendWeight > 0 ? ' bends=' + simFmt(selected.bendWeight, 1) : '') + ' v=' + simFmt(selected.velocityMps, 2) + ' m/s Re=' +
+        Math.round(selected.reynolds).toLocaleString() + ' Δp=' + simFmt(selected.pressureDropPa / 1000, 2) + ' kPa';
+    }
+    if (result.warnings.length) text += ' · ⚠ ' + result.warnings.join(' ');
+    if (skipped) text += ' · ' + skipped + ' floating/incomplete pipe(s) skipped.';
+    var computedComponents = system.components.filter(function (c) { return !c.skipped; });
+    if (system.components.length) {
+      text += ' · components ΣΔp ' + simFmt(system.totals.componentDpPa / 1000, 2) + ' kPa (' +
+        computedComponents.length + ' live)';
+      if (system.totals.pumpRisePa > 0) text += ' · pump rise ' + simFmt(system.totals.pumpRisePa / 1000, 1) + ' kPa';
+      text += ' · net ' + simFmt(system.totals.netPa / 1000, 1) + ' kPa';
+    }
+    if (system.operatingPoint && system.operatingPoint.solved) {
+      var op = system.operatingPoint;
+      var opLabel = op.topology === 'parallel-section' ? 'solved parallel-section operating point'
+        : (op.pumps && op.pumps.length > 1 ? 'solved series operating point (' + op.pumps.length + ' pumps)' : 'solved operating point');
+      var opSource = op.source === 'points' ? 'depicted curve' : op.source === 'mixed' ? 'mixed pump curves'
+        : op.source === 'pd-constant' ? 'PD constant rise' : 'parametric curve';
+      text += ' · ⚙ ' + opLabel + ': Q' + (op.topology === 'parallel-section' ? ' total ' : '=') + simFmt(op.flowM3h, 2) +
+        ' m³/h · H(eq)=' + simFmt(op.headM, 1) + ' m' +
+        (op.branchFlowsM3h ? ' · branches ' + op.branchFlowsM3h.map(function (f) { return simFmt(f, 2); }).join(' / ') + ' m³/h' : '') +
+        ' (' + opSource + ')';
+    } else if (system.branchFlowsM3h) {
+      text += ' · parallel branches: ' + system.branchFlowsM3h.map(function (f) { return simFmt(f, 2); }).join(' / ') + ' m³/h';
+    }
+    var componentWarnings = system.warnings.slice(result.warnings.length);
+    if (componentWarnings.length) text += ' · ⚠ ' + componentWarnings.join(' ');
+    readout.textContent = text;
+    if (editor.selectedId) renderInspector();
+  }
+  function simTick(ts) {
+    if (!simLive) return;
+    var dt = simLastTs ? Math.min(0.1, (ts - simLastTs) / 1000) : 0;
+    simLastTs = ts;
+    editor.svg.querySelectorAll('.pid-sim-flow').forEach(function (path) {
+      var id = path.getAttribute('data-conn');
+      var conn = editor.getConnection(id);
+      var v = simVelocities[id] || 0;
+      var dir = conn && conn.reversed ? -1 : 1;
+      simOffsets[id] = (simOffsets[id] || 0) - dir * v * dt * 48; /* 48 px per (m/s·s): visual scale only */
+      path.style.strokeDashoffset = simOffsets[id];
+    });
+    simRaf = requestAnimationFrame(simTick);
+  }
+  $('btn-sim-toggle').addEventListener('click', function () {
+    simLive = !simLive;
+    this.setAttribute('aria-pressed', String(simLive));
+    this.textContent = simLive ? '⏸ Live sim' : '▶ Live sim';
+    if (simLive) {
+      refreshLiveSim();
+      simLastTs = 0;
+      simRaf = requestAnimationFrame(simTick);
+      setStatus('Live sim on. Manual flow: stated total flow (split across supported parallel branches). Solve with pump: operating point for series pumps or a parallel section (trunk or branch pumps).');
+    } else {
+      if (simRaf) cancelAnimationFrame(simRaf);
+      simRaf = null;
+      lastSystem = null;
+      editor.setSimFlow(false, {});
+      var readout = $('sim-readout');
+      readout.textContent = SIM_IDLE_TEXT;
+      readout.classList.remove('sim-error');
+      setStatus('Live sim off.');
+    }
+  });
+  $('sim-temp').addEventListener('input', function (e) {
+    $('sim-temp-out').textContent = e.target.value + ' °C'; refreshLiveSim();
+  });
+  $('sim-flow').addEventListener('input', function (e) {
+    $('sim-flow-out').textContent = (+e.target.value).toLocaleString() + ' m³/h'; refreshLiveSim();
+  });
+  $('sim-fluid').addEventListener('change', refreshLiveSim);
+  $('sim-rough').addEventListener('change', refreshLiveSim);
+  if ($('sim-mode')) $('sim-mode').addEventListener('change', refreshLiveSim);
+  if ($('sim-bendk')) $('sim-bendk').addEventListener('change', refreshLiveSim);
+
   /* ---------- inspector ---------- */
   function systemSelectMarkup(id, current, emptyLabel) {
     var systems = window.PID_EDITOR.SYSTEMS;
@@ -307,6 +429,95 @@
       '<label>Connector Y <input id="insp-port-y" type="number" min="0" max="' + el.h + '" value="' + selectedPort.y + '"></label>' +
       '<label>Direction <select id="insp-port-dir">' + ['N', 'E', 'S', 'W'].map(function (d) { return '<option value="' + d + '"' + (selectedPort.dir === d ? ' selected' : '') + '>' + d + '</option>'; }).join('') + '</select></label>' +
       '<button id="insp-port-del" class="danger" type="button">Delete connector</button></div>' : '';
+    var engResolved = window.PID_EQUIPMENT.valuesFor({ symbolId: el.symbolId, symbolName: sym ? sym.name : '', engType: el.engType, eng: el.eng });
+    var engTypeOptions = '<option value="auto"' + (!el.engType ? ' selected' : '') + '>Auto by symbol</option>' +
+      window.PID_EQUIPMENT.TYPES.map(function (t) {
+        return '<option value="' + t.id + '"' + (el.engType === t.id ? ' selected' : '') + '>' + escapeHtml(t.label) + '</option>';
+      }).join('') + '<option value="none"' + (el.engType === 'none' ? ' selected' : '') + '>None</option>';
+    var engLive = lastSystem ? lastSystem.components.filter(function (c) { return c.uid === el.uid; })[0] : null;
+    var engLiveText = '';
+    if (engLive) {
+      engLiveText = engLive.skipped ? 'Live: — (' + escapeHtml(engLive.skipReason || '') + ')'
+        : (engLive.headM != null ? 'Live: head ' + simFmt(engLive.headM, 1) + ' m · shaft ' + simFmt(engLive.shaftPowerKw, 2) + ' kW' +
+            (engLive.flowRatio != null ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : '')
+          : 'Live: Δp ' + simFmt(engLive.pressureDropPa / 1000, 2) + ' kPa' +
+            (engLive.kFactor != null ? ' (K=' + simFmt(engLive.kFactor, 2) + ')' : '') +
+            (engLive.flowRatio != null ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : ''));
+    }
+    var engFieldList = engResolved ? engResolved.type.fields : [];
+    var pumpCurveEditor = '';
+    if (engResolved && engResolved.type.id === 'pump-centrifugal') {
+      var pcValues = engResolved.values;
+      var pcSource = pcValues.curveSource || 'parametric';
+      if (pcSource === 'points') engFieldList = engFieldList.filter(function (f) { return f.key === 'efficiency'; });
+      if (pcSource === 'none') engFieldList = [];
+      var pcPoints = pcValues.pumpCurvePoints || [];
+      var pcMaxQ = 10, pcMaxH = 10;
+      pcPoints.forEach(function (p) { pcMaxQ = Math.max(pcMaxQ, p.qM3h); pcMaxH = Math.max(pcMaxH, p.hM); });
+      pcMaxQ = Math.ceil(pcMaxQ * 1.15); pcMaxH = Math.ceil(pcMaxH * 1.15);
+      var PC = { l: 30, t: 10, w: 220, h: 116 };
+      function pcX(q) { return PC.l + q / pcMaxQ * PC.w; }
+      function pcY(h) { return PC.t + PC.h - h / pcMaxH * PC.h; }
+      var pcSvg = '';
+      if (pcSource === 'points') {
+        var grid = '';
+        [0, 0.5, 1].forEach(function (fr) {
+          grid += '<line class="pump-curve-grid" x1="' + pcX(pcMaxQ * fr) + '" y1="' + PC.t + '" x2="' + pcX(pcMaxQ * fr) + '" y2="' + (PC.t + PC.h) + '"/>' +
+            '<line class="pump-curve-grid" x1="' + PC.l + '" y1="' + pcY(pcMaxH * fr) + '" x2="' + (PC.l + PC.w) + '" y2="' + pcY(pcMaxH * fr) + '"/>';
+        });
+        var poly = pcPoints.length >= 2 ? '<polyline id="insp-pump-curve-line" class="pump-curve-line" points="' +
+          pcPoints.map(function (p) { return pcX(p.qM3h).toFixed(1) + ',' + pcY(p.hM).toFixed(1); }).join(' ') + '"/>' : '';
+        var dots = pcPoints.map(function (p, i) {
+          return '<circle class="pump-curve-point" data-idx="' + i + '" cx="' + pcX(p.qM3h) + '" cy="' + pcY(p.hM) + '" r="4.5"><title>Q=' + p.qM3h + ' m³/h · H=' + p.hM + ' m</title></circle>';
+        }).join('');
+        var opMark = '';
+        var opQ = null, opH = null;
+        if (lastSystem && lastSystem.operatingPoint && lastSystem.operatingPoint.solved &&
+            ((lastSystem.operatingPoint.pumps || []).indexOf(el.uid) >= 0 || lastSystem.operatingPoint.pumpUid === el.uid)) {
+          var solvedOp = lastSystem.operatingPoint;
+          opQ = solvedOp.pumpFlows && solvedOp.pumpFlows[el.uid] != null ? solvedOp.pumpFlows[el.uid] : solvedOp.flowM3h;
+          opH = engLive && engLive.headM != null ? engLive.headM : solvedOp.headM;
+        } else if (engLive && !engLive.skipped && engLive.headM != null && lastSystem) {
+          opQ = lastSystem.pipe.flowM3h; opH = engLive.headM;
+        }
+        if (opQ != null && opQ <= pcMaxQ && opH != null && opH <= pcMaxH) {
+          opMark = '<g class="pump-curve-op"><circle cx="' + pcX(opQ) + '" cy="' + pcY(opH) + '" r="6"><title>Operating point Q=' + simFmt(opQ, 2) + ' m³/h · H=' + simFmt(opH, 1) + ' m</title></circle>' +
+            '<line x1="' + (pcX(opQ) - 9) + '" y1="' + pcY(opH) + '" x2="' + (pcX(opQ) + 9) + '" y2="' + pcY(opH) + '"/>' +
+            '<line x1="' + pcX(opQ) + '" y1="' + (pcY(opH) - 9) + '" x2="' + pcX(opQ) + '" y2="' + (pcY(opH) + 9) + '"/></g>';
+        }
+        pcSvg = '<svg id="insp-pump-curve-svg" class="pump-curve-svg" viewBox="0 0 260 150" data-qmax="' + pcMaxQ + '" data-hmax="' + pcMaxH + '" role="img" aria-label="Depicted pump curve editor">' + grid +
+          '<rect class="pump-curve-frame" x="' + PC.l + '" y="' + PC.t + '" width="' + PC.w + '" height="' + PC.h + '"/>' + poly + dots + opMark +
+          '<text x="' + (PC.l + PC.w) + '" y="' + (PC.t + PC.h + 14) + '" text-anchor="end">' + pcMaxQ + ' m³/h</text>' +
+          '<text x="' + (PC.l - 3) + '" y="' + (PC.t + 8) + '" text-anchor="end">' + pcMaxH + '</text>' +
+          '<text x="' + (PC.l - 3) + '" y="' + (PC.t + PC.h) + '" text-anchor="end">0</text></svg>';
+      }
+      var pcRows = pcPoints.map(function (p, i) {
+        return '<div class="pump-curve-row"><label>Q <input class="pump-curve-q" type="number" step="any" data-idx="' + i + '" value="' + p.qM3h + '"></label>' +
+          '<label>H <input class="pump-curve-h" type="number" step="any" data-idx="' + i + '" value="' + p.hM + '"></label>' +
+          '<button type="button" class="pump-curve-del" data-idx="' + i + '" aria-label="Delete curve point">×</button></div>';
+      }).join('');
+      pumpCurveEditor = '<label>Pump curve source<select id="insp-pump-source">' +
+        '<option value="parametric"' + (pcSource === 'parametric' ? ' selected' : '') + '>Parametric (rated point, fallback)</option>' +
+        '<option value="points"' + (pcSource === 'points' ? ' selected' : '') + '>My depicted curve (points below)</option>' +
+        '<option value="none"' + (pcSource === 'none' ? ' selected' : '') + '>None (manual flow only)</option></select></label>' +
+        (pcSource === 'parametric' ? '<p class="hint">No datasheet curve? The rated-point fields above define the fallback curve. Switch to “My depicted curve” to plot your own.</p>' : '') +
+        (pcSource === 'none' ? '<p class="hint">No pump curve: this pump cannot solve an operating point. Manual flow still applies.</p>' : '') +
+        (pcSource === 'points' ? '<label>Curve label (speed / trim as depicted)<input id="insp-pump-curve-label" type="text" placeholder="e.g. 2900 rpm · trim 200 mm" value="' + escapeHtml(pcValues.curveLabel || '') + '"></label>' +
+          '<p class="hint">Click the chart to add a point, drag points to adjust, × deletes. Table and chart are the same data. The solver interpolates (Q m³/h, H m) and never extrapolates beyond your points.</p>' +
+          pcSvg + pcRows +
+          '<div class="row"><button id="insp-pump-curve-add" type="button">+ Add point</button></div>' : '');
+    }
+    var engFields = engResolved ? engFieldList.map(function (f) {
+      return '<label>' + escapeHtml(f.label) + ' (' + f.unit + ')<input class="insp-eng-field" type="number" step="any" data-eng-key="' + f.key +
+        '" value="' + engResolved.values[f.key] + '"></label>';
+    }).join('') : '<p class="hint">No component data for this symbol yet — assign a type above to inspect live Δp/head/power when connected.</p>';
+    var engEditor = '<section class="eng-editor"><h4>Engineering data</h4>' +
+      '<label>Component type<select id="insp-eng-type">' + engTypeOptions + '</select></label>' +
+      (engResolved ? '<p class="hint">' + escapeHtml(engResolved.type.label) + ' — defaults are typical starting values; edit per placed unit. Formulas: Formula.md · Assumptions: Assumptions.md.</p>' : '') +
+      engFields +
+      pumpCurveEditor +
+      (engLiveText ? '<p class="hint eng-live">' + engLiveText + '</p>' : '<p class="hint">Press ▶ Live sim and connect this component to a completed pipe to see live values.</p>') +
+      '</section>';
     var portEditor = '<section class="connector-editor"><h4>Connectors · ' + ports.length + '</h4>' +
       '<p class="hint">Custom changes affect this placed symbol only. Turn on edit mode to drag connectors; adding one arms a click on the symbol.</p>' +
       '<div class="row"><button id="insp-port-mode" type="button" aria-pressed="' + editor.portEditMode + '">' + (editor.portEditMode ? 'Finish editing' : 'Edit connectors') + '</button>' +
@@ -324,10 +535,145 @@
       '</select></label>' +
       '<label>X <input id="insp-x" type="number" value="' + el.x + '"></label>' +
       '<label>Y <input id="insp-y" type="number" value="' + el.y + '"></label>' +
+      engEditor +
       portEditor +
       '<div class="row"><button id="insp-rot-btn">Rotate 90°</button><button id="insp-dup">Duplicate</button></div>' +
       '<button id="insp-del" class="danger">Delete symbol</button>';
     $('insp-system').addEventListener('change', function (e) { editor.setElementsSystem([el.uid], e.target.value); });
+    $('insp-eng-type').addEventListener('change', function (e) {
+      if (e.target.value === 'auto') delete el.engType; else el.engType = e.target.value;
+      if (e.target.value !== 'auto' && e.target.value !== 'none' && !el.eng) {
+        el.eng = {};
+        var engDefs = window.PID_EQUIPMENT.byId(e.target.value).defaults;
+        Object.keys(engDefs).forEach(function (k) { el.eng[k] = JSON.parse(JSON.stringify(engDefs[k])); });
+      }
+      editor.render(); editor.onChange(); refreshLiveSim(); renderInspector();
+    });
+    box.querySelectorAll('.insp-eng-field').forEach(function (input) {
+      input.addEventListener('change', function () {
+        var v = parseFloat(input.value);
+        if (!Number.isFinite(v)) { renderInspector(); return; }
+        if (!el.eng) el.eng = {};
+        el.eng[input.getAttribute('data-eng-key')] = v;
+        editor.render(); editor.onChange(); refreshLiveSim(); renderInspector();
+      });
+    });
+    if (engResolved && engResolved.type.id === 'pump-centrifugal') {
+      var pcRound = function (x) { return Math.round(x * 100) / 100; };
+      var pcCurrentPoints = function () {
+        return (engResolved.values.pumpCurvePoints || []).map(function (p) { return { qM3h: p.qM3h, hM: p.hM }; });
+      };
+      var pcSavePoints = function (pts) {
+        var cleaned = window.PID_EQUIPMENT.cleanPumpCurvePoints(pts);
+        if (!cleaned) { renderInspector(); return; }
+        if (!el.eng) el.eng = {};
+        el.eng.curveSource = 'points';
+        el.eng.pumpCurvePoints = cleaned;
+        editor.onChange(); refreshLiveSim(); renderInspector();
+      };
+      var pcSourceSel = $('insp-pump-source');
+      if (pcSourceSel) pcSourceSel.addEventListener('change', function (e) {
+        if (!el.eng) el.eng = {};
+        el.eng.curveSource = e.target.value;
+        if (e.target.value === 'points') {
+          var cur = window.PID_EQUIPMENT.cleanPumpCurvePoints(el.eng.pumpCurvePoints);
+          if (!cur || cur.length < 2) {
+            var v = engResolved.values;
+            var para = { curveSource: 'parametric', ratedFlowM3h: v.ratedFlowM3h, ratedHeadM: v.ratedHeadM, shutoffRatio: v.shutoffRatio };
+            var seed = [0, 0.5, 1, 1.5, 2].map(function (f) {
+              var q = v.ratedFlowM3h * f;
+              var h = window.PID_EQUIPMENT.pumpHeadAt(para, q);
+              return { qM3h: pcRound(q), hM: h == null ? NaN : pcRound(h) };
+            }).filter(function (p) { return Number.isFinite(p.hM); });
+            el.eng.pumpCurvePoints = window.PID_EQUIPMENT.cleanPumpCurvePoints(seed) || seed;
+          }
+        }
+        editor.onChange(); refreshLiveSim(); renderInspector();
+      });
+      var pcLabel = $('insp-pump-curve-label');
+      if (pcLabel) pcLabel.addEventListener('change', function () {
+        if (!el.eng) el.eng = {};
+        el.eng.curveLabel = pcLabel.value.trim().slice(0, 80);
+        editor.onChange();
+      });
+      box.querySelectorAll('.pump-curve-row').forEach(function (row) {
+        var idx = +row.querySelector('input').getAttribute('data-idx');
+        row.querySelectorAll('input').forEach(function (input) {
+          input.addEventListener('change', function () {
+            var pts = pcCurrentPoints();
+            pts[idx] = { qM3h: parseFloat(row.querySelector('.pump-curve-q').value), hM: parseFloat(row.querySelector('.pump-curve-h').value) };
+            if (!Number.isFinite(pts[idx].qM3h) || !Number.isFinite(pts[idx].hM)) { renderInspector(); return; }
+            pcSavePoints(pts);
+          });
+        });
+        row.querySelector('.pump-curve-del').addEventListener('click', function () {
+          var pts = pcCurrentPoints();
+          pts.splice(idx, 1);
+          pcSavePoints(pts);
+        });
+      });
+      var pcAdd = $('insp-pump-curve-add');
+      if (pcAdd) pcAdd.addEventListener('click', function () {
+        var pts = pcCurrentPoints();
+        var svg0 = $('insp-pump-curve-svg');
+        var qMax = svg0 ? parseFloat(svg0.getAttribute('data-qmax')) : 10;
+        var hMax = svg0 ? parseFloat(svg0.getAttribute('data-hmax')) : 10;
+        pts.push({ qM3h: pcRound(qMax * 0.5), hM: pcRound(hMax * 0.5) });
+        pcSavePoints(pts);
+      });
+      var pcSvgEl = $('insp-pump-curve-svg');
+      if (pcSvgEl) {
+        var pcPlot = { l: 30, t: 10, w: 220, h: 116 };
+        var pcQMax = parseFloat(pcSvgEl.getAttribute('data-qmax')), pcHMax = parseFloat(pcSvgEl.getAttribute('data-hmax'));
+        var pcDragIdx = -1, pcDragPt = null;
+        var pcToData = function (evt) {
+          var r = pcSvgEl.getBoundingClientRect();
+          var vx = (evt.clientX - r.left) * 260 / r.width, vy = (evt.clientY - r.top) * 150 / r.height;
+          return { q: Math.max(0, (vx - pcPlot.l) / pcPlot.w * pcQMax), h: Math.max(0, (pcPlot.t + pcPlot.h - vy) / pcPlot.h * pcHMax) };
+        };
+        pcSvgEl.addEventListener('pointerdown', function (e) {
+          var d = pcToData(e);
+          var ptEl = e.target && e.target.closest ? e.target.closest('.pump-curve-point') : null;
+          if (ptEl) {
+            pcDragIdx = +ptEl.getAttribute('data-idx');
+            pcDragPt = d;
+            if (pcSvgEl.setPointerCapture) { try { pcSvgEl.setPointerCapture(e.pointerId); } catch (err) {} }
+            e.preventDefault();
+          } else {
+            var pts = pcCurrentPoints();
+            pts.push({ qM3h: pcRound(d.q), hM: pcRound(d.h) });
+            pcSavePoints(pts);
+          }
+        });
+        pcSvgEl.addEventListener('pointermove', function (e) {
+          if (pcDragIdx < 0) return;
+          pcDragPt = pcToData(e);
+          var circle = pcSvgEl.querySelector('.pump-curve-point[data-idx="' + pcDragIdx + '"]');
+          if (circle) {
+            circle.setAttribute('cx', pcPlot.l + pcDragPt.q / pcQMax * pcPlot.w);
+            circle.setAttribute('cy', pcPlot.t + pcPlot.h - pcDragPt.h / pcHMax * pcPlot.h);
+          }
+          var line = $('insp-pump-curve-line');
+          if (line) {
+            var pts = pcCurrentPoints();
+            pts[pcDragIdx] = { qM3h: pcDragPt.q, hM: pcDragPt.h };
+            pts.sort(function (a, b) { return a.qM3h - b.qM3h; });
+            line.setAttribute('points', pts.map(function (p) {
+              return (pcPlot.l + p.qM3h / pcQMax * pcPlot.w).toFixed(1) + ',' + (pcPlot.t + pcPlot.h - p.hM / pcHMax * pcPlot.h).toFixed(1);
+            }).join(' '));
+          }
+        });
+        var pcEndDrag = function () {
+          if (pcDragIdx < 0 || !pcDragPt) return;
+          var pts = pcCurrentPoints();
+          pts[pcDragIdx] = { qM3h: pcRound(pcDragPt.q), hM: pcRound(pcDragPt.h) };
+          pcDragIdx = -1; pcDragPt = null;
+          pcSavePoints(pts);
+        };
+        pcSvgEl.addEventListener('pointerup', pcEndDrag);
+        pcSvgEl.addEventListener('pointercancel', pcEndDrag);
+      }
+    }
     $('insp-tag').addEventListener('change', function (e) { el.tag = e.target.value.trim(); editor.render(); editor.onChange(); });
     $('insp-label').addEventListener('change', function (e) { el.label = e.target.value.trim(); editor.render(); editor.onChange(); });
     $('insp-rot').addEventListener('change', function (e) { el.rotation = +e.target.value; editor.render(); editor.onChange(); });
@@ -374,6 +720,7 @@
     $('status-info').textContent =
       editor.elements.length + ' symbols · ' + editor.connections.length + ' pipes · ' + editor.dimensions.length + ' dimensions · ' + editor.texts.length + ' text · 1:' + editor.sheetScale + ' · zoom ' + Math.round(editor.view.zoom * 100) + '%';
     if ($('scale-select')) $('scale-select').value = String(editor.sheetScale);
+    if (simLive) refreshLiveSim();
   }
   document.getElementById('canvas').addEventListener('pointermove', function (e) {
     var w = editor._toWorld(e);

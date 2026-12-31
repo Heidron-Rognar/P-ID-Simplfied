@@ -1,0 +1,400 @@
+# Formula.md — Engineering formula register
+
+Living register of **every formula currently used in calculations** in this
+repository. Per `AGENTS.md` §4, this file (with `Assumptions.md`) **must be
+updated in the same change** whenever calculation code is added or modified,
+so the user can verify every equation independently.
+
+Status key: **Implemented** = used by the live-sim demonstrator/inspector
+today. **Legacy helper** = pre-existing seam code, not used by the simulator.
+
+---
+
+## F1. Pipe velocity (continuity) — Implemented
+
+Implemented in `js/calc.js` `pipeVelocity(flowM3h, diaMm)`.
+
+```
+Q = flowM3h / 3600                      [m³/s]
+A = π · D² / 4                          [m²]
+v = Q / A                               [m/s]
+```
+
+| Symbol | Meaning | Unit |
+| --- | --- | --- |
+| Q | Volumetric flow rate | m³/h (input), m³/s (in formula) |
+| D | Internal pipe diameter (DN treated as ID) | mm (input), m (in formula) |
+| A | Pipe bore area | m² |
+| v | Mean velocity | m/s |
+
+Reference: standard continuity; e.g. Cengel & Cimbala, *Fluid Mechanics*.
+
+## F2. Reynolds number — Implemented
+
+Implemented in `js/calc.js` `reynolds(...)` and inline in `pipePressureDrop`.
+
+```
+Re = ρ · v · D / μ                      [-]
+```
+
+| Symbol | Meaning | Unit |
+| --- | --- | --- |
+| Re | Reynolds number | — |
+| ρ | Fluid density | kg/m³ |
+| v | Mean velocity (F1) | m/s |
+| D | Internal diameter | m |
+| μ | Dynamic viscosity | Pa·s |
+
+Reference: standard definition (Cengel & Cimbala).
+
+## F3. Darcy friction factor — Haaland approximation — Implemented
+
+Implemented in `js/calc.js` `frictionFactor(reynolds, diameterMm, roughnessMm)`.
+
+```
+1/√f = −1.8 · log10[ (ε/D / 3.7)^1.11 + 6.9/Re ]
+```
+
+| Symbol | Meaning | Unit |
+| --- | --- | --- |
+| f | Darcy friction factor | — |
+| ε | Absolute roughness | mm (input, ratio ε/D dimensionless) |
+| D | Internal diameter | mm |
+| Re | Reynolds number (F2) | — |
+
+Reference: Haaland, S. E. (1983), "Simple and explicit formulas for the
+Darcy–Weisbach equation", *Applied Scientific Research* 39. Validated here
+against Blasius smooth-pipe $f = 0.3164\,Re^{-1/4}$ (agreement < 0.5 % at
+Re = 10⁵). Turbulent/transitional correlation — see Assumptions.md A20.
+
+## F4. Pipe pressure drop — Darcy–Weisbach (+ minor losses) — Implemented
+
+Implemented in `js/calc.js` `pipePressureDrop(...)`; applied per connection
+in `js/sim.js`. Route length $L$ comes from the derived route polyline ×
+drawing scale (see Assumptions.md A4).
+
+```
+Δp = ( f·L/D + ΣK ) · ρ·v²/2            [Pa]
+```
+
+| Symbol | Meaning | Unit |
+| --- | --- | --- |
+| Δp | Pressure drop along the pipe segment | Pa (displayed ÷1000 as kPa) |
+| f | Friction factor (F3) | — |
+| L | Route length | m |
+| ΣK | Sum of minor-loss coefficients along the segment | — (route bends F17 + stated minorK; component losses are F6–F9) |
+| ρ, v | Density, velocity (F1/F5) | kg/m³, m/s |
+
+Reference: Darcy–Weisbach equation (White, *Fluid Mechanics*; Cengel &
+Cimbala §8).
+
+## F5. Water properties by table interpolation — Implemented
+
+Implemented in `js/fluids.js` `properties('water', {temperatureC})`.
+Saturated-liquid water table (0–100 °C) from ASHRAE Fundamentals saturated
+water properties; value at temperature $T$ is linear interpolation between
+the bracketing table rows:
+
+```
+X(T) = X_i + (T − T_i)/(T_{i+1} − T_i) · (X_{i+1} − X_i)
+ν = μ / ρ
+```
+
+| Symbol | Meaning | Unit |
+| --- | --- | --- |
+| ρ | Density | kg/m³ |
+| μ | Dynamic viscosity | Pa·s |
+| ν | Kinematic viscosity | m²/s |
+| cp | Specific heat (reported; not yet used in energy balances) | J/(kg·K) |
+
+## F6. Component loss from K factor (valves, strainer, accessories) — Implemented
+
+Implemented in `js/equipment.js` `evaluateComponent` (kinds `k-factor`,
+`orifice`).
+
+```
+Δp = K · ρ·v²/2                         [Pa]
+```
+
+| Symbol | Meaning | Unit |
+| --- | --- | --- |
+| K | Component loss (resistance) coefficient ζ — per-instance property (`kFactor`), defaults in Assumptions.md | — |
+| v | Velocity in the adjacent completed pipe (F1) | m/s |
+| ρ | Fluid density (F5) | kg/m³ |
+
+Reference: standard minor-loss model, Δp = K·(velocity head) (Cengel &
+Cimbala §8; Crane TP-410 for resistance coefficients).
+
+## F7. Rated-pressure-drop scaling (chiller, tower, FCU, AHU, ACU, HX) — Implemented
+
+Implemented in `js/equipment.js` (kind `rated-dp`).
+
+```
+Δp = Δp_rated · (Q / Q_rated)²          [Pa]
+```
+
+| Symbol | Meaning | Unit |
+| --- | --- | --- |
+| Δp_rated | Component pressure drop at rated flow (per-instance property) | kPa → Pa |
+| Q_rated | Rated flow | m³/h |
+| Q | Current circuit flow (simulator setting) | m³/h |
+
+Reference: quadratic (turbulent) pressure-drop scaling used by coil/equipment
+catalogues. See Assumptions.md A11.
+
+## F8. Control-valve pressure drop from Cv — Implemented
+
+Implemented in `js/equipment.js` (kind `control-valve`).
+
+Valvesize equation (US customary Cv definition), converted to SI:
+
+```
+Q_gpm = Q_m3h · 4.40287
+Δp_psi = SG · (Q_gpm / Cv)²
+Δp = Δp_psi · 6894.757                  [Pa]
+SG = ρ / 1000
+K_equiv = Δp / (ρ·v²/2)                 (reported when v is available)
+```
+
+| Symbol | Meaning | Unit |
+| --- | --- | --- |
+| Cv | Flow coefficient (per-instance property) | US gpm/√psi |
+| SG | Specific gravity (≈ ρ/1000) | — |
+| K_equiv | Equivalent loss coefficient at the operating point | — |
+
+Reference: IEC 60534-2-1 / ISA-75.01.01 valve sizing equation (liquid,
+non-choked assumption — see Assumptions.md A15).
+
+## F9. Orifice-plate loss coefficient — Implemented
+
+Implemented in `js/equipment.js` (kind `orifice`). Loss coefficient of a
+sharp-edged orifice plate from the diameter ratio, then F6:
+
+```
+K = (1 − β⁴) / (Cd² · β⁴),   β = d/D,   Cd = 0.61
+Δp = K · ρ·v²/2
+```
+
+| Symbol | Meaning | Unit |
+| --- | --- | --- |
+| β | Orifice-to-pipe diameter ratio (per-instance property `betaRatio`) | — |
+| Cd | Discharge coefficient (assumed constant, see Assumptions.md A16) | — |
+| K | Orifice loss coefficient | — |
+
+Reference: standard orifice loss/vena-contracta relation (Crane TP-410;
+Miller, *Flow Measurement Engineering Handbook*).
+
+## F10. Centrifugal pump curve, head, and power — Implemented
+
+Implemented in `js/equipment.js` (kind `pump-curve`).
+
+```
+H0 = shutoffRatio · H_rated             [m]
+k  = (H0 − H_rated) / Q_rated²
+H(Q) = H0 − k·Q²                        [m of fluid]
+Δp_rise = ρ · g · H                     [Pa]
+P_hydraulic = Q · Δp_rise  (Q in m³/s)  [W]
+P_shaft = P_hydraulic / η               [W → kW in UI]
+```
+
+| Symbol | Meaning | Unit |
+| --- | --- | --- |
+| H_rated, Q_rated | Rated (duty-point) head and flow | m, m³/h |
+| shutoffRatio | Shutoff/rated head ratio (per-instance, default 1.25) | — |
+| H(Q) | Head at operating flow Q | m |
+| η | Pump efficiency, assumed constant (per-instance) | — (0–1] |
+| g | 9.80665 | m/s² |
+
+Reference: standard parabolic pump-curve representation
+$H = H_0 - kQ^2$ fitted through shutoff and the rated point; hydraulic
+power $P=\rho gQH$ (Cengel & Cimbala, Turbomachinery). See Assumptions.md A13.
+This is the pump's **parametric curve source** — the fallback for pumps
+without their own datasheet curve. User-depicted curves are F14.
+
+## F11. Positive-displacement pump — Implemented
+
+Implemented in `js/equipment.js` (kind `pump-pd`). Ideal-PD assumption
+(constant pressure rise, see Assumptions.md A14):
+
+```
+Δp_rise = ratedPressureRiseKpa · 1000   [Pa]
+H = Δp_rise / (ρ·g)                     [m, reported]
+P_shaft = Q · Δp_rise / η               [W, Q in m³/s]
+```
+
+## F12. Flow ratio (rating utilisation indicator) — Implemented
+
+Implemented in `js/equipment.js` (rated kinds, pumps) — reported in the
+inspector as "% of rated":
+
+```
+flowRatio = Q / Q_rated                 [-]
+```
+
+Interpretation thresholds (< 0.70 / > 1.30 flagged in prose only) are an
+assumption aid, not a physical limit — see Assumptions.md A18.
+
+## F14. User-depicted pump curve (piecewise-linear interpolation) — Implemented
+
+Implemented in `js/equipment.js` (`cleanPumpCurvePoints`,
+`sanitizePumpCurve`, `pumpCurveProblem`, `pumpCurveRange`, `pumpHeadAt`).
+The user plots/types points $(Q_i, H_i)$ — canonical units m³/h and m,
+stored per placed pump as `eng.pumpCurvePoints` — in the inspector curve
+editor (chart + synced table); `eng.curveSource = 'points'` selects this
+source instead of the parametric F10 fallback. Points are sorted by flow;
+calculation requires ≥ 2 points with distinct flows, $Q_i \ge 0$,
+$H_i \ge 0$ (partial point sets are preserved for editing but cannot be
+evaluated). Between points, linear interpolation:
+
+```
+H(Q) = H_i + (H_{i+1} − H_i) · (Q − Q_i)/(Q_{i+1} − Q_i)    for Q_i ≤ Q ≤ Q_{i+1}
+H(Q) = undefined    for Q outside [Q_1, Q_n]  (NO extrapolation)
+```
+
+Head is then used exactly as in F10 ($\Delta p = \rho g H$,
+$P_{shaft} = Q\Delta p/\eta$ with the constant per-instance efficiency).
+`flowRatio` (F12) is reported as `null` for depicted curves in v1: no
+rated flow is defined by the points. Invalid/conflicting points (same
+flow, two heads) fail explicitly via `pumpCurveProblem`.
+
+Reference: piecewise-linear interpolation (standard numerical method);
+the points themselves are user/manufacturer data — provenance (speed,
+impeller trim) is the free-text `eng.curveLabel`, stored but unused in
+v1 (Assumptions.md A25/A26). Datasheet-image digitising is stage v2.
+
+## F15. Pump operating point (pump curve ∩ system curve) — Implemented (v1: single centrifugal pump)
+
+Implemented in `js/sim.js` `computeSystem` (`params.solveOperatingPoint`,
+bisection search; manual stated flow remains the fallback). The system
+head a single-circuit loop demands at flow $Q$ is the sum of all losses
+already modelled (F4 pipes + F6–F9/F7 component losses) expressed as a
+head; the operating point is where pump head equals system head:
+
+```
+H_sys(Q) = [ Σ_pipes Δp(Q) + Σ_loss-components Δp(Q) ] / (ρ·g)   [m]
+R(Q)     = H_pump(Q) − H_sys(Q)      (H_pump from F10 or F14)
+Solve R(Q_op) = 0  for Q_op in the pump curve range [Q_min, Q_max]
+```
+
+| Symbol | Meaning | Unit |
+| --- | --- | --- |
+| H_sys(Q) | System (required) head at flow Q | m of fluid |
+| H_pump(Q) | Pump head at flow Q (curve source per pump) | m |
+| R(Q) | Residual solved to zero | m |
+| Q_op, H_op | Solved operating flow/head | m³/h, m |
+
+Method: bisection on $R$ over the curve range (100 iterations max,
+$|ΔQ| \le \max(10^{-9}, 10^{-10}Q)$). Failure is explicit, never
+extrapolated: $R(Q_{min}) < 0$ → operating point below the curve range;
+$R(Q_{max}) > 0$ → beyond the curve range (depicted or parametric);
+curve source `none`/invalid → stated reason. In all failure cases
+simulator behaviour falls back to the manual stated flow and the reason
+is shown. Scope: a single series path/cycle (any number of pumps in series)
+or supported parallel section — see F16, which extends this entry.
+Zero pumps reports unsupported explicitly.
+Components whose loss is skipped at the trial flow (e.g. no adjacent
+pipe velocity, Assumptions.md A21) are excluded from $H_{sys}$ and
+warned. Validation: independent Python intersection for the
+pump→chiller→globe→strainer test circuit — parametric Q=31.005 m³/h,
+H=22.72 m; depicted points Q=30.939 m³/h, H=22.63 m (tests §7).
+
+Reference: pump/system-curve operating point intersection (Cengel &
+Cimbala, Turbomachinery); bisection root-finding (standard numerical
+method — bracketed, guaranteed convergence for continuous $R$).
+
+## F16. Series/parallel circuit topology — Implemented (supported patterns only)
+
+Implemented in `js/sim.js` (`detectTopology`, `evaluatePath`,
+`pathPumpDomain`, solvers inside `computeSystem`; exported
+`detectTopology` for tests). The completed connections + placed elements
+form an undirected element graph (junctions = elements of degree ≥ 3).
+Supported patterns — everything else fails explicitly with a reason:
+
+- **Series** (simple path or cycle, all degrees ≤ 2): one flow $Q$
+  through every pipe/component. Pump heads add, losses add:
+  $\sum_{pumps} H_i(Q) = H_{sys}(Q)$ (F15 with summed heads).
+- **Parallel section / theta** (exactly two degree-3 junctions $S$
+  suction / $D$ discharge joined by three disjoint paths: trunk + two
+  branches). With junction head difference $H_b = H_D - H_S$ and total
+  trunk flow $Q_{tot} = Q_1 + Q_2$:
+  - *Trunk pumps* (pumps only in trunk, branches passive loads):
+    $H_b = H_{pump,trunk}(Q_{tot}) - H_{loss,trunk}(Q_{tot})$ and
+    $H_{loss,bi}(Q_i) = H_b$ per branch — nested bisection on $Q_{tot}$.
+  - *Parallel pumps* (pumps only in branches, passive trunk):
+    $H_{pump,bi}(Q_i) - H_{loss,bi}(Q_i) = H_{loss,trunk}(Q_{tot})$
+    per branch with $Q_{tot} = Q_1 + Q_2$ — nested bisection.
+  - *Manual mode*: stated $Q_{tot}$; passive branches split by equal
+    loss head, parallel-pump branches by the branch-net equation above
+    at $H_b = -H_{loss,trunk}(Q_{tot})$.
+
+Path loss/pump heads per path are evaluated exactly as F4/F6–F11 at the
+path flow; PD pumps contribute constant head $\Delta p_{rated}/(\rho g)$
+(F11). Pump direction is signed by the connection ports at the pump:
+entering `suction` and leaving `discharge` is +, reversed is − (all
+pumps in a group must agree; unnamed ports are assumed along path flow).
+Reported equivalent heads are flow-weighted so they balance at the
+operating point:
+$H_{eq} = \sum_j Q_j\,\Delta p_j / (Q_{tot}\,\rho g)$ over pumps (resp.
+losses) of the focus circuit, including branch junction-end losses
+(F17) in the loss tally. Junction elements carry no *interior* path
+loss, but branch streams charge junction-end losses (F17).
+
+Reference: junction pressure/head equality + continuity at junctions
+(Kirchhoff analogy for hydraulic networks); parallel-branch flow split
+by equal branch head loss (standard network hydraulics, e.g. Crane
+TP-410). Validation: independent Python — series 2 pumps
+Q=39.151 m³/h; parallel loads Qtot=39.358 → 29.062/10.296 m³/h;
+parallel pumps 28.888 m³/h each (tests §8).
+
+
+## F17. Fitting losses — route bends, tee through-paths, junction ends — Implemented
+
+Implemented in `js/sim.js` (`bendWeight`, bend minor-K in
+`computeConnections`, `teeKForPorts`/`junctionK`, junction-end losses in
+`evaluatePath`) and `js/equipment.js` (tee `runKFactor`). Three fitting
+loss mechanisms, all of the F6 form $\Delta p = K\,\rho v^2/2$ at the
+velocity of the pipe/stream concerned:
+
+1. **Route bends.** Every direction change in a connection's derived
+   route polyline (duplicate/collinear vertices removed) is weighted by
+   turn angle: $w = \theta/90°$ (90° elbow $w=1$, 45° $w=0.5$). The pipe's
+   $\Sigma K$ in F4 gains $K_{bend} \cdot w$ with $K_{bend}$ from the sim
+   bar (Off 0 / Flanged 90° 0.3 / Threaded 90° 1.5; default flanged).
+   A 90° bend in otherwise straight DN50 at 5 m³/h adds
+   $0.3 \times 249.7 \approx 74.9$ Pa (validation, tests §9).
+2. **Tee through-path.** An inline tee charges by the ports the flow
+   uses: through the `branch` port $K = $ branch coefficient (default
+   1.5), straight `in`→`out` $K = $ run coefficient (default 0.5) —
+   per-instance editable (`kFactor` / `runKFactor`). Applies in series
+   paths and in manual evaluation.
+3. **Junction ends (parallel sections).** Each branch stream charges a
+   junction-end loss at both junctions it touches, by the port it uses
+   there (branch port vs run port, same coefficients as (2)), at branch
+   velocity. Trunk ends charge nothing — the splitting/merging losses
+   belong to the branch streams. Validation (tests §8, Python): with
+   run K=0.5 at both ends (total 1.0/branch) the parallel-load operating
+   point moves Qtot 39.358 → 39.070 m³/h.
+
+Reference: resistance coefficients for 90° elbows (flanged ≈0.3,
+threaded ≈1.5) and tee branch/run losses are the standard published
+values (Crane TP-410; Cengel & Cimbala minor-loss tables). See
+Assumptions.md A32/A33 for the modelling simplifications.
+
+## F13. Legacy helpers (pre-existing `PID_CALC` seam) — Legacy helper
+
+These predate the simulator and are **not** used by `js/sim.js`
+(F1/F2 above supersede the velocity/Reynolds parts with identical math):
+
+```
+orificeDp:  Δp_kPa ≈ (Q/Cv)² / 36.13      (Q in m³/h — simplified liquid form)
+```
+
+Status: retained for compatibility (`js/calc.js`); the simulator uses F8
+instead. Do not use F13 for new engineering work without re-deriving it
+under §4 accountability.
+
+---
+
+*Update rule: any change to calculation code must add/revise the matching
+F-entry here (and the matching A-entry in `Assumptions.md`) in the same
+commit. See `AGENTS.md` §4.*
