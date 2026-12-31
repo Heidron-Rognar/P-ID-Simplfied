@@ -68,6 +68,9 @@
 
   function valueProblem(value, dataType, constraints) {
     if (value === undefined) return 'value must not be undefined (omit it instead)';
+    if (value !== null && typeof value === 'object') {
+      try { JSON.stringify(value); } catch (e) { return 'value must be plain data (no circular references)'; }
+    }
     return typeProblem(value, dataType) || constraintProblem(value, constraints);
   }
 
@@ -80,12 +83,12 @@
     function copyOf(rec) {
       if (!rec) return null;
       return {
-        id: rec.id, name: rec.name, description: rec.description, ownerId: rec.ownerId,
+        id: rec.id, name: rec.name, description: rec.description, ownerId: clone(rec.ownerId),
         dataType: rec.dataType, unit: rec.unit, classification: rec.classification,
         value: clone(rec.value), defaultValue: clone(rec.defaultValue),
         hasValue: rec.hasValue, hasDefault: rec.hasDefault,
         constraints: clone(rec.constraints), dependsOn: rec.dependsOn.slice(),
-        calculationId: rec.calculationId, assumptions: rec.assumptions,
+        calculationId: clone(rec.calculationId), assumptions: clone(rec.assumptions),
         references: clone(rec.references), status: rec.status
       };
     }
@@ -137,7 +140,7 @@
         if (def.constraints.enum != null) {
           if (!Array.isArray(def.constraints.enum)) return { ok: false, error: 'constraint enum must be an array' };
           if (def.constraints.enum.length === 0) return { ok: false, error: 'constraint enum must not be empty' };
-          constraints.enum = def.constraints.enum.slice();
+          constraints.enum = clone(def.constraints.enum);
         }
       }
       var status = def.status;

@@ -363,3 +363,20 @@ cloned like `references`). Verified clean in the same pass:
 falsy-value round-trips (0/false/''), NaN/Infinity rejection,
 prototype-pollution safety, registration ordering, copy isolation,
 and registry independence. Suite: 150 → 156 passed.
+
+**Phase 1 triple-check (2026-12-30):** a third, adversarial pass
+(focused on aliasing/copy-isolation, which the double-check's
+register-side test had missed) found four more leaks, all fixed
+with Section 10c regression checks: `getProperty` returned the
+stored `assumptions`, `ownerId`, and `calculationId` by reference
+(mutating a returned copy corrupted the registry — all now cloned
+in `copyOf`); enum constraint entries were shallow-copied at
+registration (caller mutation rewrote constraints — now deep
+cloned); and circular object values were accepted and stored by
+reference (clone fallback) — now rejected as non-plain data.
+Verified clean this pass: nested `getValue` deep copies, detached
+method calls, and non-string id lookups. Accepted limitation:
+top-level function/bigint values under dataType `any` pass through
+by reference — outside the engineering-data domain (Phase 3+
+calculations produce numbers/strings/arrays). Suite: 156 → 165
+passed.

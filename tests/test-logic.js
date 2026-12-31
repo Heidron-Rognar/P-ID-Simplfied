@@ -891,5 +891,41 @@ ok(reg.registerProperty({ id: 'demo.zero', classification: 'input', dataType: 'n
   !reg.setValue('demo.zero', NaN).ok && !reg.setValue('demo.zero', Infinity).ok,
   'falsy-but-valid values (0) round-trip; NaN/Infinity are rejected');
 
+/* 10c. Phase 1 triple-check fixes (adversarial leak probes, 2026-12-30) */
+var assumpCopy = reg.getProperty('demo.assump');
+assumpCopy.assumptions.push('HACKED');
+ok(reg.getProperty('demo.assump').assumptions.length === 1,
+  'getProperty copies assumptions — mutating the copy cannot leak into the registry');
+ok(reg.registerProperty({ id: 'demo.ownerobj', classification: 'input', ownerId: { uid: 'el1' },
+  calculationId: { x: 1 }, value: 1 }).ok,
+  'object-shaped ownerId/calculationId metadata registers');
+var ownerCopy = reg.getProperty('demo.ownerobj');
+ownerCopy.ownerId.uid = 'HACKED'; ownerCopy.calculationId.x = 999;
+ok(reg.getProperty('demo.ownerobj').ownerId.uid === 'el1' &&
+  reg.getProperty('demo.ownerobj').calculationId.x === 1,
+  'getProperty copies ownerId and calculationId too');
+var enumEntries = [{ mode: 'a' }];
+ok(reg.registerProperty({ id: 'demo.enumobj', classification: 'input', dataType: 'object',
+  constraints: { enum: enumEntries } }).ok,
+  'object enum constraint registers');
+enumEntries[0].mode = 'b';
+ok(reg.getProperty('demo.enumobj').constraints.enum[0].mode === 'a',
+  'enum entries are deep-cloned at registration — caller mutation cannot rewrite constraints');
+var circVal = { n: 1 }; circVal.self = circVal;
+ok(reg.registerProperty({ id: 'demo.circ', classification: 'input', value: 1 }).ok &&
+  !reg.setValue('demo.circ', circVal).ok && reg.getValue('demo.circ') === 1 &&
+  !reg.registerProperty({ id: 'demo.circ2', classification: 'input', value: circVal }).ok,
+  'circular values are rejected and never stored by reference');
+ok(reg.registerProperty({ id: 'demo.nested', classification: 'input', dataType: 'array', value: [{ q: 1 }] }).ok,
+  'nested array value registers');
+var nestedVal = reg.getValue('demo.nested');
+nestedVal[0].q = 999;
+ok(reg.getValue('demo.nested')[0].q === 1,
+  'getValue deep-copies nested values');
+var detachedSet = reg.setValue;
+ok(detachedSet('demo.nested', [{ q: 2 }]).ok && reg.getValue('demo.nested')[0].q === 2 &&
+  reg.getProperty(null) === null && reg.getValue(undefined) === null && !reg.hasProperty(42),
+  'methods work detached; non-string id lookups return null/false without throwing');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
