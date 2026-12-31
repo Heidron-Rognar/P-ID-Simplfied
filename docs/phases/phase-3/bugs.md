@@ -25,3 +25,59 @@
   registry takes its normal path — `trace.unchanged` fires only when
   an output was manually re-validated with the same value+stamp.)
 - **Test lock:** §41 (same-value rewrite traces ok; downstream valid).
+
+## P3-03 — brute-force audit BF-04..14 scheduler/deps hardening (2026-12-31)
+
+External brute-force findings (all reproduced in probes before
+fixing; locks §57–§58):
+
+- **BF-04 phantom reads:** not-applicable input with only a
+  defaultValue computed as that default and saved valid; n/a
+  outputs overwritten; forged-provenance writes never corrected;
+  `ctx.getIn` read live registry state (A4 had fixed only `get`).
+  Fixes: snapshot carries hasValue/unitKind; reads of n/a-without-
+  stored-value throw; `getIn` converts from snapshot via the deps
+  converter; n/a outputs guard-skip; unchanged-skip verifies
+  output values against the last write.
+- **BF-05 stale propagation quadratic:** `propagateStale` re-walked
+  all downstream on every write (4000-chain runAll 1486 ms, of
+  which 1241 ms registry-only). Now recurses only through nodes
+  transitioned by the call (semantics preserved: no manual route
+  to valid exists in STATUS_TRANSITIONS). Registry writes 10 ms;
+  full stale cascade verified intact.
+- **BF-06/08 units:** `convert()` accepted below-absolute-zero
+  temperatures; ΔT quantities converted as absolute (5 °C → 41 °F).
+  Absolute-zero guard added; `unitKind: 'delta'` properties convert
+  offset-free (5 → 9 °F) at registry and scheduler level.
+- **BF-09 half-writes:** multi-output results wrote per-output; a
+  missing key left new value valid + old value error. Results now
+  validate atomically before any write; any failure marks the
+  whole block error. Null/undefined/non-finite results rejected
+  for every dataType ('any' still permits string/bool/object
+  results per its generic contract — §41/§42 locks).
+- **BF-10 traceability:** 2000-trace cap evicted real traces under
+  skip floods (`traceFor` → null); `traceFor` returned an older ok
+  trace for a value now in error. Cap now evicts oldest skipped
+  first; `traceFor` returns the owner's latest run (ok/error).
+- **BF-11 dependency truth:** unregister kept the departed calc's
+  inputs as declared deps (successor permanently blocked / false
+  cycles); external `setDependencies` drops could strand stale
+  deps. Baselines restore on unregister; runs heal declared deps
+  before graph build.
+- **BF-12 async:** a rejecting Promise result surfaced as an
+  unhandled rejection. Thenables are detected, swallowed, and
+  reported as synchronous invalid results.
+- **BF-13 long-chain cost:** per-attempt `indexOf` scans over the
+  topological order/cycle list replaced with lookup maps built
+  once per run.
+- **BF-14 `reynolds()` units:** accepted mPa·s while
+  `pipePressureDrop`/Formula F2 use Pa·s (silent 1000× hazard).
+  Signature unified to Pa·s; locks updated.
+
+Deliberately unchanged (documented): `-0` compares equal to `0`
+(gap-7 lock — `-0` cannot survive JSON persistence or snapshot
+cloning, so distinctness would drift across save/load); DN-as-bore
+(A3); `orificeDp` SG=1 contract (F8); zero-flow pipe Δp returns
+null (undefined friction regime, §52 lock); `ctx.get` raw-unit
+arithmetic is the calc author's responsibility (unit contract now
+stated in the scheduler header; `getIn` is the unit-safe path).

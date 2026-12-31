@@ -1729,7 +1729,7 @@ ok(CALC.pipePressureDrop({ flowM3h: 10, diameterMm: 50, lengthM: 10, roughnessMm
   CALC.pipePressureDrop({ flowM3h: 10, diameterMm: 50, lengthM: 10, roughnessMm: 0.045, density: 998.2, dynamicViscosity: 1.002e-3, minorK: NaN }) === null,
   'negative/non-finite minorK rejected by pipePressureDrop (CRIT-05)');
 ok(CALC.reynolds(1, 50, 998.2, 0) === null && CALC.reynolds(1, 50, 998.2, NaN) === null &&
-  Math.abs(CALC.reynolds(1, 50, 998.2, 1.002) - 7047) < 2,
+  Math.abs(CALC.reynolds(1, 50, 998.2, 0.001002) - 7047) < 2,
   'reynolds guards zero/NaN viscosity with null instead of 1e-9 substitution (CRIT-05)');
 ok(Math.abs(CALC.orificeDp(10, 25) - 21.386) < 0.01 && CALC.orificeDp(10, 0) === null && CALC.orificeDp(10, NaN) === null,
   'orificeDp matches F8 Cv equation in kPa and rejects invalid Cv (SMALL-03)');
@@ -1912,7 +1912,7 @@ ok(EQUIP.defaultValues('valve-globe').kFactor === 10 && EQUIP.defaultValues('nop
   'defaultValues returns an independent copy per type (eng-type reset)');
 ok(CALC.pipeVelocity(10, -50) === null && CALC.pipeVelocity(-5, 50) === null && CALC.pipeVelocity(Infinity, 50) === null &&
   CALC.pipeVelocity(10, 50) > 1 &&
-  CALC.reynolds(1, 50, -998.2, 1.002) === null &&
+  CALC.reynolds(1, 50, -998.2, 0.001002) === null &&
   CALC.pipePressureDrop({ flowM3h: 10, diameterMm: 50, lengthM: Infinity, roughnessMm: 0.045, density: 998.2, dynamicViscosity: 1.002e-3 }) === null &&
   CALC.frictionFactor(100000, 50, NaN) === null && CALC.frictionFactor(100000, 50, -0.5) === null &&
   CALC.frictionFactor(100000, 50, undefined) === CALC.frictionFactor(100000, 50, 0),
@@ -3604,6 +3604,153 @@ var bfPar56 = SIM.computeSystem(parPumpItems,
 ok(bfPar56.branchFlowsM3h && Math.abs(bfPar56.branchFlowsM3h[0] + bfPar56.branchFlowsM3h[1]) > 50 &&
   bfPar56.warnings.some(function (w) { return /determine their own flows/.test(w); }),
   'manual parallel pumps: non-summing branch flows warn explicitly (BF-03 lock)');
+
+/* §57 Brute-force BF-06/08 (deps): absolute temperatures below
+ * absolute zero are refused (delta conversions unaffected);
+ * unitKind:'delta' properties convert offset-free; stale
+ * propagation still cascades fully after the transition-only
+ * recursion optimization (BF-05). */
+ok(!DEPS.convert(-500, '°C', 'K').ok && !DEPS.convert(-1, 'K', '°C').ok &&
+  DEPS.convert(-273.15, '°C', 'K').value === 0 &&
+  DEPS.convertDelta(-5, '°C', '°F').ok && DEPS.convertDelta(-5, '°C', '°F').value === -9,
+  'below-absolute-zero rejected; delta conversion unaffected (BF-06 lock)');
+var reg57 = DEPS.createRegistry();
+reg57.registerProperty({ id: 'dt', classification: 'input', dataType: 'number', unit: '°C', unitKind: 'delta', defaultValue: 5 });
+reg57.registerProperty({ id: 'ta', classification: 'input', dataType: 'number', unit: '°C', defaultValue: 5 });
+ok(reg57.getValueIn('dt', '°F').value === 9 && reg57.getValueIn('ta', '°F').value === 41 &&
+  reg57.registerProperty({ id: 'bad', classification: 'input', unitKind: 'sideways' }).ok === false &&
+  reg57.getProperty('dt').unitKind === 'delta',
+  'unitKind delta converts 5C diff to 9F; absolute stays 41F (BF-08 lock)');
+var reg57b = DEPS.createRegistry();
+reg57b.registerProperty({ id: 'r0', classification: 'input', dataType: 'number', defaultValue: 1 });
+for (var i57 = 1; i57 <= 50; i57++) {
+  reg57b.registerProperty({ id: 'r' + i57, classification: 'derived', dataType: 'number', dependsOn: ['r' + (i57 - 1)] });
+  reg57b.setCalculatedValue('r' + i57, i57 + 1, 'c' + i57);
+}
+reg57b.setValue('r0', 9);
+var stale57 = 0;
+for (var j57 = 1; j57 <= 50; j57++) if (reg57b.getProperty('r' + j57).status === 'stale') stale57++;
+ok(stale57 === 50, 'stale cascade intact after transition-only propagation (BF-05 lock)');
+
+/* §58 Brute-force BF-04/09/10/11/12 (scheduler): not-applicable
+ * inputs with no stored value refuse to be read (no phantom
+ * defaults); not-applicable outputs are never overwritten;
+ * unregister restores dependency baselines; external dependency
+ * drops heal on run; multi-output results validate atomically
+ * (null/missing/Promise write nothing); forged-provenance writes
+ * are detected and corrected; traceFor prefers the owner's latest
+ * run; async calculations fail synchronously with the rejection
+ * swallowed. */
+function reg58() { return DEPS.createRegistry(); }
+var r58a = reg58();
+r58a.registerProperty({ id: 'opt', classification: 'input', dataType: 'number', defaultValue: 0, status: 'not-applicable' });
+r58a.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
+var s58a = SCHED.createScheduler(r58a);
+s58a.registerCalculation('c', { inputs: ['opt'], outputs: ['o'], run: function (ctx) { return ctx.get('opt') * 100; } });
+var t58a = s58a.runCalculation('c').trace;
+r58a.registerProperty({ id: 'opt2', classification: 'input', dataType: 'number', value: 3, status: 'not-applicable' });
+r58a.registerProperty({ id: 'o2', classification: 'derived', dataType: 'number' });
+s58a.registerCalculation('c2', { inputs: ['opt2'], outputs: ['o2'], run: function (ctx) { return ctx.get('opt2') * 2; } });
+var t58b = s58a.runCalculation('c2').trace;
+ok(t58a.status === 'error' && r58a.getProperty('o').status === 'error' &&
+  t58b.status === 'ok' && r58a.getValue('o2') === 6,
+  'n/a input without stored value refuses phantom default; stored n/a value readable (BF-04 lock)');
+var r58c = reg58();
+r58c.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 2 });
+r58c.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
+var s58c = SCHED.createScheduler(r58c);
+s58c.registerCalculation('c', { inputs: ['a'], outputs: ['o'], run: function (ctx) { return ctx.get('a') * 3; } });
+s58c.runCalculation('c');
+r58c.setStatus('o', 'not-applicable');
+r58c.setValue('a', 5);
+var t58c = s58c.runCalculation('c').trace;
+ok(t58c.status === 'skipped' && /not-applicable/.test(t58c.reason) &&
+  r58c.getProperty('o').status === 'not-applicable' && r58c.getValue('o') === 6,
+  'not-applicable output is never overwritten (BF-04 lock)');
+var r58d = reg58();
+r58d.registerProperty({ id: 'x', classification: 'input', dataType: 'number', defaultValue: 1 });
+r58d.registerProperty({ id: 'y', classification: 'input', dataType: 'number', defaultValue: 2 });
+r58d.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
+var s58d = SCHED.createScheduler(r58d);
+s58d.registerCalculation('A', { inputs: ['x'], outputs: ['o'], run: function (ctx) { return ctx.get('x'); } });
+s58d.runCalculation('A');
+s58d.unregisterCalculation('A');
+s58d.registerCalculation('B', { inputs: ['y'], outputs: ['o'], run: function (ctx) { return ctx.get('y') * 10; } });
+r58d.setStatus('x', 'error');
+var t58d = s58d.runCalculation('B').trace;
+ok(JSON.stringify(r58d.getProperty('o').dependsOn) === '["y"]' && t58d.status === 'ok' && r58d.getValue('o') === 20,
+  'unregister restores dependency baseline; successor unblocked (BF-11 lock)');
+var r58e = reg58();
+r58e.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+r58e.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
+var s58e = SCHED.createScheduler(r58e);
+s58e.registerCalculation('c', { inputs: ['a'], outputs: ['o'], run: function (ctx) { return ctx.get('a') * 10; } });
+s58e.runCalculation('c');
+r58e.setDependencies('o', []);
+r58e.setValue('a', 7);
+s58e.runAll();
+ok(JSON.stringify(r58e.getProperty('o').dependsOn) === '["a"]' && r58e.getValue('o') === 70 &&
+  r58e.getProperty('o').status === 'valid',
+  'externally dropped dependencies heal on run and recompute (BF-11 lock)');
+var r58f = reg58();
+r58f.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+r58f.registerProperty({ id: 'o1', classification: 'derived', dataType: 'number' });
+r58f.registerProperty({ id: 'o2', classification: 'derived', dataType: 'number' });
+r58f.registerProperty({ id: 'on', classification: 'derived' });
+var s58f = SCHED.createScheduler(r58f);
+var full58 = true;
+s58f.registerCalculation('c', { inputs: ['a'], outputs: ['o1', 'o2'],
+  run: function () { return full58 ? { o1: 1, o2: 2 } : { o1: 100 }; } });
+s58f.runCalculation('c');
+full58 = false;
+r58f.setValue('a', 2);
+var t58f = s58f.runCalculation('c').trace;
+s58f.registerCalculation('cn', { inputs: [], outputs: ['on'], run: function () { return null; } });
+var t58n = s58f.runCalculation('cn').trace;
+ok(t58f.status === 'error' && r58f.getValue('o1') === 1 && r58f.getProperty('o1').status === 'error' &&
+  r58f.getProperty('o2').status === 'error' && t58n.status === 'error' && r58f.getProperty('on').status === 'error',
+  'multi-output atomicity: missing key writes nothing; null result rejected (BF-09 lock)');
+var r58g = reg58();
+r58g.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 2 });
+r58g.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
+var s58g = SCHED.createScheduler(r58g);
+s58g.registerCalculation('c', { inputs: ['a'], outputs: ['o'], run: function (ctx) { return ctx.get('a') * 3; } });
+s58g.runCalculation('c');
+r58g.setCalculatedValue('o', 999, 'c'); /* forged provenance */
+s58g.runCalculation('c');
+r58g.registerProperty({ id: 'a2', classification: 'input', dataType: 'number', unit: 'kPa', defaultValue: 100 });
+r58g.registerProperty({ id: 'o3', classification: 'derived', dataType: 'number' });
+var seen58 = null, mutated58 = false;
+s58g.registerCalculation('cg', { inputs: ['a2'], outputs: ['o3'], run: function (ctx) {
+  if (!mutated58) { mutated58 = true; r58g.setValue('a2', 50); }
+  seen58 = ctx.getIn('a2', 'Pa');
+  return 1;
+} });
+s58g.runCalculation('cg');
+r58g.registerProperty({ id: 'oa', classification: 'derived', dataType: 'number' });
+s58g.registerCalculation('ca', { inputs: [], outputs: ['oa'],
+  run: function () { return Promise.reject(new Error('async boom')); } });
+var t58a2 = s58g.runCalculation('ca').trace;
+ok(r58g.getValue('o') === 6 && seen58 === 100000,
+  'forged-provenance write detected and corrected; getIn serves snapshot under mid-run mutation (BF-04 lock)');
+ok(t58a2.status === 'error' && r58g.getProperty('oa').status === 'error',
+  'async (rejecting) calculation fails synchronously as invalid value, rejection swallowed (BF-12 lock)');
+var r58h = reg58();
+r58h.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+r58h.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
+var s58h = SCHED.createScheduler(r58h);
+var boom58 = false;
+s58h.registerCalculation('c', { inputs: ['a'], outputs: ['o'],
+  run: function (ctx) { if (boom58) throw new Error('x'); return ctx.get('a'); } });
+s58h.runCalculation('c');
+for (var i58 = 0; i58 < 30; i58++) s58h.runCalculation('c');
+var tfOk58 = s58h.traceFor('o');
+boom58 = true;
+r58h.setValue('a', 2);
+s58h.runCalculation('c');
+var tfErr58 = s58h.traceFor('o');
+ok(tfOk58.status === 'ok' && tfErr58.status === 'error',
+  'traceFor returns latest run: ok survives skip flood, error shadows ok (BF-10 lock)');
 
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,

@@ -29,12 +29,14 @@
     return Number.isFinite(v) ? v : null; /* overflow/underflow (area→0) degrades to null, never Infinity/NaN (R5) */
   }
 
-  // Reynolds number for a liquid (density kg/m^3, viscosity mPa·s).
-  // Returns null for non-positive/non-finite viscosity or result —
-  // invalid viscosity must fail loudly, never silently substitute 1e-9.
-  function reynolds(flowM3h, diaMm, density, viscosityMillipascalSeconds) {
+  // Reynolds number for a liquid (density kg/m^3, viscosity Pa·s —
+  // the same unit pipePressureDrop/fluids use; BF-14 unified the
+  // former mPa·s signature with Formula F2). Returns null for
+  // non-positive/non-finite viscosity or result — invalid viscosity
+  // must fail loudly, never silently substitute 1e-9.
+  function reynolds(flowM3h, diaMm, density, viscosityPascalSeconds) {
     var v = pipeVelocity(flowM3h, diaMm);
-    var mu = strictNum(viscosityMillipascalSeconds) / 1000;           // Pa·s
+    var mu = strictNum(viscosityPascalSeconds);                       // Pa·s
     var rho = strictNum(density);
     if (v == null || !(mu > 0) || !Number.isFinite(mu) || !(rho > 0) || !Number.isFinite(rho)) return null;
     var re = (rho * v * (diaMm / 1000)) / mu;

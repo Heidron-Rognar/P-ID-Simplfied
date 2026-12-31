@@ -220,6 +220,10 @@
     }
     if (dim === 'temperature') {
       var c = fromUnit === '°C' ? v : (fromUnit === 'K' ? v - 273.15 : (v - 32) * 5 / 9);
+      /* Absolute temperatures below absolute zero are unphysical
+       * input, never a convertible value (BF-06). Tiny tolerance
+       * absorbs float landing exactly on -273.15. */
+      if (c < -273.15 - 1e-9) return { ok: false, error: 'convert: temperature below absolute zero' };
       var out = toUnit === '°C' ? c : (toUnit === 'K' ? c + 273.15 : c * 9 / 5 + 32);
       if (!Number.isFinite(out)) return { ok: false, error: 'convert: result overflow' };
       return { ok: true, value: out, fromUnit: fromUnit, toUnit: toUnit };
@@ -325,6 +329,9 @@
   /* Key-order-independent stringification for plain data, used for
    * enum matching and identical-value detection. */
   function stableStringify(v) {
+    /* -0 compares equal to 0 (documented equality, gap-7 lock): -0
+     * does not survive JSON persistence or snapshot cloning, so
+     * in-memory distinctness would drift across save/load. */
     if (v === null || typeof v !== 'object') return JSON.stringify(v);
     if (Array.isArray(v)) return '[' + v.map(stableStringify).join(',') + ']';
     return '{' + Object.keys(v).sort().map(function (k) {
@@ -435,7 +442,8 @@
       if (!rec) return null;
       return {
         id: rec.id, name: rec.name, description: rec.description, ownerId: clone(rec.ownerId),
-        dataType: rec.dataType, unit: rec.unit, unitSystem: rec.unitSystem, classification: rec.classification,
+        dataType: rec.dataType, unit: rec.unit, unitKind: rec.unitKind || 'absolute',
+        unitSystem: rec.unitSystem, classification: rec.classification,
         value: clone(rec.value), defaultValue: clone(rec.defaultValue),
         hasValue: rec.hasValue, hasDefault: rec.hasDefault,
         valueSource: rec.hasValue ? 'value' : (rec.hasDefault ? 'default' : 'none'),
@@ -517,7 +525,6 @@
           var depId = downs[i];
           if (visited[depId]) continue;
           visited[depId] = true;
-          queue.push(depId);
           var rec = props[depId];
           if (!rec) continue;
           if (rec.classification === 'derived' && rec.hasValue &&
@@ -525,6 +532,15 @@
             rec.status = 'stale';
             rec.statusReason = why;
             emit({ type: 'stale', id: depId, cause: changedId, status: rec.status, reason: why });
+            /* Recurse ONLY through nodes this call transitioned
+             * (BF-05): an already-stale node's downstream was fully
+             * propagated when it transitioned, and no path back to
+             * valid exists except a write that itself requires this
+             * node valid-or-not-applicable (STATUS_TRANSITIONS has
+             * no manual route to valid) — so re-walking stale
+             * subtrees on every write was pure O(downstream) waste
+             * compounding to O(n^2) over a scheduler run. */
+            queue.push(depId);
           }
         }
       }
@@ -561,6 +577,14 @@
       var dataType = def.dataType || 'any';
       if (DATA_TYPES.indexOf(dataType) < 0) {
         return { ok: false, error: 'dataType must be one of ' + DATA_TYPES.join(', ') };
+      }
+      /* unitKind marks temperature-difference quantities: values
+       * convert offset-free via convertDelta (a 5 K/°C difference is
+       * 9 °F, never the absolute-temperature 41 °F — BF-08).
+       * Default 'absolute' preserves prior behaviour. */
+      var unitKind = def.unitKind != null ? def.unitKind : 'absolute';
+      if (unitKind !== 'absolute' && unitKind !== 'delta') {
+        return { ok: false, error: 'unitKind must be "absolute" or "delta"' };
       }
       var unit = def.unit != null ? def.unit : null;
       if (unit !== null && !isKnownUnit(unit)) {
@@ -666,6 +690,7 @@
         ownerId: def.ownerId != null ? clone(def.ownerId) : null,
         dataType: dataType,
         unit: unit,
+        unitKind: unitKind,
         unitSystem: unit ? UNITS[unit].system : null,
         classification: def.classification,
         value: hasValue ? clone(def.value) : null,
@@ -714,7 +739,7 @@
       if (!rec.hasValue && !rec.hasDefault) return { ok: false, error: 'property "' + id + '" has no value to convert' };
       if (!rec.unit) return { ok: false, error: 'property "' + id + '" declares no unit to convert from' };
       var v = rec.hasValue ? rec.value : rec.defaultValue;
-      var conv = convert(v, rec.unit, targetUnit);
+      var conv = rec.unitKind === 'delta' ? convertDelta(v, rec.unit, targetUnit) : convert(v, rec.unit, targetUnit);
       if (!conv.ok) return { ok: false, error: 'cannot convert "' + id + '" from ' + rec.unit + ': ' + conv.error };
       return { ok: true, value: conv.value, unit: targetUnit, fromUnit: rec.unit, status: rec.status, statusReason: rec.statusReason, usable: rec.status === 'valid' };
     }

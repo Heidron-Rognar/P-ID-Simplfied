@@ -433,6 +433,23 @@ dependency order. The model assumptions, all enforced in code:
   (values/units/statuses), outputs written, and errors; capped at
   2000 records (oldest dropped). "How was this number obtained?"
   is answered from the trace, not from timestamps.
+- **Brute-force hardening (BF-04/BF-09..12, 2026-12-31).** Reading a
+  not-applicable input with no stored value is a guarded error
+  (never its defaultValue — no phantom zeros); not-applicable
+  outputs are never overwritten. `ctx.getIn` converts from the
+  attempt snapshot (delta properties — `unitKind: 'delta'` — convert
+  offset-free: 5 K/°C diff = 9 °F diff). Multi-output results
+  validate atomically before any write (null/undefined/non-finite/
+  Promise results write nothing; async run functions are refused
+  synchronously with rejections swallowed). Unregistering restores
+  each output's pre-registration dependencies, and runs re-assert
+  declared dependencies healed against external edits. The
+  unchanged-skip also verifies output values still equal what the
+  calculation last wrote (forged provenance is corrected).
+  `traceFor` returns the owning calculation's latest run
+  (ok/error); the 2000-trace cap evicts skipped traces before
+  ok/error ones. Registry stale propagation recurses only through
+  nodes it transitions (4000-chain scheduler run: ~1.5 s → ~0.1 s).
 
 ## A42. Operating-point bracket search; manual parallel-pump flows (2026-12-31)
 
