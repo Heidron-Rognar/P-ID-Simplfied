@@ -205,3 +205,59 @@ against the real modules before fixing.
   are fully-open K/Cv only; check valves pass either direction in
   the solver. Opening-%/closed states are Phase 5 feature work —
   logged here as a known limitation, not changed in this batch.
+
+## Hydrogen tertiary round 3 batch E (2026-12-31, §14) — solver integrity
+
+Audited commit `6d1b105`; every claim re-probed on real modules.
+Several findings were leftovers/regressions of the Sonnet batches.
+
+- **SIM-01 Parallel totals broke under connection-id reordering.**
+  Batch-A one-path totals summed junction tees' whole-element
+  evaluations (lowest-id velocity source) while the solver charges
+  branch-end junction K at exact end edges: probe netPa −4,287 Pa
+  at solved head equality (Hydrogen: −28.3 kPa, geometry-dependent).
+  Fix: totals exclude junction elements and add branch[0]'s two
+  solver-consistent junction-end charges. A39 amended. Lock: §14.
+- **SIM-02 Solver vs final-evaluation velocity rules diverged.**
+  `evaluatePath` used first-traversal-edge velocity,
+  `evaluateAtFlow` lowest-id: mixed-DN loop (DN100/DN25) solved
+  then rejected 'residual too large'. Fix: evaluatePath uses the
+  lowest-id incident path edge (A38 everywhere). Lock: §14.
+- **SIM-03 `solveForNetHead` fabricated branch flows.** Endpoint
+  clamps (lo/hi) returned finite flows for deadheaded/
+  out-of-range branches; flow-weighted residual masked them.
+  Hydrogen's exact numbers did not reproduce (geometry-dependent)
+  but the clamp mechanism is in the code. Fix: NaN outside the
+  bracket (netHead increases with Q); callers fail explicitly
+  ('cannot evaluate...'); depicted ranges never extrapolated.
+  CRIT-02 lock updated to the new explicit reason. Lock: §14.
+- **SIM-04 Disconnected circuits polluted solved totals.**
+  `finishSolved` evaluated ALL items at the solved flow (probe:
+  netPa −4.22 MPa from a second loop). Fix: non-focus pipes/
+  components marked skipped 'outside the solved circuit', totals
+  retotaled over the focus circuit. Lock: §14.
+- **SIM-05 Manual parallel fallback claimed reconciliation.**
+  Failed branch split applied the stated total to every pipe
+  (mass broken) while the totals warning claimed reconciliation;
+  the thetaFlowsAt-null path warned not at all. Fix:
+  thetaSplitFailed tracking + honest wording. Lock: §14.
+- **SIM-06 2-node theta misreported 'no pump'.** Pump/chiller as
+  junctions are sliced from every evalUids. Fix: junctions
+  resolving to non-tee equipment types are explicitly unsupported
+  ('not a tee junction'). Lock: §14.
+- **SIM-07 Placeholder flow leaked on failed solve at flow 0.**
+  Batch-A substitution presented ok:true at 1 m³/h. Fix: failed
+  solve with stated flow ≤ 0 returns the zero-flow error plus the
+  solve reason. Lock: §14.
+- **SIM-08 Plain-{} maps crashed on prototype uids.** 'toString'/
+  'constructor'/'valueOf' threw TypeError in computeSystem.
+  Fix: Object.create(null) for every uid/connection-id map in
+  sim.js. Lock: §14.
+- **SIM-09 Odd-port pumps unverified silently.** pumpSign/
+  flowSigns hardcode suction/discharge; ISO/legacy pump symbols
+  (port-1/port-2, n/s/w/e) default +1. (Hydrogen's example symbol
+  iso-x5101 does not exist; iso-2301 used.) Fix: explicit warning
+  when a pump's incident ports lack 'discharge'. Lock: §14.
+- **SIM-10 Cumulative curve rise evaded monotonicity.** Adjacent-
+  only tolerance passed 50 × +0.04 m drift (+20% head). Fix:
+  running-minimum comparison in pumpCurveProblem. Lock: §14.

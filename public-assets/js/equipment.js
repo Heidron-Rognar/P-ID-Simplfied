@@ -178,10 +178,15 @@
       var maxH = 0;
       pts.forEach(function (p) { if (p.hM > maxH) maxH = p.hM; });
       var tol = Math.max(0.05, maxH * 0.001);
+      /* Compare against the RUNNING MINIMUM, not just the previous
+       * point: adjacent-only checks miss a curve that climbs slowly
+       * over many points (50 x +0.04 m passed undetected, SIM-10). */
+      var minH = pts[0].hM;
       for (var pi = 1; pi < pts.length; pi++) {
-        if (pts[pi].hM > pts[pi - 1].hM + tol) {
+        if (pts[pi].hM > minH + tol) {
           return 'depicted pump curve head must not increase with flow (non-monotonic curve — operating point would be ambiguous)';
         }
+        if (pts[pi].hM < minH) minH = pts[pi].hM;
       }
       return null;
     }

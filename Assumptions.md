@@ -356,10 +356,11 @@ to the junction end in both solver and reporting paths.
 In a parallel section, reported totals (pipe/component/pump/net)
 describe ONE path — trunk + first branch — so the net balance
 reconciles along a single route; summing both branches and both
-parallel pump heads double-counted (Sonnet audit F04). Junction tee
-losses enter totals via the tee component evaluation (solver path
-heads charge junction K separately — the two views can differ
-slightly by velocity source). `flowSignsByConnection` reports signed
+parallel pump heads double-counted (Sonnet audit F04). Junction
+losses in totals are the solver's branch-end junction charges at
+the exact end-edge velocities (junction elements' whole-element
+evaluations are excluded), so solved totals reconcile regardless
+of connection-id order (Hydrogen round 3 SIM-01). `flowSignsByConnection` reports signed
 flow direction per connection (+1 = fromEl→toEl) from topology
 traversal oriented by the first pump's discharge port; flow
 animation uses it instead of drawing order. Only true liquid lines

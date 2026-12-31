@@ -1776,8 +1776,8 @@ var parFab = SIM.computeSystem([
    { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' }],
   Object.assign({}, topoBase12, { solveOperatingPoint: true }));
 ok(parFab.ok && parFab.operatingPoint && parFab.operatingPoint.solved === false &&
-  /residual|final evaluation/.test(parFab.operatingPoint.reason || ''),
-  'fabricated parallel-pumps point below depicted curve range rejected by residual check (CRIT-02 residual)');
+  /cannot evaluate|residual|final evaluation/.test(parFab.operatingPoint.reason || ''),
+  'fabricated parallel-pumps point below depicted curve range rejected explicitly — never extrapolated (CRIT-02, mechanism updated SIM-03)');
 
 
 /* 12b. Tertiary audit batch 2 — deps hostile input, editor load/save, deploy sync. */
@@ -2142,6 +2142,83 @@ if (savedXml13D === undefined) delete global.XMLSerializer; else global.XMLSeria
 ok(attrOut13.indexOf('CC BY-SA 4.0') >= 0 && attrOut13.indexOf('ISO 10628-2') >= 0 &&
   attrOut13.indexOf('<svg/>') >= 0,
   'SVG export carries the CC BY-SA attribution for the ISO symbol artwork (Sonnet Medium)');
+
+
+/* 14. Hydrogen tertiary round 3 batch E — solver integrity (SIM-01..10). */
+var sim02Items14 = [tEdge13('c10', 'elP', 'discharge', 'elV', 'in', 10, 'DN100'), tEdge13('c2', 'elV', 'out', 'elP', 'suction', 10, 'DN25')];
+var sim02Els14 = [{ uid: 'elP', symbolId: 'centrifugal-pump' }, { uid: 'elV', symbolId: 'globe-valve' }];
+var sim02Res14 = SIM.computeSystem(sim02Items14, sim02Els14, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var sim02ValveSolved14 = (sim02Res14.components || []).filter(function (c) { return c.uid === 'elV'; })[0];
+var sim02Manual14 = SIM.computeSystem(sim02Items14, sim02Els14, Object.assign({}, topoBase12, { flowM3h: sim02Res14.operatingPoint.flowM3h }));
+var sim02ValveManual14 = (sim02Manual14.components || []).filter(function (c) { return c.uid === 'elV'; })[0];
+ok(sim02Res14.operatingPoint.solved && sim02ValveSolved14 && sim02ValveManual14 &&
+  Math.abs(sim02ValveSolved14.pressureDropPa - sim02ValveManual14.pressureDropPa) < sim02ValveManual14.pressureDropPa * 0.01,
+  'solver and final evaluation use the same velocity source at mixed-DN components (SIM-02)');
+var sim01Items14 = [
+  tEdge13('b1a', 'el2', 'out', 'el5', 'in', 5, 'DN40'), tEdge13('b1b', 'el5', 'out', 'el3', 'in', 5, 'DN40'),
+  tEdge13('b2a', 'el2', 'out', 'el4', 'in', 5, 'DN40'), tEdge13('b2b', 'el4', 'out', 'el3', 'in', 5, 'DN40'),
+  tEdge13('t1', 'el3', 'out', 'el1', 'suction', 5, 'DN50'), tEdge13('a0', 'el1', 'discharge', 'el2', 'in', 5, 'DN50')];
+var sim01Res14 = SIM.computeSystem(sim01Items14,
+  [{ uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'el2', symbolId: 'tee' }, { uid: 'el3', symbolId: 'tee' },
+   { uid: 'el4', symbolId: 'chiller' }, { uid: 'el5', symbolId: 'heat-exchanger' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(sim01Res14.operatingPoint.solved && Math.abs(sim01Res14.totals.netPa) < 1,
+  'parallel totals reconcile regardless of connection-id order at junctions (SIM-01)');
+var sim03Res14 = SIM.computeSystem([
+  tEdge13('b1a', 'el10', 'out', 'el1', 'suction', 60), tEdge13('b1b', 'el1', 'discharge', 'el11', 'in', 60),
+  tEdge13('b2a', 'el10', 'out', 'el2', 'suction', 60), tEdge13('b2b', 'el2', 'discharge', 'el11', 'in', 60),
+  tEdge13('t1', 'el11', 'out', 'el4', 'in', 5), tEdge13('t2', 'el4', 'out', 'el10', 'in', 5)],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump', eng: { ratedHeadM: 50 } },
+   { uid: 'el2', symbolId: 'centrifugal-pump', eng: { ratedHeadM: 2 } },
+   { uid: 'el4', symbolId: 'wye-strainer' }, { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(sim03Res14.operatingPoint.solved === false && /cannot evaluate/.test(sim03Res14.operatingPoint.reason || ''),
+  'unreachable junction head for a weak parallel branch fails explicitly, never fabricates a flow (SIM-03)');
+var sim04Res14 = SIM.computeSystem([
+  tEdge13('c1', 'el1', 'discharge', 'el2', 'in', 10, 'DN50'), tEdge13('c2', 'el2', 'out', 'el1', 'suction', 10, 'DN50'),
+  tEdge13('c3', 'el3', 'out', 'el4', 'in', 5, 'DN25'), tEdge13('c4', 'el4', 'out', 'el3', 'in', 5, 'DN25')],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'el2', symbolId: 'chiller' },
+   { uid: 'el3', symbolId: 'globe-valve' }, { uid: 'el4', symbolId: 'gate-valve' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var sim04C3 = (sim04Res14.pipe.results || []).filter(function (r) { return r.id === 'c3'; })[0];
+ok(sim04Res14.operatingPoint.solved && Math.abs(sim04Res14.totals.netPa) < 1 &&
+  sim04C3 && sim04C3.skipped && /outside the solved circuit/.test(sim04C3.skipReason || ''),
+  'solved totals exclude disconnected circuits (SIM-04)');
+var sim05Res14 = SIM.computeSystem(thetaItems13,
+  [{ uid: 'el1', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 5, hM: 20 }, { qM3h: 20, hM: 8 }] } },
+   { uid: 'el2', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 5, hM: 20 }, { qM3h: 20, hM: 8 }] } },
+   { uid: 'el4', symbolId: 'wye-strainer' }, { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' }],
+  Object.assign({}, topoBase12, { flowM3h: 4 }));
+ok(sim05Res14.warnings.some(function (w) { return /mass not conserved/.test(w); }) &&
+  !sim05Res14.warnings.some(function (w) { return /net balance reconciles along that path/.test(w); }),
+  'failed manual branch split warns honestly instead of claiming reconciliation (SIM-05)');
+var sim06Res14 = SIM.computeSystem([
+  tEdge13('c1', 'el1', 'discharge', 'el2', 'in', 10), tEdge13('c2', 'el2', 'out', 'el1', 'suction', 10),
+  tEdge13('c3', 'el1', 'discharge', 'el2', 'in', 10)],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'el2', symbolId: 'chiller' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(sim06Res14.operatingPoint.solved === false && /not a tee junction/.test(sim06Res14.operatingPoint.reason || ''),
+  'pump/load used as a parallel junction is rejected explicitly, not misreported as no pump (SIM-06)');
+var sim07Res14 = SIM.computeSystem([
+  tEdge13('c1', 'el1', 'out', 'el2', 'in', 10), tEdge13('c2', 'el2', 'out', 'el1', 'in', 10)],
+  [{ uid: 'el1', symbolId: 'globe-valve' }, { uid: 'el2', symbolId: 'gate-valve' }],
+  Object.assign({}, topoBase12, { flowM3h: 0, solveOperatingPoint: true }));
+ok(sim07Res14.ok === false && /positive volumetric flow/.test(sim07Res14.error || '') && /not solved/.test(sim07Res14.error || ''),
+  'failed solve at flow 0 returns the zero-flow error, never placeholder numbers (SIM-07)');
+var sim08Res14 = SIM.computeSystem([
+  tEdge13('c1', 'toString', 'discharge', 'constructor', 'in', 10), tEdge13('c2', 'constructor', 'out', 'toString', 'suction', 10)],
+  [{ uid: 'toString', symbolId: 'centrifugal-pump' }, { uid: 'constructor', symbolId: 'chiller' }], topoBase12);
+ok(sim08Res14.ok && sim08Res14.totals.pumpRisePa > 0,
+  'prototype-named uids (toString/constructor) compute instead of throwing (SIM-08)');
+var sim09Res14 = SIM.computeSystem([
+  tEdge13('c1', 'elP', 'port-2', 'elC', 'in', 10), tEdge13('c2', 'elC', 'out', 'elP', 'port-1', 10)],
+  [{ uid: 'elP', symbolId: 'iso10628-iso-2301', engType: 'pump-centrifugal' }, { uid: 'elC', symbolId: 'chiller' }], topoBase12);
+ok(sim09Res14.warnings.some(function (w) { return /no discharge\/suction-named ports/.test(w); }),
+  'pumps on symbols without suction/discharge ports warn that direction is unverified (SIM-09)');
+var driftPts14 = [];
+for (var di14 = 0; di14 <= 50; di14++) driftPts14.push({ qM3h: di14, hM: 10 + di14 * 0.04 });
+ok(/non-monotonic/.test(EQUIP.pumpCurveProblem({ curveSource: 'points', pumpCurvePoints: driftPts14 }) || ''),
+  'slow cumulative head rise across many points is still non-monotonic (SIM-10)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
