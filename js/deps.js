@@ -964,6 +964,13 @@
         rec.status = 'stale';
         rec.statusReason = 'dependencies changed';
         emit({ type: 'stale', id: id, cause: id, status: rec.status, reason: 'dependencies changed' });
+        /* The wave must continue downstream: a valid dependent
+         * behind this newly-stale node would otherwise keep
+         * claiming freshness (10x audit round 5 — every other
+         * self-staling path already propagates; this one forgot.
+         * Scheduler unregisterCalculation reaches it via baseline
+         * restore). */
+        propagateStale(id);
       }
       flushEvents();
       return { ok: true, property: copyOf(rec) };

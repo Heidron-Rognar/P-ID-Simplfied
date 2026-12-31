@@ -47,9 +47,10 @@
  * unit) converts from the snapshot (temperature-difference inputs
  * convert offset-free). Arithmetic mixing units must use getIn
  * explicitly; the scheduler cannot verify a calc author's intent,
- * and the trace records the units actually read. Reading an input
- * that is not-applicable with no stored value is an error — the
- * scheduler never invents one from a default.
+ * and the trace records the units actually read. A declared input
+ * that is not-applicable with no stored value refuses the run
+ * before it starts (and ctx.get guards reads defensively) — the
+ * scheduler never invents a value from a default.
  */
 (function (global) {
   'use strict';
@@ -301,6 +302,15 @@
         if (!irec) return finish('skipped', 'input "' + calc.inputs[ii] + '" is not registered');
         if (irec.status !== 'valid' && irec.status !== 'not-applicable') {
           return finish('skipped', 'input "' + calc.inputs[ii] + '" is ' + irec.status);
+        }
+        /* BF-04 at declaration level (10x audit R5): a declared
+         * input that is not-applicable with no stored value can
+         * never satisfy this calculation's contract — refuse
+         * before running, even if the run function would not read
+         * it. The ctx.get read guard remains as defence in depth
+         * for inputs mutated mid-run. */
+        if (irec.status === 'not-applicable' && !irec.hasValue) {
+          return finish('skipped', 'input "' + calc.inputs[ii] + '" is not-applicable with no stored value');
         }
       }
       /* 2b. A not-applicable output is never overwritten (BF-04):

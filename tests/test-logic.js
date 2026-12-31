@@ -3634,7 +3634,7 @@ for (var j57 = 1; j57 <= 50; j57++) if (reg57b.getProperty('r' + j57).status ===
 ok(stale57 === 50, 'stale cascade intact after transition-only propagation (BF-05 lock)');
 
 /* §58 Brute-force BF-04/09/10/11/12 (scheduler): not-applicable
- * inputs with no stored value refuse to be read (no phantom
+ * inputs with no stored value refuse the run (no phantom
  * defaults); not-applicable outputs are never overwritten;
  * unregister restores dependency baselines; external dependency
  * drops heal on run; multi-output results validate atomically
@@ -3653,9 +3653,10 @@ r58a.registerProperty({ id: 'opt2', classification: 'input', dataType: 'number',
 r58a.registerProperty({ id: 'o2', classification: 'derived', dataType: 'number' });
 s58a.registerCalculation('c2', { inputs: ['opt2'], outputs: ['o2'], run: function (ctx) { return ctx.get('opt2') * 2; } });
 var t58b = s58a.runCalculation('c2').trace;
-ok(t58a.status === 'error' && r58a.getProperty('o').status === 'error' &&
+ok(t58a.status === 'skipped' && /no stored value/.test(t58a.reason) &&
+  r58a.getProperty('o').status === 'missing' && !r58a.getProperty('o').hasValue &&
   t58b.status === 'ok' && r58a.getValue('o2') === 6,
-  'n/a input without stored value refuses phantom default; stored n/a value readable (BF-04 lock)');
+  'n/a input without stored value refused before run (no phantom default); stored n/a value readable (BF-04 lock, audit R5)');
 var r58c = reg58();
 r58c.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 2 });
 r58c.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
@@ -3774,6 +3775,40 @@ ok(DEPS.convert(1, 'mm', 'kPa').ok === false && DEPS.convert(1, 'nope', 'm').ok 
   DEPS.convert('x', 'mm', 'm').ok === false && DEPS.convert(1, '°C', 'mm').ok === false,
   'dimension mismatches and junk values error, never coerce (R11 lock)');
 
+/* §59 10x audit R5 — freshness waves from dependency-list changes,
+ * and declaration-level not-applicable refusal: setDependencies
+ * stales its node AND valid dependents (scheduler unregister hits
+ * this via baseline restore); a declared n/a-without-stored-value
+ * input refuses the run even when the run function never reads it. */
+var r59a = reg58();
+r59a.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+r59a.registerProperty({ id: 'b', classification: 'derived', dataType: 'number', dependsOn: ['a'] });
+r59a.registerProperty({ id: 'c', classification: 'derived', dataType: 'number', dependsOn: ['b'] });
+r59a.setCalculatedValue('b', 2, 'x59');
+r59a.setCalculatedValue('c', 3, 'x59');
+var sd59 = r59a.setDependencies('b', []);
+ok(sd59.ok && r59a.getProperty('b').status === 'stale' && r59a.getProperty('c').status === 'stale',
+  'setDependencies stales the node and its valid dependents (R5 lock)');
+var r59b = reg58();
+r59b.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 2 });
+r59b.registerProperty({ id: 'b', classification: 'derived', dataType: 'number' });
+r59b.registerProperty({ id: 'c', classification: 'derived', dataType: 'number' });
+var s59b = SCHED.createScheduler(r59b);
+s59b.registerCalculation('cb', { inputs: ['a'], outputs: ['b'], run: function (ctx) { return ctx.get('a') * 2; } });
+s59b.registerCalculation('cc', { inputs: ['b'], outputs: ['c'], run: function (ctx) { return ctx.get('b') + 1; } });
+s59b.runAll();
+s59b.unregisterCalculation('cb');
+ok(r59b.getProperty('b').status === 'stale' && r59b.getProperty('c').status === 'stale',
+  'unregistering an owner stales downstream valid outputs (R5 lock)');
+var r59c = reg58();
+r59c.registerProperty({ id: 'opt', classification: 'input', dataType: 'number', defaultValue: 0, status: 'not-applicable' });
+r59c.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 5 });
+r59c.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
+var s59c = SCHED.createScheduler(r59c);
+s59c.registerCalculation('c', { inputs: ['a', 'opt'], outputs: ['o'], run: function (ctx) { return ctx.get('a') + 1; } });
+var t59c = s59c.runCalculation('c').trace;
+ok(t59c.status === 'skipped' && /no stored value/.test(t59c.reason) && r59c.getProperty('o').status !== 'valid',
+  'declared n/a input without stored value refuses run even if unread (R5 lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

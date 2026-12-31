@@ -104,3 +104,29 @@ code, verified via git history) — a valid dependent behind a
 node manually set missing can survive; documented in the
 `propagateStale` comment. §57 cascade lock retained, now
 asserting the full-BFS cascade.
+
+**Addendum — 10x pre-merge audit round 5 (two freshness holes):**
+scheduler churn fuzz (200 trials × 30 steps: pure/throwing/garbage/
+undeclared-read calcs, forged writes, input n/a toggles, calc
+unregister/re-register) found two violations of "valid output ⇒
+declared inputs fresh":
+1. `setDependencies` staled its node on a dependency-list change
+   but never propagated — valid dependents survived behind the
+   newly-stale node. Reachable via scheduler `unregisterCalculation`
+   baseline restore (the fuzz's trigger) and any host
+   `setDependencies` call. Long-standing mainline behavior (via
+   PR #33 merge), not a BF regression. Fixed: propagate after
+   self-staling, matching every other self-staling path.
+   `healDeps` only calls it on actual dep changes, so no
+   scheduler self-staling spam.
+2. A declared input that is not-applicable with no stored value
+   only refused at read time (BF-04 ctx.get guard); a calc that
+   declared but never read it still produced valid output. Fixed:
+   freshness step refuses before the run (`skipped`, consistent
+   with other freshness blocks); read guard kept as defence in
+   depth for mid-run mutation. §58 phantom lock updated to the
+   skipped semantics (output now 'missing', never written).
+Locks §59 (setDependencies wave, unregister wave, declared-unread
+refusal). Both fuzzes BAD=0 after fixes (propagation fuzz extended
+with a setDependencies op; scheduler fuzz attribution uses
+per-incarnation calc ids).
