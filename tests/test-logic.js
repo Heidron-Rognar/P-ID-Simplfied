@@ -2647,6 +2647,38 @@ delUndoEd21.undo();
 ok(delMid21 && delUndoEd21.elements.length === 2 && delUndoEd21.connections.length === 1 && !!delUndoEd21.getElement('a'),
   'deleting an element removes its connections; undo restores element and connections together (R9 lock)');
 
+/* §22 Audit round 10 — solver adversarial topologies: closed rings solve,
+ * multi-circuit and degenerate-curve cases refuse honestly with reasons. */
+function tEdge22(id, a, pa, b, pb) {
+  return { id: id, sizeDN: 'DN50', floating: false, system: 'process', fromEl: a, fromPort: pa, toEl: b, toPort: pb,
+    points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] };
+}
+var ring22 = SIM.computeSystem([
+  tEdge22('c1', 'p1', 'discharge', 'a', 'in'),
+  tEdge22('c2', 'a', 'out', 'b', 'in'),
+  tEdge22('c3', 'b', 'out', 'p1', 'suction')],
+  [{ uid: 'p1', symbolId: 'centrifugal-pump' }, { uid: 'a', symbolId: 'globe-valve' }, { uid: 'b', symbolId: 'chiller' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(ring22.ok && ring22.operatingPoint.solved && Math.abs(ring22.totals.netPa) < 5,
+  'closed-ring circuit solves with ~zero residual head (R10 lock)');
+var islands22 = SIM.computeSystem([
+  tEdge22('c1', 'p1', 'discharge', 'a', 'in'), tEdge22('c2', 'a', 'out', 'p1', 'suction'),
+  tEdge22('c3', 'p2', 'discharge', 'b', 'in'), tEdge22('c4', 'b', 'out', 'p2', 'suction')],
+  [{ uid: 'p1', symbolId: 'centrifugal-pump' }, { uid: 'a', symbolId: 'globe-valve' },
+   { uid: 'p2', symbolId: 'centrifugal-pump' }, { uid: 'b', symbolId: 'globe-valve' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(islands22.ok && islands22.operatingPoint && !islands22.operatingPoint.solved &&
+  /multiple separate/.test(islands22.operatingPoint.reason || ''),
+  'two independent pump circuits: manual evaluates, solve refuses with an explicit reason (R10 lock)');
+var dupCurve22 = SIM.computeSystem([
+  tEdge22('c1', 'p1', 'discharge', 'a', 'in'), tEdge22('c2', 'a', 'out', 'p1', 'suction')],
+  [{ uid: 'p1', symbolId: 'centrifugal-pump', eng: { curveSource: 'points',
+    pumpCurvePoints: [{ qM3h: 30, hM: 20 }, { qM3h: 0, hM: 40 }, { qM3h: 30, hM: 25 }, { qM3h: 15, hM: 33 }] } },
+   { uid: 'a', symbolId: 'globe-valve' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(dupCurve22.ok && dupCurve22.operatingPoint && !dupCurve22.operatingPoint.solved,
+  'depicted curve with duplicate-q points refuses to solve instead of guessing (R10 lock)');
+
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
