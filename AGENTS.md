@@ -17,6 +17,15 @@ map onto the property map in `Research.md`; do not hardcode
 HVAC-specific relationships into the engine core, and do not embed
 dependency logic in canvas components.
 
+## Working principle: KISS
+
+Keep it simple. Prefer the smallest change that solves the stated
+problem: no speculative generality, no new abstractions or
+dependencies, no features beyond the current phase's scope. Plain
+HTML/CSS/JS with no build step stays that way unless the user
+explicitly agrees otherwise. If two approaches work, take the simpler
+one — and if a design needs a long explanation, simplify the design.
+
 ## Repo facts
 
 - Plain HTML/CSS/JS. No build step, no dependencies.
