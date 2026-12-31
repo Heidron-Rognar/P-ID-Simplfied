@@ -274,7 +274,11 @@
         outputs: calc.outputs.slice(),
         get: function (pid) {
           if (!inputsSet[pid]) throw new Error('calculation "' + calc.id + '" requested undeclared input "' + safeLabel(pid) + '"');
-          return clonePlain(registry.getValue(pid));
+          /* Serve the attempt snapshot (audit A4): the trace then
+           * records exactly the values used, even if a purity-
+           * violating run function mutates the registry mid-run.
+           * (getIn below delegates to the registry's live converter.) */
+          return clonePlain(trace.inputs[pid].value);
         },
         getIn: function (pid, unit) {
           if (!inputsSet[pid]) throw new Error('calculation "' + calc.id + '" requested undeclared input "' + safeLabel(pid) + '"');

@@ -3230,6 +3230,40 @@ sched42.runAll();
 ok(runs42 === 2 && reg42.getProperty('out').status === 'valid',
   'equal-value setValue is a registry no-op (unchanged) so the scheduler skip is exact, never stale (A3 lock)');
 
+/* §43 Phase 3 audit A4 — mid-run mutation: a registry write during
+ * runAll stales dependents, and the scheduler freshness-skips them
+ * in that pass (never marking stale-data results valid); the next
+ * pass converges. ctx.get serves the attempt snapshot so traces
+ * record exactly the values used. */
+var reg43 = DEPS.createRegistry();
+reg43.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+reg43.registerProperty({ id: 'b', classification: 'derived', dataType: 'number' });
+reg43.registerProperty({ id: 'c', classification: 'derived', dataType: 'number' });
+var sched43 = SCHED.createScheduler(reg43);
+var bumped43 = false;
+reg43.subscribe(function (ev) {
+  if (ev.type === 'calculated' && ev.id === 'b' && !bumped43) { bumped43 = true; reg43.setValue('a', 100); }
+});
+sched43.registerCalculation('bc', { inputs: ['a'], outputs: ['b'], run: function (c) { return c.get('a') + 1; } });
+sched43.registerCalculation('cc', { inputs: ['a', 'b'], outputs: ['c'], run: function (c) { return c.get('a') + c.get('b'); } });
+sched43.runAll();
+var midRun43 = reg43.getValue('b') === 2 && reg43.getValue('c') === null;
+sched43.runAll();
+ok(midRun43 && reg43.getValue('b') === 101 && reg43.getValue('c') === 201,
+  'mid-run invalidation freshness-skips downstream in-pass, then converges next pass (A4 lock)');
+var reg43b = DEPS.createRegistry();
+reg43b.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+reg43b.registerProperty({ id: 'b', classification: 'derived', dataType: 'number' });
+var sched43b = SCHED.createScheduler(reg43b);
+sched43b.registerCalculation('bc', { inputs: ['a'], outputs: ['b'], run: function (c) {
+  var first = c.get('a');
+  reg43b.setValue('a', 50);
+  return first * 1000 + c.get('a');
+} });
+var trace43b = sched43b.runCalculation('bc').trace;
+ok(trace43b.inputs.a.value === 1 && reg43b.getValue('b') === 1001,
+  'ctx.get serves the attempt snapshot: trace records exactly the values used (A4 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
