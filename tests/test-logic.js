@@ -3227,8 +3227,8 @@ ok(runs42 === 2 && reg42.getValue('out').x.y === 2,
   'deep value change always re-runs (unchanged-skip can never stale-skip a real change) (A3 lock)');
 reg42.setValue('inp', { x: { y: 2 } });
 sched42.runAll();
-ok(runs42 === 3,
-  'equal-value setValue stales output at registry layer; scheduler reruns instead of trusting equal snapshots (A3 lock)');
+ok(runs42 === 2 && reg42.getProperty('out').status === 'valid',
+  'equal-value setValue is a registry no-op (unchanged) so the scheduler skip is exact, never stale (A3 lock)');
 
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
