@@ -111,7 +111,7 @@
       concentration: params.glycolVolPct != null ? safeNum(params.glycolVolPct) / 100 : undefined });
     if (!props.ok) return { ok: false, error: props.error, results: [], warnings: warnings };
     var flowM3h = safeNum(params.flowM3h);
-    if (!(flowM3h > 0)) {
+    if (!(flowM3h > 0) || !Number.isFinite(flowM3h)) { /* Infinity is not a settable flow (audit R16) */
       return { ok: false, error: 'Set a positive volumetric flow (m³/h) to run the live simulation.',
         results: [], warnings: warnings };
     }

@@ -2826,6 +2826,17 @@ ok(FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 0n })
   /60 mass%/.test(FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 0.6 }).error),
   'glycol concentration rejects BigInt/Symbol and the >60 mass% corner honestly (R15 lock)');
 
+/* §29 Audit round 16 — sim parameter boundaries: every knob rejects
+ * nonsense honestly; Infinity flow must not slip the positive-flow gate. */
+var infFlow29 = SIM.computeConnections(solveItems,
+  Object.assign({}, topoBase12, { flowM3h: Infinity }));
+ok(infFlow29.ok === false && /positive volumetric flow/.test(infFlow29.error),
+  'flowM3h=Infinity is rejected like NaN/≤0, not echoed into results (R16 lock)');
+ok(SIM.computeConnections(solveItems, Object.assign({}, topoBase12, { temperatureC: 100 })).ok === true &&
+  SIM.computeConnections(solveItems, Object.assign({}, topoBase12, { temperatureC: 101 })).ok === false &&
+  SIM.computeConnections(solveItems, Object.assign({}, topoBase12, { fluidId: 'ethylene-glycol', glycolVolPct: 61 })).ok === false,
+  'temperature table edge (100 ok / 101 rejected) and glycol% >60 rejected (R16 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
