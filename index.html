@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>P&ID Simplified — Piping &amp; Instrumentation Diagram Editor</title>
-<link rel="stylesheet" href="css/style.css?v=20261231-live-sim">
+<link rel="stylesheet" href="css/style.css?v=20261231-tertiary-v2">
 </head>
 <body>
 <header class="topbar">
@@ -89,7 +89,7 @@
       <select id="component-filter" aria-label="Filter by component type" title="Filter by component type"><option value="All">All components</option></select>
     </div>
     <div id="palette"></div>
-    <p class="palette-foot">ISA-style basic symbols. Drag onto the sheet or click to place.</p>
+    <p class="palette-foot">500 symbols: curated, ISO 10628, Equinor, and legacy libraries. Drag onto the sheet or click to place.</p>
   </aside>
 
   <section class="canvas-panel">
@@ -111,8 +111,9 @@
           <option value="refrigerant">Refrigerant</option>
         </select>
       </label>
+      <label>Glycol <input type="range" id="sim-glycol" min="0" max="60" step="1" value="30" aria-label="Glycol concentration vol% (EG/PG only)"><output id="sim-glycol-out">30 vol%</output></label>
       <label>Temp <input type="range" id="sim-temp" min="0" max="90" step="1" value="20" aria-label="Fluid temperature °C"><output id="sim-temp-out">20 °C</output></label>
-      <label>Flow <input type="range" id="sim-flow" min="0" max="50" step="0.5" value="10" aria-label="Volumetric flow m³/h"><output id="sim-flow-out">10 m³/h</output></label>
+      <label>Flow <input type="range" id="sim-flow" min="0" max="200" step="0.5" value="10" aria-label="Volumetric flow m³/h"><output id="sim-flow-out">10 m³/h</output></label>
       <label>Roughness
         <select id="sim-rough" aria-label="Pipe roughness mm">
           <option value="0.0015">Drawn tubing · 0.0015 mm</option>
@@ -143,17 +144,19 @@
   </aside>
 </main>
 
-<script src="js/symbols.js"></script>
-<script src="js/legacy-symbols.js"></script>
-<script src="js/equinor-symbols.js"></script>
-<script src="js/iso10628-symbols.js"></script>
-<script src="js/routing.js?v=20261215-dimensions-dn"></script>
-<script src="js/editor.js?v=20261231-audit-v1"></script>
-<script src="js/calc.js"></script>
-<script src="js/fluids.js?v=20261231-pump-curve-v1"></script>
-<script src="js/equipment.js?v=20261231-audit-v1"></script>
-<script src="js/sim.js?v=20261231-fittings-v1"></script>
-<script src="js/deps.js?v=20261231-deps-v5"></script>
-<script src="js/app.js?v=20261231-audit-v1"></script>
+<script src="js/symbols.js?v=20261231-tertiary-v2"></script>
+<script src="js/legacy-symbols.js?v=20261231-tertiary-v2"></script>
+<script src="js/equinor-symbols.js?v=20261231-tertiary-v2"></script>
+<script src="js/iso10628-symbols.js?v=20261231-tertiary-v2"></script>
+<script src="js/routing.js?v=20261231-tertiary-v5"></script>
+<script src="js/editor.js?v=20261231-tertiary-v5"></script>
+<script src="js/calc.js?v=20261231-tertiary-v7"></script>
+<script src="js/fluids.js?v=20261231-tertiary-v6"></script>
+<script src="js/equipment.js?v=20261231-tertiary-v9"></script>
+<script src="js/sim.js?v=20261231-tertiary-v8"></script>
+<script src="js/deps.js?v=20261231-tertiary-v7"></script>
+<script src="js/graph.js?v=20261231-graph-v2"></script>
+<script src="js/scheduler.js?v=20261231-sched-v8"></script>
+<script src="js/app.js?v=20261231-tertiary-v6"></script>
 </body>
 </html>

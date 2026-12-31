@@ -1,0 +1,1315 @@
+/* Live-simulation demonstrator — single-circuit parametric hydraulics.
+ *
+ * Pure and DOM-free (window.PID_SIM / module.exports). This is the first
+ * slice of the Phase 1–3 path (see README/AGENTS): it applies ONE stated
+ * volumetric flow to every completed pipe connection in the drawing and
+ * computes, per connection, route length (from the derived route
+ * polyline), velocity, Reynolds number, Darcy friction factor, and
+ * Darcy–Weisbach pressure drop for the selected fluid at the selected
+ * temperature. With params.solveOperatingPoint it additionally solves the
+ * operating point (parametric or user-depicted pump curves, see
+ * js/equipment.js) for supported single-circuit patterns — a series
+ * path/cycle with any number of pumps, or one parallel section (trunk
+ * pumps with passive branches, or parallel branch pumps) — by nested
+ * bisection; the manual stated flow remains the fallback and is used
+ * whenever no operating point exists in the curve range. It is NOT a
+ * general network solver yet: unsupported branching fails explicitly,
+ * and there is no fitting database (minorK is a single stated sum,
+ * default 0). Unsupported fluids and incomplete pipes fail/skip
+ * explicitly — nothing is silently substituted.
+ */
+(function (global) {
+  'use strict';
+
+  var CALC = global.PID_CALC || (typeof module !== 'undefined' ? require('./calc.js') : null);
+  var FLUIDS = global.PID_FLUIDS || (typeof module !== 'undefined' ? require('./fluids.js') : null);
+
+  var DEFAULT_DIAMETER_MM = 50;
+  var DEFAULT_SCALE_MM_PER_UNIT = 10;
+
+  function parseDN(sizeDN) {
+    var raw;
+    try { raw = String(sizeDN == null ? '' : sizeDN).trim().toUpperCase().replace(/^DN\s*/, ''); }
+    catch (e) { return null; } /* audit R22: null-prototype/Proxy junk degrades to no-DN */
+    if (!/^\d+$/.test(raw)) return null;
+    var n = parseInt(raw, 10);
+    return n > 0 ? n : null;
+  }
+
+  function polylineLength(points) {
+    if (!Array.isArray(points) || points.length < 2) return 0;
+    var total = 0;
+    try {
+      for (var i = 1; i < points.length; i++) {
+        var a = points[i - 1], b = points[i];
+        if (!a || !b || typeof a !== 'object' || typeof b !== 'object') continue;
+        var seg = Math.hypot(safeNum(b.x) - safeNum(a.x), safeNum(b.y) - safeNum(a.y));
+        total += Number.isFinite(seg) ? seg : 0; /* audit R22: junk coords contribute 0, never NaN */
+      }
+    } catch (e) { /* hostile arrays degrade to the partial length */ }
+    return total;
+  }
+
+  /* Weighted route-bend count of a derived route polyline: duplicate and
+   * collinear vertices are removed, each remaining direction change
+   * contributes angle/(90°) (a drawn 90° elbow = 1, 45° = 0.5). Used to
+   * charge route-bend minor loss K_bend per weighted bend (F17). */
+  function bendWeight(points) {
+    if (!Array.isArray(points) || points.length < 3) return 0;
+    var sane = []; /* audit R22: junk points are dropped, coords coerced via safeNum */
+    try {
+      points.forEach(function (pt) {
+        if (pt && typeof pt === 'object') sane.push({ x: safeNum(pt.x), y: safeNum(pt.y) });
+      });
+    } catch (e) { return 0; }
+    var pts = [];
+    sane.forEach(function (pt) {
+      var last = pts[pts.length - 1];
+      if (!last || Math.abs(pt.x - last.x) > 1e-9 || Math.abs(pt.y - last.y) > 1e-9) pts.push(pt);
+    });
+    var cleaned = [];
+    for (var i = 0; i < pts.length; i++) {
+      if (i > 0 && i < pts.length - 1) {
+        var a = pts[i - 1], b = pts[i], c = pts[i + 1];
+        var ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y;
+        var cross = ux * vy - uy * vx, dot = ux * vx + uy * vy;
+        var lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
+        if (lu > 0 && lv > 0 && Math.abs(cross) <= 1e-9 * lu * lv && dot > 0) continue; /* collinear */
+      }
+      cleaned.push(pts[i]);
+    }
+    var total = 0;
+    for (var j = 1; j < cleaned.length - 1; j++) {
+      var p0 = cleaned[j - 1], p1 = cleaned[j], p2 = cleaned[j + 1];
+      var ax = p1.x - p0.x, ay = p1.y - p0.y, bx = p2.x - p1.x, by = p2.y - p1.y;
+      var la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+      if (!la || !lb) continue;
+      var cos = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb)));
+      total += Math.acos(cos) / (Math.PI / 2);
+    }
+    return total;
+  }
+
+  /* computeConnections(items, params)
+   * items: [{id, sizeDN, floating, points}] — points from
+   *   editor.connectionPoints(conn) (canvas units).
+   * params: {fluidId, temperatureC, flowM3h, roughnessMm, minorK,
+   *          scaleMmPerUnit, defaultDiameterMm}
+   * Returns {ok, error?, fluid?, results:[{id, diameterMm,
+   *   estimatedDiameter, lengthM, velocityMps, reynolds, frictionFactor,
+   *   pressureDropPa, skipped?, skipReason?}], totalPressureDropPa,
+   *   computedCount, warnings[]}. */
+  function safeNum(v) { try { return +v; } catch (e) { return NaN; } } /* +Symbol / throwing valueOf degrade to NaN, never crash */
+  function cleanParams(params) {
+    var p = {};
+    if (params && typeof params === 'object') Object.keys(params).forEach(function (k) {
+      try { p[k] = params[k]; } catch (e) { /* throwing getters are treated as absent */ }
+    });
+    return p;
+  }
+  function safeArray(a) {
+    try {
+      if (!Array.isArray(a)) return [];
+      var out = [];
+      for (var i = 0; i < a.length; i++) { try { out.push(a[i]); } catch (e) { out.push(null); } } /* hostile index getters become null entries */
+      return out;
+    } catch (e) { return []; }
+  }
+
+  function computeConnections(items, params) {
+    params = cleanParams(params);
+    items = safeArray(items);
+    var warnings = [];
+    var props = FLUIDS.properties(params.fluidId || 'water', { temperatureC: params.temperatureC,
+      concentration: params.glycolVolPct != null ? safeNum(params.glycolVolPct) / 100 : undefined });
+    if (!props.ok) return { ok: false, error: props.error, results: [], warnings: warnings };
+    var flowM3h = safeNum(params.flowM3h);
+    if (!(flowM3h > 0) || !Number.isFinite(flowM3h)) { /* Infinity is not a settable flow (audit R16) */
+      return { ok: false, error: 'Set a positive volumetric flow (m³/h) to run the live simulation.',
+        results: [], warnings: warnings };
+    }
+    var statedMinorK = params.minorK == null ? 0 : safeNum(params.minorK);
+    if (!Number.isFinite(statedMinorK) || statedMinorK < 0) {
+      return { ok: false, error: 'minorK (stated ΣK) must be a finite number ≥ 0.', results: [], warnings: warnings };
+    }
+    var scaleN = safeNum(params.scaleMmPerUnit);
+    var scale = Number.isFinite(scaleN) && scaleN > 0 ? scaleN : DEFAULT_SCALE_MM_PER_UNIT;
+    var ddN = safeNum(params.defaultDiameterMm);
+    var defaultDiameter = ddN > 0 ? ddN : DEFAULT_DIAMETER_MM;
+    var results = [], total = 0, computed = 0;
+    (Array.isArray(items) ? items : []).forEach(function (item) {
+      if (!item || typeof item !== 'object') {
+        results.push({ id: null, skipped: true, skipReason: 'invalid pipe entry' });
+        return;
+      }
+      if (!isHydraulicSystemId(item.system)) {
+        results.push({ id: item.id, skipped: true,
+          skipReason: 'non-hydraulic system "' + (typeof item.system === 'string' ? item.system : 'unknown') +
+            '" — excluded from liquid hydraulics' });
+        return;
+      }
+      if (item.floating || !item.points) {
+        results.push({ id: item.id, skipped: true,
+          skipReason: 'floating endpoint — pipe is not connected' });
+        return;
+      }
+      var lengthM = polylineLength(item.points) * scale / 1000;
+      if (!(lengthM > 0)) {
+        results.push({ id: item.id, skipped: true, skipReason: 'route has no length' });
+        return;
+      }
+      var diameter = parseDN(item.sizeDN), estimated = false;
+      if (diameter == null) {
+        diameter = defaultDiameter; estimated = true;
+        warnings.push(item.id + ': no DN tag — assumed DN' + diameter + ' (diameter is an estimate).');
+      }
+      var itemFlow = flowM3h;
+      try {
+        if (params.flowByConnection && params.flowByConnection[item.id] != null) itemFlow = safeNum(params.flowByConnection[item.id]);
+      } catch (e) { itemFlow = flowM3h; }
+      if (!(itemFlow > 0)) {
+        results.push({ id: item.id, skipped: true, skipReason: 'invalid pipe flow' });
+        return;
+      }
+      var itemBendWeight = bendWeight(item.points);
+      var itemMinorK = statedMinorK + Math.max(0, safeNum(params.bendK) || 0) * itemBendWeight;
+      var r = CALC.pipePressureDrop({ flowM3h: itemFlow, diameterMm: diameter, lengthM: lengthM,
+        roughnessMm: params.roughnessMm, density: props.densityKgM3,
+        dynamicViscosity: props.dynamicViscosityPaS, minorK: itemMinorK });
+      if (!r) {
+        results.push({ id: item.id, skipped: true, skipReason: 'invalid pipe inputs' });
+        return;
+      }
+      computed++; total += r.pressureDropPa;
+      results.push({ id: item.id, flowM3h: itemFlow, diameterMm: diameter, estimatedDiameter: estimated,
+        lengthM: lengthM, bendWeight: itemBendWeight, velocityMps: r.velocityMps, reynolds: r.reynolds,
+        frictionFactor: r.frictionFactor, pressureDropPa: r.pressureDropPa });
+    });
+    return { ok: true, fluid: props, flowM3h: flowM3h, results: results,
+      totalPressureDropPa: total, computedCount: computed, warnings: warnings };
+  }
+
+  function velocityByConnection(result) {
+    var map = Object.create(null);
+    try {
+      if (!result || !result.ok) return map;
+      result.results.forEach(function (r) {
+        if (!r.skipped) map[r.id] = r.velocityMps;
+      });
+    } catch (e) { /* audit R22: hostile result shapes degrade to the partial map */ }
+    return map;
+  }
+
+  var EQUIP = global.PID_EQUIPMENT || (typeof module !== 'undefined' ? require('./equipment.js') : null);
+
+  /* evaluateAtFlow(items, elements, params, flowM3h) — pipes plus
+   * per-component results at one stated flow. Internal workhorse for
+   * computeSystem and for the operating-point search. */
+  function evaluateAtFlow(items, elements, params, flowM3h, flowByConnection) {
+    var p = cleanParams(params);
+    p.flowM3h = flowM3h;
+    p.flowByConnection = flowByConnection || null;
+    var pipe = computeConnections(items, p);
+    if (!pipe.ok) return { ok: false, error: pipe.error, pipe: pipe, components: [], warnings: [] };
+    var warnings = pipe.warnings.slice();
+    var adjacentVelocity = Object.create(null), adjacentFlow = Object.create(null), incidentPorts = Object.create(null);
+    /* Velocity/flow source per component: the incident computed pipe
+     * with the lowest connection id — deterministic, never dependent
+     * on items[] drawing order (A38). Disagreement warns explicitly. */
+    var incidentByUid = Object.create(null), incidentChoice = Object.create(null), velocityAmbiguous = Object.create(null);
+    (Array.isArray(items) ? items : []).forEach(function (item, i) {
+      var r = pipe.results[i];
+      if (!r || r.skipped) return;
+      [item.fromEl, item.toEl].forEach(function (uid) {
+        if (!uid) return;
+        (incidentByUid[uid] = incidentByUid[uid] || []).push(
+          { id: item.id, velocityMps: r.velocityMps, flowM3h: r.flowM3h });
+        (incidentPorts[uid] = incidentPorts[uid] || []).push(endpointPort(item, uid));
+      });
+    });
+    Object.keys(incidentByUid).forEach(function (uid) {
+      var inc = incidentByUid[uid].slice().sort(function (a, b) { return connIdCompare(a.id, b.id); });
+      incidentChoice[uid] = inc[0];
+      adjacentVelocity[uid] = inc[0].velocityMps;
+      adjacentFlow[uid] = inc[0].flowM3h; /* per-pipe flow (branch flow in parallel topologies) */
+      velocityAmbiguous[uid] = inc.some(function (c2) { return c2.velocityMps !== inc[0].velocityMps; });
+    });
+    var components = [], componentDp = 0, pumpRise = 0;
+    (Array.isArray(elements) ? elements : []).forEach(function (el) {
+      var resolved = EQUIP.valuesFor(el);
+      if (!resolved) return;
+      if (!incidentByUid[el.uid]) {
+        /* Not on any computed pipe: never evaluated at the global
+         * flow (a loose chiller/pump used to pollute the totals). */
+        components.push({ uid: el.uid, typeId: resolved.type.id, kind: resolved.type.kind,
+          label: el.tag || el.label || el.uid, skipped: true,
+          skipReason: 'not connected to any computed pipe' });
+        warnings.push(el.uid + ' (' + resolved.type.id + '): not connected to any computed pipe — excluded from totals.');
+        return;
+      }
+      var compValues = resolved.values;
+      if (resolved.type.id === 'tee') {
+        compValues = {};
+        Object.keys(resolved.values).forEach(function (k) { compValues[k] = resolved.values[k]; });
+        compValues.kFactor = teeKForPorts(resolved.values, incidentPorts[el.uid]);
+      }
+      var ev = EQUIP.evaluateComponent(resolved.type.id, compValues, {
+        flowM3h: adjacentFlow[el.uid] != null ? adjacentFlow[el.uid] : pipe.flowM3h,
+        densityKgM3: pipe.fluid.densityKgM3,
+        velocityMps: adjacentVelocity[el.uid] == null ? null : adjacentVelocity[el.uid]
+      });
+      var entry = { uid: el.uid, typeId: resolved.type.id, kind: resolved.type.kind,
+        label: el.tag || el.label || el.uid };
+      Object.keys(ev).forEach(function (k) { entry[k] = ev[k]; });
+      if (!ev.skipped && velocityAmbiguous[el.uid]) {
+        warnings.push(el.uid + ' (' + resolved.type.id + '): incident pipes have different velocities — velocity of pipe ' +
+          incidentChoice[el.uid].id + ' used (deterministic); component loss is approximate.');
+      }
+      if (!ev.skipped && resolved.type.id === 'tee' && incidentPorts[el.uid] &&
+          incidentPorts[el.uid].indexOf('branch') < 0) {
+        warnings.push(el.uid + ' (tee): no incident connection uses a port named "branch" — run-through K applied on every path; rename the branch port to "branch" for branch K.');
+      }
+      if (!ev.skipped && resolved.type.kind === 'pump-pd') {
+        warnings.push(el.uid + ' (' + resolved.type.id + '): positive-displacement pump is a fixed-flow source (A14) — its pressure rise is set by the system and excluded from totals.');
+      }
+      if (isPumpResolved(resolved) && incidentPorts[el.uid] &&
+          incidentPorts[el.uid].indexOf('discharge') < 0) {
+        warnings.push(el.uid + ' (' + resolved.type.id + '): pump symbol has no discharge/suction-named ports — pump direction through this symbol is unverified (assign a pump symbol with named suction/discharge ports, or wire-check manually).');
+      }
+      if (ev.skipped) warnings.push(el.uid + ' (' + resolved.type.id + '): ' + ev.skipReason + '.');
+      else if (resolved.type.kind === 'pump-curve' || resolved.type.kind === 'pump-pd') pumpRise += ev.pressureRisePa || 0;
+      else componentDp += ev.pressureDropPa || 0;
+      components.push(entry);
+    });
+    return { ok: true, pipe: pipe, components: components, warnings: warnings,
+      totals: { pipeDpPa: pipe.totalPressureDropPa, componentDpPa: componentDp,
+        pumpRisePa: pumpRise, netPa: pumpRise - pipe.totalPressureDropPa - componentDp } };
+  }
+
+  /* ---------- circuit topology (series / parallel-section, v-next) ----------
+   * The completed connections plus placed elements form an undirected
+   * element graph (ports matter only for pump orientation). Supported
+   * single-circuit patterns (Formula.md F16):
+   *  - 'series': a simple path or cycle (all degrees ≤ 2) — any number
+   *    of pumps in series (heads add), loads in series (losses add).
+   *  - 'theta': exactly two degree-3 junctions joined by three disjoint
+   *    paths — a trunk path plus two parallel branches. Pumps may sit
+   *    in the trunk ('trunk-pumps', parallel passive loads) or in the
+   *    branches ('parallel-pumps', passive trunk); mixed placement is
+   *    unsupported explicitly. Anything else is unsupported with reason.
+   * items carry fromEl/fromPort/toEl/toPort; elements carry eng data. */
+
+  function endpointPort(item, uid) {
+    if (!item) return null;
+    if (item.fromEl === uid) return item.fromPort || null;
+    if (item.toEl === uid) return item.toPort || null;
+    return null;
+  }
+
+  /* Tee loss coefficient by through-path: turning into/out of the
+   * 'branch' port costs the branch K; running straight in->out costs
+   * the (smaller) run K. Defaults: branch 1.5, run 0.5 (F17/A33). */
+  function teeKForPorts(values, ports) {
+    values = values || {};
+    if (ports && ports.indexOf('branch') >= 0) return numOr(values.kFactor, 1.5);
+    return values.runKFactor != null && Number.isFinite(+values.runKFactor) ? +values.runKFactor : 0.5;
+  }
+
+  function junctionK(resolved, port) {
+    if (resolved && resolved.type.id === 'tee') return teeKForPorts(resolved.values, [port]);
+    return port === 'branch' ? 1.5 : 0.5;
+  }
+
+  function isPumpResolved(resolved) {
+    return resolved && (resolved.type.kind === 'pump-curve' || resolved.type.kind === 'pump-pd');
+  }
+
+  /* Only true liquid lines enter hydraulics. Untagged connections
+   * (legacy drawings, drawn before systems existed) count as process
+   * lines; every tagged non-liquid system is skipped explicitly —
+   * never silently calculated as water. */
+  function isHydraulicSystemId(sys) {
+    return sys == null || sys === '' || sys === 'process' || sys === 'cooling-water';
+  }
+
+  /* Natural connection-id order: 'c2' before 'c10' (lexicographic
+   * string sort put c10 first). Deterministic, prefix-aware. */
+  function connIdCompare(a, b) {
+    var ma = String(a).match(/^(.*?)(\d+)$/), mb = String(b).match(/^(.*?)(\d+)$/);
+    if (ma && mb && ma[1] === mb[1]) {
+      var d = (+ma[2]) - (+mb[2]);
+      if (d !== 0) return d;
+    }
+    return a < b ? -1 : (a > b ? 1 : 0);
+  }
+
+  function pdPumpUidsIn(topo) {
+    var out = [];
+    [topo.trunk].concat(topo.branches || []).forEach(function (path) {
+      if (!path) return;
+      (path.evalUids || []).forEach(function (uid) {
+        var r = topo.graph.resolved[uid];
+        if (r && r.type.kind === 'pump-pd' && out.indexOf(uid) < 0) out.push(uid);
+      });
+    });
+    return out;
+  }
+
+  /* Signed flow direction per connection (+1 = flow fromEl -> toEl,
+   * -1 = toEl -> fromEl) from topology traversal order, oriented so
+   * flow leaves the first pump through its discharge port. Drives
+   * flow-animation direction (A39); {} for unsupported topologies. */
+  function flowSignsForTopology(topo, items) {
+    var signs = Object.create(null);
+    if (!topo || topo.unsupportedReason) return signs;
+    function applyPath(path) {
+      if (!path || !path.seq || !path.edges) return;
+      path.edges.forEach(function (item, i) {
+        if (item.fromEl === path.seq[i] && item.toEl === path.seq[i + 1]) signs[item.id] = 1;
+        else if (item.fromEl === path.seq[i + 1] && item.toEl === path.seq[i]) signs[item.id] = -1;
+      });
+    }
+    if (topo.kind === 'series') applyPath(topo.path);
+    else if (topo.kind === 'theta') { applyPath(topo.trunk); (topo.branches || []).forEach(applyPath); }
+    var resolved = topo.graph && topo.graph.resolved;
+    var flip = false, anchored = false;
+    (Array.isArray(items) ? items : []).forEach(function (item) {
+      if (!item || anchored || signs[item.id] == null) return;
+      [[item.fromEl, item.fromPort, 1], [item.toEl, item.toPort, -1]].forEach(function (en) {
+        if (anchored) return;
+        var res = resolved && resolved[en[0]];
+        if (res && isPumpResolved(res) && en[1] === 'discharge') {
+          if (signs[item.id] !== en[2]) flip = true; /* flow must LEAVE the pump here */
+          anchored = true;
+        }
+      });
+    });
+    if (flip) Object.keys(signs).forEach(function (k) { signs[k] = -signs[k]; });
+    return signs;
+  }
+
+  /* Signed pump direction along a path traversal: +1 if flow enters the
+   * suction port and leaves discharge, -1 if reversed. Unnamed ports
+   * (topology assumed from drawing order) default to +1. */
+  function pumpSign(path, uid) {
+    var seq = path.seq, edges = path.edges;
+    var idx = seq.indexOf(uid);
+    if (idx < 0) return 1;
+    var inEdge = idx > 0 ? edges[idx - 1] : (path.cycle ? edges[edges.length - 1] : null);
+    var outEdge = idx < seq.length - 1 ? edges[idx] : (path.cycle ? edges[0] : null);
+    var inPort = inEdge ? endpointPort(inEdge, uid) : null;
+    var outPort = outEdge ? endpointPort(outEdge, uid) : null;
+    if (inPort === 'suction' && outPort === 'discharge') return 1;
+    if (inPort === 'discharge' && outPort === 'suction') return -1;
+    if (idx === 0 && !path.cycle && outPort === 'suction') return -1;
+    if (idx === seq.length - 1 && !path.cycle && inPort === 'discharge') return -1;
+    return 1;
+  }
+
+  function detectTopology(items, elements) {
+    var byUid = Object.create(null), resolved = Object.create(null);
+    (Array.isArray(elements) ? elements : []).forEach(function (el) {
+      if (!el || typeof el !== 'object') return;
+      byUid[el.uid] = el;
+      var r = EQUIP.valuesFor(el);
+      if (r) resolved[el.uid] = r;
+    });
+    var adjacency = Object.create(null), edges = [], hasSelfLoop = Object.create(null);
+    (Array.isArray(items) ? items : []).forEach(function (item) {
+      if (!item || !isHydraulicSystemId(item.system)) return; /* non-hydraulic lines (electrical, steam, air, gas, drain, signals) are not pipe paths */
+      if (item.floating || !item.fromEl || !item.toEl || !byUid[item.fromEl] || !byUid[item.toEl]) return;
+      if (item.fromEl === item.toEl) { hasSelfLoop[item.fromEl] = item.id; return; }
+      var e = { item: item, id: item.id, from: item.fromEl, to: item.toEl };
+      edges.push(e);
+      (adjacency[item.fromEl] = adjacency[item.fromEl] || []).push({ to: item.toEl, edge: e });
+      (adjacency[item.toEl] = adjacency[item.toEl] || []).push({ to: item.fromEl, edge: e });
+    });
+    var graph = { byUid: byUid, resolved: resolved, adjacency: adjacency, edges: edges };
+    if (!edges.length) return { unsupportedReason: 'no completed pipe connections between components', hasBranching: false, graph: graph };
+    /* connected components (nodes with edges) */
+    var seen = Object.create(null), components = [];
+    Object.keys(adjacency).forEach(function (start) {
+      if (seen[start]) return;
+      var comp = [], stack = [start];
+      seen[start] = true;
+      while (stack.length) {
+        var n = stack.pop();
+        comp.push(n);
+        (adjacency[n] || []).forEach(function (a) { if (!seen[a.to]) { seen[a.to] = true; stack.push(a.to); } });
+      }
+      components.push(comp);
+    });
+    function compHasPump(comp) {
+      return comp.some(function (uid) { return isPumpResolved(resolved[uid]); });
+    }
+    var pumpComps = components.filter(compHasPump);
+    if (pumpComps.length > 1) {
+      return { unsupportedReason: 'multiple separate pump circuits — this slice solves one circuit at a time',
+        hasBranching: components.some(function (c) { return c.some(function (n) { return (adjacency[n] || []).length >= 3; }); }),
+        focusNodes: pumpComps[0], graph: graph };
+    }
+    var focus = pumpComps[0] || (components.length === 1 ? components[0] : null);
+    if (!focus) {
+      return { unsupportedReason: 'multiple disconnected circuits with no single pump circuit to solve',
+        hasBranching: false, graph: graph };
+    }
+    var selfNode = focus.filter(function (n) { return hasSelfLoop[n]; })[0];
+    if (selfNode) {
+      return { unsupportedReason: 'self-loop connection at ' + selfNode + ' is not a supported circuit topology',
+        hasBranching: false, focusNodes: focus, graph: graph };
+    }
+    var degrees = Object.create(null);
+    focus.forEach(function (n) { degrees[n] = (adjacency[n] || []).length; });
+    var hasBranching = focus.some(function (n) { return degrees[n] >= 3; });
+    function compEdges() {
+      var inFocus = Object.create(null);
+      focus.forEach(function (n) { inFocus[n] = true; });
+      return edges.filter(function (e) { return inFocus[e.from]; });
+    }
+    function walkFrom(start, firstEntry, endNode) {
+      var seq = [start], pathEdges = [], prev = null, cur = start, entry = firstEntry || null;
+      while (true) {
+        var next = null;
+        if (entry && entry.edge !== prev && seq.length === 1) next = entry;
+        else {
+          var cands = (adjacency[cur] || []).filter(function (a) { return a.edge !== prev && pathEdges.indexOf(a.edge) < 0; });
+          next = cands[0] || null;
+        }
+        if (!next) break;
+        pathEdges.push(next.edge);
+        prev = next.edge;
+        cur = next.to;
+        seq.push(cur);
+        if (endNode && cur === endNode) break;
+        if (!endNode && cur === start) break;
+        if (pathEdges.length > compEdges().length) break;
+      }
+      return { seq: seq, edges: pathEdges };
+    }
+    var maxDeg = Math.max.apply(null, focus.map(function (n) { return degrees[n]; }));
+    if (maxDeg <= 2) {
+      var startNode = focus.filter(function (n) { return degrees[n] === 1; })[0] || focus[0];
+      var walked = walkFrom(startNode, null, null);
+      var closed = walked.seq.length > 1 && walked.seq[walked.seq.length - 1] === startNode;
+      if (walked.edges.length !== compEdges().length) {
+        return { unsupportedReason: 'could not trace the series circuit (graph walk covered ' + walked.edges.length +
+          ' of ' + compEdges().length + ' pipes)', hasBranching: false, focusNodes: focus, graph: graph };
+      }
+      var seriesPath = { seq: walked.seq, edges: walked.edges.map(function (e) { return e.item; }),
+        evalUids: closed ? walked.seq.slice(0, -1) : walked.seq.slice(), cycle: closed };
+      var signs = seriesPath.evalUids.filter(function (uid) { return isPumpResolved(resolved[uid]); })
+        .map(function (uid) { return pumpSign(seriesPath, uid); });
+      if (signs.length && signs.every(function (s) { return s < 0; })) {
+        seriesPath.seq = walked.seq.slice().reverse();
+        seriesPath.edges = seriesPath.edges.slice().reverse();
+      } else if (signs.some(function (s) { return s < 0; })) {
+        return { unsupportedReason: 'pumps in the series circuit are oriented in opposite directions',
+          hasBranching: false, focusNodes: focus, graph: graph };
+      }
+      return { kind: 'series', path: seriesPath, focusNodes: focus, hasBranching: false, graph: graph };
+    }
+    var junctions = focus.filter(function (n) { return degrees[n] === 3; });
+    var othersOk = focus.every(function (n) { return degrees[n] === 2 || degrees[n] === 3; });
+    if (junctions.length !== 2 || !othersOk) {
+      var degList = focus.filter(function (n) { return degrees[n] !== 2; })
+        .map(function (n) { return n + ' (degree ' + degrees[n] + ')'; }).join(', ');
+      return { unsupportedReason: 'branching topology is not a supported pattern (non-series nodes: ' + degList +
+        ') — supported: single series loop, or two parallel branches between two junctions',
+        hasBranching: true, focusNodes: focus, graph: graph };
+    }
+    var Ja = junctions[0], Jb = junctions[1];
+    /* Junctions must be tee elements (or unresolved plain nodes): a pump
+     * or equipment load AS a junction is sliced out of every path's
+     * evalUids, silently vanishing from the circuit — a pump-junction
+     * read as the misleading 'no pump in the circuit' (SIM-06). */
+    var badJunction = [Ja, Jb].filter(function (j) {
+      var rj = resolved[j];
+      return rj && rj.type.id !== 'tee';
+    })[0];
+    if (badJunction) {
+      return { unsupportedReason: 'junction element ' + badJunction + ' (' + resolved[badJunction].type.id +
+        ') is not a tee junction — parallel sections need tee junctions between the branches; elements used as junctions are not evaluated',
+        hasBranching: true, focusNodes: focus, graph: graph };
+    }
+    var rawPaths = (adjacency[Ja] || []).map(function (entry) {
+      var w = walkFrom(Ja, entry, Jb);
+      return { seq: w.seq, edges: w.edges.map(function (e) { return e.item; }),
+        evalUids: w.seq.slice(1, -1), cycle: false };
+    });
+    var usedCount = Object.create(null);
+    rawPaths.forEach(function (p) { p.edges.forEach(function (it) { usedCount[it.id] = (usedCount[it.id] || 0) + 1; }); });
+    var allUsedOnce = rawPaths.length === 3 && compEdges().every(function (e) { return usedCount[e.id] === 1; }) &&
+      rawPaths.every(function (p) { return p.seq[p.seq.length - 1] === Jb; });
+    if (!allUsedOnce) {
+      return { unsupportedReason: 'could not trace three disjoint paths between junctions ' + Ja + ' and ' + Jb,
+        hasBranching: true, focusNodes: focus, graph: graph };
+    }
+    function reversePath(p) {
+      return { seq: p.seq.slice().reverse(), edges: p.edges.slice().reverse(), evalUids: p.evalUids.slice(), cycle: false };
+    }
+    function pumpSignsAlong(p) {
+      return p.evalUids.filter(function (uid) { return isPumpResolved(resolved[uid]); })
+        .map(function (uid) { return pumpSign(p, uid); });
+    }
+    function pumpCount(p) {
+      return p.evalUids.filter(function (uid) { return isPumpResolved(resolved[uid]); }).length;
+    }
+    var counts = rawPaths.map(pumpCount);
+    var pumpPathIdx = counts.map(function (c, i) { return c > 0 ? i : -1; }).filter(function (i) { return i >= 0; });
+    var topo = { kind: 'theta', focusNodes: focus, hasBranching: true, graph: graph, junctions: [Ja, Jb] };
+    if (pumpPathIdx.length === 1) {
+      /* pumps concentrated in one path = trunk pumps, other paths are parallel passive loads.
+       * Trunk flow S->D (suction to discharge junction); branches flow D->S. */
+      var trunkRaw = rawPaths[pumpPathIdx[0]];
+      var branchRaws = rawPaths.filter(function (p, i) { return i !== pumpPathIdx[0]; });
+      var tSigns = pumpSignsAlong(trunkRaw);
+      if (tSigns.some(function (s) { return s < 0; }) && tSigns.some(function (s) { return s > 0; })) {
+        topo.unsupportedReason = 'trunk pumps are oriented in opposite directions';
+        return topo;
+      }
+      if (tSigns.length && tSigns[0] < 0) {
+        topo.trunk = reversePath(trunkRaw);
+        topo.branches = branchRaws;
+      } else {
+        topo.trunk = trunkRaw;
+        topo.branches = branchRaws.map(reversePath);
+      }
+      topo.case = 'trunk-pumps';
+      topo.branches.forEach(function (b) { b.applyJunctionLoss = true; });
+      return topo;
+    }
+    if (pumpPathIdx.length === 2) { /* third path is pump-free by construction (exactly 3 paths) */
+      /* two pump-bearing paths and one passive path: parallel pumps, passive trunk (return).
+       * Branch flow S->D; trunk flow D->S. */
+      var passiveIdx = counts.map(function (c, i) { return c === 0 ? i : -1; }).filter(function (i) { return i >= 0; })[0];
+      var branchIdxs = [0, 1, 2].filter(function (i) { return i !== passiveIdx; });
+      var bSigns = branchIdxs.reduce(function (acc, i) { return acc.concat(pumpSignsAlong(rawPaths[i])); }, []);
+      if (bSigns.some(function (s) { return s < 0; }) && bSigns.some(function (s) { return s > 0; })) {
+        topo.unsupportedReason = 'parallel pumps are oriented in opposite directions';
+        return topo;
+      }
+      if (bSigns.length && bSigns[0] < 0) {
+        topo.branches = branchIdxs.map(function (i) { return reversePath(rawPaths[i]); });
+        topo.trunk = rawPaths[passiveIdx];
+      } else {
+        topo.branches = branchIdxs.map(function (i) { return rawPaths[i]; });
+        topo.trunk = reversePath(rawPaths[passiveIdx]);
+      }
+      topo.case = 'parallel-pumps';
+      topo.branches.forEach(function (b) { b.applyJunctionLoss = true; });
+      return topo;
+    }
+    if (pumpPathIdx.length === 0) {
+      /* passive theta: manual split only. Trunk = path with no resolved load components if any. */
+      var passiveTrunkIdx = 0;
+      for (var pi = 0; pi < rawPaths.length; pi++) {
+        var hasLoad = rawPaths[pi].evalUids.some(function (uid) { return !!resolved[uid]; });
+        if (!hasLoad) { passiveTrunkIdx = pi; break; }
+      }
+      topo.trunk = rawPaths[passiveTrunkIdx];
+      topo.branches = rawPaths.filter(function (p, i) { return i !== passiveTrunkIdx; });
+      topo.case = 'passive';
+      topo.branches.forEach(function (b) { b.applyJunctionLoss = true; });
+      return topo;
+    }
+    topo.unsupportedReason = 'pumps are split between the trunk and a branch (mixed) — supported: pumps together in the trunk, or pumps in parallel branches with a passive trunk';
+    return topo;
+  }
+
+  /* Evaluate one topology path at flow Q [m³/h]: sum of passive loss
+   * pressure drops + signed pump head along the path flow direction.
+   * Returns {lossDpPa, pumpHeadM, pumps:[{uid,headM}], skippedLoss} or
+   * {invalid: reason}. ctx: {graph, params, densityKgM3, rhoG}. */
+  function evaluatePath(path, Q, ctx) {
+    var resolved = ctx.graph.resolved;
+    var adjacentVelocity = Object.create(null);
+    var pipeLoss = 0;
+    if (Q > 0) {
+      var p = {};
+      Object.keys(ctx.params || {}).forEach(function (k) { p[k] = ctx.params[k]; });
+      p.flowM3h = Q;
+      p.flowByConnection = null;
+      var pipeRes = computeConnections(path.edges, p);
+      if (!pipeRes.ok) return { invalid: pipeRes.error || 'pipe evaluation failed' };
+      pipeLoss = pipeRes.totalPressureDropPa;
+      var velById = Object.create(null);
+      pipeRes.results.forEach(function (r) { if (!r.skipped) velById[r.id] = r.velocityMps; });
+      /* Same velocity-source rule as evaluateAtFlow: lowest connection
+       * id among incident path edges (A38) — solver and final evaluation
+       * must agree or the residual check rejects valid roots (SIM-02). */
+      var pathIncident = Object.create(null);
+      path.edges.forEach(function (item) {
+        [item.fromEl, item.toEl].forEach(function (uid) {
+          if (!uid || velById[item.id] == null) return;
+          (pathIncident[uid] = pathIncident[uid] || []).push({ id: item.id, velocityMps: velById[item.id] });
+        });
+      });
+      Object.keys(pathIncident).forEach(function (uid) {
+        var incP = pathIncident[uid].slice().sort(function (a, b) { return connIdCompare(a.id, b.id); });
+        adjacentVelocity[uid] = incP[0].velocityMps;
+      });
+    }
+    var loss = pipeLoss, pumpHead = 0, pumps = [], skippedLoss = false;
+    for (var i = 0; i < path.evalUids.length; i++) {
+      var uid = path.evalUids[i], res = resolved[uid];
+      if (!res) continue;
+      if (isPumpResolved(res)) {
+        if (pumpSign(path, uid) < 0) return { invalid: 'pump ' + uid + ' is oriented against the evaluated flow direction' };
+        var head = null;
+        if (res.type.kind === 'pump-curve') {
+          var problem = EQUIP.pumpCurveProblem(res.values);
+          if (problem) return { invalid: 'pump ' + uid + ': ' + problem };
+          head = EQUIP.pumpHeadAt(res.values, Q);
+          if (head == null) return { invalid: 'pump ' + uid + ' has no head at Q=' + Q + ' m³/h (outside its curve range)' };
+        } else {
+          var riseKpa = +res.values.ratedPressureRiseKpa, etaPd = +res.values.efficiency;
+          if (!(riseKpa > 0) || !(etaPd > 0 && etaPd <= 1)) return { invalid: 'pump ' + uid + ': PD pump rise/efficiency not set' };
+          head = riseKpa * 1000 / ctx.rhoG;
+        }
+        pumpHead += head;
+        pumps.push({ uid: uid, headM: head });
+      } else {
+        if (!(Q > 0)) continue; /* losses are zero at zero flow */
+        var pathVals = res.values;
+        if (res.type.id === 'tee') {
+          var sIdx = path.seq.indexOf(uid);
+          var inE = sIdx > 0 ? path.edges[sIdx - 1] : (path.cycle ? path.edges[path.edges.length - 1] : null);
+          var outE = sIdx < path.seq.length - 1 ? path.edges[sIdx] : (path.cycle ? path.edges[0] : null);
+          var tPorts = [];
+          if (inE) tPorts.push(endpointPort(inE, uid));
+          if (outE) tPorts.push(endpointPort(outE, uid));
+          pathVals = {};
+          Object.keys(res.values).forEach(function (k) { pathVals[k] = res.values[k]; });
+          pathVals.kFactor = teeKForPorts(res.values, tPorts);
+        }
+        var ev = EQUIP.evaluateComponent(res.type.id, pathVals, {
+          flowM3h: Q, densityKgM3: ctx.densityKgM3,
+          velocityMps: adjacentVelocity[uid] == null ? null : adjacentVelocity[uid]
+        });
+        if (ev.skipped) skippedLoss = true;
+        else loss += ev.pressureDropPa || 0;
+      }
+    }
+    if (path.applyJunctionLoss && path.edges.length && Q > 0) {
+      /* Branch-end junction losses: this branch's stream leaves one
+       * junction and enters the other; each end charges by the port it
+       * uses at that junction (branch port vs run port), at this
+       * path's velocity. Trunk ends charge nothing (F17/A33). */
+      var jEnds = [[path.seq[0], path.edges[0]],
+                   [path.seq[path.seq.length - 1], path.edges[path.edges.length - 1]]];
+      jEnds.forEach(function (end) {
+        var vj = velById[end[1].id]; /* exact edge at this junction end (as in finishSolved) */
+        if (vj == null) return;
+        var kj = junctionK(ctx.graph.resolved[end[0]], endpointPort(end[1], end[0]));
+        loss += kj * ctx.densityKgM3 * vj * vj / 2;
+      });
+    }
+    return { lossDpPa: loss, pumpHeadM: pumpHead, pumps: pumps, skippedLoss: skippedLoss };
+  }
+
+  function pathPumpDomain(path, ctx) {
+    var lo = 0, hi = Infinity;
+    for (var i = 0; i < path.evalUids.length; i++) {
+      var uid = path.evalUids[i], res = ctx.graph.resolved[uid];
+      if (!res || !isPumpResolved(res)) continue;
+      if (res.type.kind === 'pump-curve') {
+        var problem = EQUIP.pumpCurveProblem(res.values);
+        if (problem) return { invalid: 'pump ' + uid + ': ' + problem };
+        var range = EQUIP.pumpCurveRange(res.values);
+        lo = Math.max(lo, range.minQ);
+        hi = Math.min(hi, range.maxQ);
+      } else {
+        var riseKpa = +res.values.ratedPressureRiseKpa, etaPd = +res.values.efficiency;
+        if (!(riseKpa > 0) || !(etaPd > 0 && etaPd <= 1)) return { invalid: 'pump ' + uid + ': PD pump rise/efficiency not set' };
+      }
+    }
+    return { lo: lo, hi: hi };
+  }
+
+  /* computeSystem(items, elements, params) — pipes (computeConnections)
+   * plus per-component engineering data (PID_EQUIPMENT) for every element
+   * that resolves to a component type and touches a completed pipe.
+   * items carry fromEl/toEl so adjacency (first completed pipe velocity)
+   * can be found. With params.solveOperatingPoint, the flow is solved
+   * from pump curve ∩ system curve for a single centrifugal pump
+   * (Formula.md F15); on failure the manual stated flow is used and
+   * operatingPoint.reason says why. Returns {ok, error?, pipe,
+   * components:[{uid, typeId, label, kind, pressureDropPa?,
+   * pressureRisePa?, headM?, shaftPowerKw?, flowRatio?, kFactor?,
+   * curveSource?, skipped?, skipReason?}],
+   * totals:{pipeDpPa, componentDpPa, pumpRisePa, netPa},
+   * operatingPoint:{solved, pumpUid, source, reason?, flowM3h?, headM?,
+   * systemHeadM?}|null, warnings[]}. */
+  function computeSystem(items, elements, params) {
+    params = cleanParams(params);
+    params.flowM3h = safeNum(params.flowM3h); /* downstream compares/arithmetic assume a number */
+    items = safeArray(items);
+    elements = safeArray(elements);
+    /* Solve mode finds its own flow: a stated flow of 0 (slider at
+     * rest) must not block it. The initial manual evaluation then
+     * uses a pump rated flow (else 1 m³/h) as a display placeholder;
+     * it is replaced by the solved evaluation on success. */
+    var manualFlow = params.flowM3h;
+    if (!(manualFlow > 0) && params.solveOperatingPoint) {
+      manualFlow = 0;
+      (Array.isArray(elements) ? elements : []).forEach(function (el) {
+        if (manualFlow > 0) return;
+        var r0 = EQUIP.valuesFor(el);
+        if (r0 && isPumpResolved(r0)) { var rf = +r0.values.ratedFlowM3h; if (rf > 0) manualFlow = rf; }
+      });
+      if (!(manualFlow > 0)) manualFlow = 1;
+    }
+    var manual = evaluateAtFlow(items, elements, params, manualFlow);
+    if (!manual.ok) {
+      return { ok: false, error: manual.error, pipe: manual.pipe, components: [], warnings: [], operatingPoint: null };
+    }
+    var operatingPoint = null, finalRes = manual, branchFlowsM3h = null;
+    var topo = detectTopology(items, elements);
+    var density = manual.pipe.fluid.densityKgM3;
+    var rhoG = density * EQUIP.G;
+    var ctx = { graph: topo.graph, params: params, densityKgM3: density, rhoG: rhoG };
+    function lossHeadOf(path, Q) { var ev = evaluatePath(path, Q, ctx); return ev.invalid ? NaN : ev.lossDpPa / rhoG; }
+    function netHeadOf(path, Q) { var ev = evaluatePath(path, Q, ctx); return ev.invalid ? NaN : (ev.lossDpPa / rhoG - ev.pumpHeadM); }
+    function bisectFn(fn, lo, hi) {
+      var flo = fn(lo);
+      for (var iter = 0; iter < 100; iter++) {
+        var mid = (lo + hi) / 2, fm = fn(mid);
+        if (!Number.isFinite(fm)) break;
+        if (fm === 0) { lo = hi = mid; break; }
+        if (flo * fm <= 0) hi = mid; else { lo = mid; flo = fm; }
+        if (hi - lo <= Math.max(1e-9, mid * 1e-10)) break;
+      }
+      return (lo + hi) / 2;
+    }
+    /* Expand hi by doubling until fn(hi) <= 0, given fn(lo) > 0 finite
+     * and fn decreasing through its root. Probes past the evaluable
+     * domain (pump curve exhausted, branch junction head beyond a
+     * pump's reach) return NaN — the old code treated that first NaN
+     * as fatal, so ~1/3 of solvable operating points were reported
+     * unsolved whenever a doubling step jumped over the curve end.
+     * Step back inward instead: the crossing lies between the last
+     * finite positive probe and the first NaN probe (BF-02/SIM-08).
+     * Returns {lo, hi} with fn finite at both ends and opposite signs,
+     * or {beyond: true} when fn stays positive up to the evaluable
+     * boundary (genuinely no crossing inside the curve ranges). */
+    function expandBracket(fn, lo, hi) {
+      var guard = 0, lastQ = lo, q = hi, f = fn(q);
+      while (Number.isFinite(f) && f > 0 && guard++ < 80) {
+        lastQ = q;
+        q = q * 2 + 1e-12;
+        f = fn(q);
+      }
+      if (Number.isFinite(f) && f <= 0) return { lo: lastQ, hi: q };
+      if (Number.isFinite(f)) return { beyond: true };
+      var a = lastQ, b = q;
+      for (var i2 = 0; i2 < 80; i2++) {
+        var m = (a + b) / 2, fm = fn(m);
+        if (!Number.isFinite(fm)) { b = m; continue; }
+        if (fm <= 0) return { lo: a, hi: m };
+        a = m;
+        if (b - a <= Math.max(1e-12, Math.abs(a) * 1e-12)) break;
+      }
+      return { beyond: true };
+    }
+    function solveForLossHead(path, target) {
+      if (!(target > 0)) return 0;
+      var hi = 1, guard = 0;
+      while (lossHeadOf(path, hi) < target && guard++ < 80) hi *= 2;
+      return bisectFn(function (q) { return lossHeadOf(path, q) - target; }, 0, hi);
+    }
+    function solveForNetHead(path, target) {
+      var dom = pathPumpDomain(path, ctx);
+      if (dom.invalid) return NaN;
+      var lo = dom.lo, hi = dom.hi;
+      var nlo = netHeadOf(path, lo);
+      if (!Number.isFinite(nlo)) return NaN;
+      /* netHead (loss - pump head) INCREASES with Q, so a root exists
+       * iff nlo <= target <= netHead(hi). Outside that bracket there is
+       * no operating flow inside the curve range (junction head below
+       * the branch minimum, or beyond the depicted range): fail with
+       * NaN instead of clamping to an endpoint — the old clamps silently
+       * fabricated branch flows that flow-weighted residual checks
+       * then masked (SIM-03). Never extrapolate a depicted curve. */
+      if (target < nlo) return NaN;
+      if (target === nlo) return lo;
+      var residN = function (q) { return netHeadOf(path, q) - target; };
+      if (hi === Infinity) {
+        /* target - netHead decreases through 0; expand with step-back
+         * past the curve end instead of giving up at the first NaN. */
+        var brN = expandBracket(function (q) { return -residN(q); }, lo, Math.max(lo * 2, lo + 1));
+        return brN && !brN.beyond ? bisectFn(residN, brN.lo, brN.hi) : NaN;
+      }
+      var nhi = netHeadOf(path, hi);
+      if (!Number.isFinite(nhi)) {
+        var brN2 = expandBracket(function (q) { return -residN(q); }, lo, hi);
+        return brN2 && !brN2.beyond ? bisectFn(residN, brN2.lo, brN2.hi) : NaN;
+      }
+      if (target > nhi) return NaN;
+      return bisectFn(residN, lo, hi);
+    }
+    /* Branch flows at a stated total (trunk) flow for theta topologies.
+     * Junction head Hb = H_discharge − H_suction: trunk pumps supply
+     * Hb = PumpTrunk − LossTrunk; parallel pumps must supply
+     * PumpBranch − LossBranch = LossTrunk, i.e. LossBranch − PumpBranch
+     * = −LossTrunk. Passive branches: LossBranch = Hb. (F16) */
+    var thetaFlowsAt = function (Qtot) {
+      var evT = evaluatePath(topo.trunk, Qtot, ctx);
+      if (evT.invalid) return null;
+      var Hb, flows;
+      if (topo.case === 'parallel-pumps') {
+        Hb = -evT.lossDpPa / rhoG;
+        flows = topo.branches.map(function (b) { return solveForNetHead(b, Hb); });
+      } else {
+        Hb = evT.pumpHeadM - evT.lossDpPa / rhoG;
+        flows = topo.branches.map(function (b) { return Hb <= 0 ? 0 : solveForLossHead(b, Hb); });
+      }
+      if (flows.some(function (f) { return !Number.isFinite(f); })) return null;
+      return { flows: flows, junctionHeadM: Hb };
+    };
+    var flowMapForSeries = function (Q) {
+      var m = Object.create(null);
+      topo.path.edges.forEach(function (it) { m[it.id] = Q; });
+      return m;
+    };
+    var flowMapForTheta = function (Qtot, flows) {
+      var m = Object.create(null);
+      topo.trunk.edges.forEach(function (it) { m[it.id] = Qtot; });
+      topo.branches.forEach(function (b, bi) { b.edges.forEach(function (it) { m[it.id] = flows[bi]; }); });
+      return m;
+    };
+    var finishSolved = function (totalQ, flowMap, topologyName, caseName, paths, flows, opts) {
+      var fin = evaluateAtFlow(items, elements, params, totalQ, flowMap);
+      if (!fin.ok) return { error: fin.error };
+      var focusEdgeIds = Object.create(null), pumpUids = [], pumpFlows = Object.create(null);
+      paths.forEach(function (path) {
+        path.edges.forEach(function (it) { focusEdgeIds[it.id] = true; });
+        path.evalUids.forEach(function (uid) {
+          var r = topo.graph.resolved[uid];
+          if (!isPumpResolved(r) || pumpUids.indexOf(uid) >= 0) return;
+          pumpUids.push(uid);
+          var f = totalQ;
+          for (var k = 0; k < path.edges.length; k++) {
+            var it2 = path.edges[k];
+            if ((it2.fromEl === uid || it2.toEl === uid) && flowMap[it2.id] != null) { f = flowMap[it2.id]; break; }
+          }
+          pumpFlows[uid] = f;
+        });
+      });
+      var focusNodes = Object.create(null);
+      paths.forEach(function (path) {
+        path.evalUids.forEach(function (n) { focusNodes[n] = true; });
+      }); /* junction elements excluded: their loss is not in any path (F16) */
+      function flowThrough(uid) {
+        var f = null;
+        (Array.isArray(items) ? items : []).forEach(function (it) {
+          if (!it) return;
+          if (f == null && (it.fromEl === uid || it.toEl === uid) && flowMap[it.id] != null) f = flowMap[it.id];
+        });
+        return f == null ? totalQ : f;
+      }
+      var equivPump = 0, equivLoss = 0;
+      fin.pipe.results.forEach(function (r) {
+        if (!r.skipped && focusEdgeIds[r.id]) equivLoss += r.pressureDropPa * (r.flowM3h / totalQ) / rhoG;
+      });
+      fin.components.forEach(function (c) {
+        if (c.skipped || !focusNodes[c.uid]) return;
+        var f2 = flowThrough(c.uid);
+        if (c.kind === 'pump-curve' || c.kind === 'pump-pd') {
+          if (c.pressureRisePa) equivPump += c.pressureRisePa * (f2 / totalQ) / rhoG;
+        } else if (c.pressureDropPa) {
+          equivLoss += c.pressureDropPa * (f2 / totalQ) / rhoG;
+        }
+      });
+      if (flows && topologyName === 'parallel-section') {
+        /* junction-end losses (in path losses, not in pipe/component results) */
+        var velById = Object.create(null);
+        fin.pipe.results.forEach(function (r) { if (!r.skipped) velById[r.id] = r.velocityMps; });
+        paths.slice(1).forEach(function (path, bi) {
+          var ends = [[path.seq[0], path.edges[0]], [path.seq[path.seq.length - 1], path.edges[path.edges.length - 1]]];
+          ends.forEach(function (end) {
+            var vj = velById[end[1].id];
+            if (vj == null) return;
+            var kj = junctionK(topo.graph.resolved[end[0]], endpointPort(end[1], end[0]));
+            equivLoss += kj * vj * vj / 2 / EQUIP.G * (flows[bi] / totalQ);
+          });
+        });
+      }
+      var sources = pumpUids.map(function (uid) {
+        var r2 = topo.graph.resolved[uid];
+        return (opts && opts.pdFixedFlow) ? 'pd-fixed-flow'
+          : (r2.type.kind === 'pump-pd' ? 'pd-constant' : (r2.values.curveSource || 'parametric'));
+      });
+      var pdFixedFlow = !!(opts && opts.pdFixedFlow);
+      if (pdFixedFlow) equivPump = equivLoss; /* PD fixed flow: the system sets the pressure (A14) */
+      if (!pdFixedFlow && (!Number.isFinite(equivPump) || !Number.isFinite(equivLoss) ||
+          Math.abs(equivPump - equivLoss) > Math.max(1e-4, Math.abs(equivLoss) * 1e-6))) {
+        return { error: 'solver residual too large (pump head ' + equivPump.toFixed(4) +
+          ' m vs system head ' + equivLoss.toFixed(4) +
+          ' m) — no operating point inside the pump curve ranges' };
+      }
+      /* Scope the RETURNED evaluation to the solved circuit (SIM-04):
+       * disconnected circuits were evaluated at the solved flow as
+       * display filler and polluted totals. Mark non-focus results
+       * skipped and retotal over the focus circuit only. */
+      var circuitNodes = Object.create(null);
+      (topo.focusNodes || []).forEach(function (n) { circuitNodes[n] = true; });
+      paths.forEach(function (path) { (path.evalUids || []).forEach(function (n) { circuitNodes[n] = true; }); });
+      (topo.junctions || []).forEach(function (n) { circuitNodes[n] = true; });
+      var scopedOut = 0;
+      fin.pipe.results.forEach(function (r) {
+        if (!r.skipped && !focusEdgeIds[r.id]) { r.skipped = true; r.skipReason = 'outside the solved circuit'; scopedOut++; }
+      });
+      fin.components.forEach(function (c) {
+        if (!c.skipped && !circuitNodes[c.uid]) { c.skipped = true; c.skipReason = 'outside the solved circuit'; scopedOut++; }
+      });
+      if (scopedOut) {
+        var junctionSetF = Object.create(null);
+        (topo.junctions || []).forEach(function (j) { junctionSetF[j] = true; });
+        var sPipe = 0, sComp = 0, sPump = 0, sCount = 0;
+        fin.pipe.results.forEach(function (r) { if (!r.skipped) { sPipe += r.pressureDropPa || 0; sCount++; } });
+        fin.components.forEach(function (c) {
+          if (c.skipped || junctionSetF[c.uid]) return;
+          if (c.kind === 'pump-curve' || c.kind === 'pump-pd') sPump += c.pressureRisePa || 0;
+          else sComp += c.pressureDropPa || 0;
+        });
+        fin.totals = { pipeDpPa: sPipe, componentDpPa: sComp, pumpRisePa: sPump, netPa: sPump - sPipe - sComp };
+        fin.pipe.totalPressureDropPa = sPipe;
+        fin.pipe.computedCount = sCount;
+        fin.warnings.push('solved-circuit totals only: ' + scopedOut + ' pipe/component result(s) outside the solved circuit marked skipped');
+      }
+      return { fin: fin, op: { solved: true, topology: topologyName, case: caseName || null,
+        pumps: pumpUids, pumpUid: pumpUids.join(', '), pumpFlows: pumpFlows,
+        source: sources.length && sources.every(function (s) { return s === sources[0]; }) ? sources[0] : 'mixed',
+        flowM3h: totalQ, totalFlowM3h: totalQ, branchFlowsM3h: flows || null,
+        headM: equivPump, systemHeadM: equivLoss } };
+    };
+    if (params.solveOperatingPoint) {
+      operatingPoint = { solved: false, pumpUid: null, pumps: [], source: null, reason: null };
+      function failWith(reason) { operatingPoint.reason = reason; }
+      if (topo.unsupportedReason) {
+        failWith(topo.unsupportedReason);
+        (Array.isArray(elements) ? elements : []).forEach(function (el) {
+          if (!el) return;
+          var r3 = topo.graph.resolved[el.uid];
+          if (!operatingPoint.pumpUid && isPumpResolved(r3)) operatingPoint.pumpUid = el.uid;
+        });
+      } else if (topo.kind === 'series') {
+        var spath = topo.path;
+        var sPumps = spath.evalUids.filter(function (uid) { return isPumpResolved(topo.graph.resolved[uid]); });
+        var sPdUids = sPumps.filter(function (uid) { return topo.graph.resolved[uid].type.kind === 'pump-pd'; });
+        var sDom = pathPumpDomain(spath, ctx);
+        if (!sPumps.length) {
+          failWith('no pump in the circuit — add/assign a pump with a curve, or use Manual flow');
+        } else if (sPdUids.length) {
+          /* PD pumps impose flow (A14): operating point = rated flow,
+           * head = whatever the system needs there. No bisection. */
+          operatingPoint.pumpUid = sPumps.join(', ');
+          if (sPdUids.length !== sPumps.length) {
+            failWith('mixed centrifugal and positive-displacement pumps in one series circuit — not supported (PD pumps are fixed-flow, A14)');
+          } else {
+            var pdRated = sPdUids.map(function (uid) { return +topo.graph.resolved[uid].values.ratedFlowM3h; });
+            if (pdRated.some(function (r) { return !(r > 0) || !Number.isFinite(r); })) {
+              failWith('PD pump rated flow (displacement) not set — fixed-flow operating point undefined');
+            } else if (pdRated.some(function (r) { return Math.abs(r - pdRated[0]) > 1e-9; })) {
+              failWith('series PD pumps with different rated flows cannot share one circuit flow');
+            } else {
+              var pdQ = pdRated[0];
+              var pdFin = finishSolved(pdQ, flowMapForSeries(pdQ), 'series-loop', null, [spath], null, { pdFixedFlow: true });
+              if (pdFin.error) failWith('final evaluation at the PD fixed flow failed: ' + pdFin.error);
+              else { finalRes = pdFin.fin; operatingPoint = pdFin.op; }
+            }
+          }
+        } else if (sDom.invalid) {
+          operatingPoint.pumpUid = sPumps.join(', ');
+          failWith(sDom.invalid);
+        } else if (sDom.lo > sDom.hi) {
+          operatingPoint.pumpUid = sPumps.join(', ');
+          failWith('pump curve flow ranges in the series circuit do not overlap');
+        } else {
+          operatingPoint.pumpUid = sPumps.join(', ');
+          var sResid = function (Q) {
+            var ev = evaluatePath(spath, Q, ctx);
+            return ev.invalid ? NaN : ev.pumpHeadM - ev.lossDpPa / rhoG;
+          };
+          var slo = sDom.lo, shi = sDom.hi, sRoot = null;
+          var sflo = sResid(slo);
+          if (!Number.isFinite(sflo)) {
+            failWith('cannot evaluate pump/system head at the low end of the pump curve (Q=' + slo + ' m³/h)');
+          } else if (sflo < 0) {
+            failWith('system head already exceeds pump head at the lowest available flow (Q=' + slo +
+              ' m³/h) — operating point is below the pump curve range');
+          } else if (sflo === 0) {
+            sRoot = slo;
+          } else {
+            var sBr = null, sBeyond = false;
+            if (shi === Infinity) {
+              var brI = expandBracket(sResid, slo, Math.max(slo * 2, slo + 1));
+              if (brI && !brI.beyond) sBr = brI; else sBeyond = true;
+            } else {
+              var sfhi = sResid(shi);
+              if (Number.isFinite(sfhi) && sfhi > 0) sBeyond = true;
+              else if (Number.isFinite(sfhi)) sBr = { lo: slo, hi: shi };
+              else {
+                var brF = expandBracket(sResid, slo, shi); /* NaN at the domain end: step back inside (BF-02) */
+                if (brF && !brF.beyond) sBr = brF; else sBeyond = true;
+              }
+            }
+            if (sBr) {
+              sRoot = sResid(sBr.hi) === 0 ? sBr.hi : bisectFn(sResid, sBr.lo, sBr.hi);
+            } else if (sBeyond) {
+              var sSrcs = sPumps.map(function (uid) { return topo.graph.resolved[uid].values.curveSource || 'parametric'; });
+              var sDepicted = sSrcs.every(function (s) { return s === 'points'; });
+              failWith('operating point is beyond the ' + (sDepicted ? 'depicted' : 'available') +
+                ' pump curve range (pump head still exceeds system head at Q=' +
+                (shi === Infinity ? 'the highest evaluable flow' : shi + ' m³/h') +
+                ') — not extrapolated');
+            } else {
+              failWith('cannot evaluate pump/system head at the high end of the pump curve');
+            }
+          }
+          if (sRoot != null) {
+            var sFin = finishSolved(sRoot, flowMapForSeries(sRoot), 'series-loop', null, [spath], null);
+            if (sFin.error) failWith('final evaluation at the solved flow failed: ' + sFin.error);
+            else { finalRes = sFin.fin; operatingPoint = sFin.op; }
+          }
+        }
+      } else if (topo.kind === 'theta') {
+        if (topo.case === 'passive') {
+          failWith('no pump in the circuit — add/assign a pump with a curve, or use Manual flow');
+        } else if (pdPumpUidsIn(topo).length) {
+          failWith('positive-displacement pumps in parallel sections are not supported for operating-point solving (fixed-flow PD model is series-only, A14) — use Manual flow');
+        } else if (topo.case === 'trunk-pumps') {
+          var tDom = pathPumpDomain(topo.trunk, ctx);
+          if (tDom.invalid) {
+            failWith(tDom.invalid);
+          } else {
+            var tF = function (Q) { var r4 = thetaFlowsAt(Q); return r4 ? r4.flows[0] + r4.flows[1] - Q : NaN; };
+            var tlo = tDom.lo, thi = tDom.hi, tRoot = null;
+            var tflo = tF(tlo);
+            if (!Number.isFinite(tflo)) {
+              failWith('cannot evaluate trunk pump/branch heads at Q=' + tlo + ' m³/h');
+            } else if (tflo < 0) {
+              failWith('branch flows at the lowest available trunk flow (Q=' + tlo +
+                ' m³/h) sum to less than the trunk flow — operating point is below the pump curve range');
+            } else if (tflo === 0) {
+              tRoot = tlo;
+            } else {
+              var tBr = null, tBeyond = false;
+              if (thi === Infinity) {
+                var brTI = expandBracket(tF, tlo, Math.max(tlo * 2, tlo + 1, 1));
+                if (brTI && !brTI.beyond) tBr = brTI; else tBeyond = true;
+              } else {
+                var tfhi = tF(thi);
+                if (Number.isFinite(tfhi) && tfhi > 0) tBeyond = true;
+                else if (Number.isFinite(tfhi)) tBr = { lo: tlo, hi: thi };
+                else {
+                  var brTF = expandBracket(tF, tlo, thi); /* NaN at the domain end: step back inside (BF-02) */
+                  if (brTF && !brTF.beyond) tBr = brTF; else tBeyond = true;
+                }
+              }
+              if (tBr) {
+                tRoot = tF(tBr.hi) === 0 ? tBr.hi : bisectFn(tF, tBr.lo, tBr.hi);
+              } else if (tBeyond) {
+                failWith('operating point is beyond the available trunk pump curve range (branch flows still exceed trunk flow at Q=' +
+                  (thi === Infinity ? 'the highest evaluable flow' : thi + ' m³/h') + ') — not extrapolated');
+              } else {
+                failWith('cannot evaluate trunk pump/branch heads at the high end of the trunk pump curve');
+              }
+            }
+            if (tRoot != null) {
+              var tFlows = thetaFlowsAt(tRoot);
+              var tFin = finishSolved(tRoot, flowMapForTheta(tRoot, tFlows.flows), 'parallel-section', 'trunk-pumps',
+                [topo.trunk].concat(topo.branches), tFlows.flows);
+              if (tFin.error) failWith('final evaluation at the solved flow failed: ' + tFin.error);
+              else { finalRes = tFin.fin; operatingPoint = tFin.op; operatingPoint.junctionHeadM = tFlows.junctionHeadM; }
+            }
+          }
+        } else if (topo.case === 'parallel-pumps') {
+          var pF = function (Q) { var r5 = thetaFlowsAt(Q); return r5 ? r5.flows[0] + r5.flows[1] - Q : NaN; };
+          var pf0 = pF(0);
+          var pBr = null;
+          if (pf0 > 0) {
+            /* Doubling past a branch pump's reach returns NaN (junction
+             * head beyond the weaker pump); step back to the crossing
+             * instead of abandoning solvable operating points (BF-02). */
+            var brP = expandBracket(pF, 0, 1);
+            if (brP && !brP.beyond) pBr = brP;
+          }
+          if (!Number.isFinite(pf0)) {
+            failWith('cannot evaluate parallel branch flows');
+          } else if (pf0 === 0) {
+            var pRoot0 = 0;
+            var pFlows0 = thetaFlowsAt(pRoot0);
+            var pFin0 = finishSolved(pRoot0, flowMapForTheta(pRoot0, pFlows0.flows), 'parallel-section', 'parallel-pumps',
+              [topo.trunk].concat(topo.branches), pFlows0.flows);
+            if (pFin0.error) failWith('final evaluation at the solved flow failed: ' + pFin0.error);
+            else { finalRes = pFin0.fin; operatingPoint = pFin0.op; operatingPoint.junctionHeadM = pFlows0.junctionHeadM; }
+          } else if (!pBr) {
+            failWith('operating point is beyond the depicted/available branch pump ranges — not extrapolated');
+          } else {
+            var pRoot = pF(pBr.hi) === 0 ? pBr.hi : bisectFn(pF, pBr.lo, pBr.hi);
+            var pFlows = thetaFlowsAt(pRoot);
+            var pFin = finishSolved(pRoot, flowMapForTheta(pRoot, pFlows.flows), 'parallel-section', 'parallel-pumps',
+              [topo.trunk].concat(topo.branches), pFlows.flows);
+            if (pFin.error) failWith('final evaluation at the solved flow failed: ' + pFin.error);
+            else { finalRes = pFin.fin; operatingPoint = pFin.op; operatingPoint.junctionHeadM = pFlows.junctionHeadM; }
+          }
+        }
+      }
+      if (!operatingPoint.solved && operatingPoint.reason) {
+        finalRes.warnings = finalRes.warnings.concat(
+          (operatingPoint.pumpUid || 'pump') + ': operating point not solved — ' + operatingPoint.reason + '.');
+      }
+      if (operatingPoint.solved) {
+        branchFlowsM3h = operatingPoint.branchFlowsM3h || null;
+        var focusSet = Object.create(null);
+        (topo.focusNodes || []).forEach(function (n) { focusSet[n] = true; });
+        var outside = (Array.isArray(elements) ? elements : []).filter(function (el) {
+          return !!el && topo.graph.resolved[el.uid] && !focusSet[el.uid];
+        });
+        if (outside.length) {
+          finalRes.warnings = finalRes.warnings.concat(
+            'operating point solved for the focus circuit only; components outside it are excluded from its system head');
+        }
+      }
+    } else if (topo.kind === 'theta' && !topo.unsupportedReason) {
+      /* Manual stated TOTAL flow: split between parallel branches by the
+       * junction-head equality (passive branches) or the branch-net
+       * equations (parallel pumps). Trunk edges carry the total. */
+      var manualFlows = null, thetaSplitFailed = false, manualFlowWarning = null;
+      if (pdPumpUidsIn(topo).length) {
+        thetaSplitFailed = true;
+        finalRes.warnings.push('positive-displacement pumps in a parallel section: branch split not modelled (fixed-flow PD is series-only, A14) — stated flow applied to every pipe');
+      } else if (topo.case === 'parallel-pumps') {
+        var mf = thetaFlowsAt(params.flowM3h);
+        if (mf) {
+          var flowsConsistent = mf.flows.every(function (f, bi) {
+            var evB = evaluatePath(topo.branches[bi], f, ctx);
+            if (evB.invalid) return false;
+            var netB = evB.lossDpPa / rhoG - evB.pumpHeadM;
+            return Math.abs(netB - mf.junctionHeadM) <= Math.max(1e-4, Math.abs(mf.junctionHeadM) * 1e-6);
+          });
+          if (flowsConsistent) {
+            /* Junction-head consistency alone does not conserve mass:
+             * with pumps in both branches the branch flows are set by
+             * the pumps (Hb from the passive trunk at the stated flow),
+             * and their sum generally differs from the stated total —
+             * three equations, two unknowns. Presenting those branch
+             * flows under a stated total they do not sum to, with no
+             * warning, was BF-03. Keep the stated flow on the trunk
+             * (the one-path totals reconcile against it, A39) and the
+             * pump-determined flows in the branches, but say loudly
+             * that mass is not conserved at the junctions here. */
+            var flowSum = mf.flows.reduce(function (a, f) { return a + f; }, 0);
+            manualFlows = mf.flows;
+            if (Math.abs(flowSum - params.flowM3h) > Math.max(1e-6, Math.abs(params.flowM3h) * 1e-6)) {
+              /* carried into the replacing evaluation below (finalRes is
+               * swapped for mFin, so pushing here would be lost — BF-03) */
+              manualFlowWarning = 'parallel branch pumps determine their own flows (sum ' + flowSum.toFixed(3) +
+                ' m³/h ≠ stated total ' + params.flowM3h + ' m³/h) — the stated flow cannot be honoured with pumps in both branches; trunk pipes show the stated flow, branches show the pump-determined flows (mass not conserved at the junctions) — use Solve for a mass-conserving operating point';
+            }
+          }
+          else { thetaSplitFailed = true; finalRes.warnings.push('parallel branch flows cannot be determined within the pump curve ranges at the stated flow — same stated flow applied to every pipe (mass not conserved)'); }
+        } else {
+          thetaSplitFailed = true;
+          finalRes.warnings.push('parallel branch flows cannot be evaluated at the stated flow — same stated flow applied to every pipe (mass not conserved)');
+        }
+      } else {
+        var sumAt = function (Hb) {
+          return topo.branches.reduce(function (acc, b) { return acc + solveForLossHead(b, Hb); }, 0);
+        };
+        var hbLo = 0, hbHi = 1, hbGuard = 0;
+        while (sumAt(hbHi) < params.flowM3h && hbGuard++ < 80) hbHi *= 2;
+        var hbRoot = bisectFn(function (h) { return sumAt(h) - params.flowM3h; }, hbLo, hbHi);
+        manualFlows = topo.branches.map(function (b) { return solveForLossHead(b, hbRoot); });
+      }
+      if (manualFlows) {
+        var mFin = evaluateAtFlow(items, elements, params, params.flowM3h, flowMapForTheta(params.flowM3h, manualFlows));
+        if (mFin.ok) {
+          finalRes = mFin; branchFlowsM3h = manualFlows;
+          if (manualFlowWarning) finalRes.warnings.push(manualFlowWarning);
+        }
+      }
+    } else if (topo.unsupportedReason && topo.hasBranching) {
+      finalRes.warnings = finalRes.warnings.concat(
+        'branching topology not evaluated — same stated flow applied to every pipe (unsupported: ' + topo.unsupportedReason + ')');
+    }
+    /* Parallel-section totals describe ONE path (trunk + first
+     * branch) so pipe/component/pump sums reconcile along a single
+     * route (A39) — summing both branches double-counted heads. */
+    var totalsOut = finalRes.totals;
+    if (topo.kind === 'theta' && !topo.unsupportedReason && topo.trunk && topo.branches && topo.branches.length) {
+      var pathPipeIds = Object.create(null), pathUids = Object.create(null);
+      [topo.trunk, topo.branches[0]].forEach(function (path) {
+        if (!path) return;
+        (path.edges || []).forEach(function (e) {
+          pathPipeIds[e.id] = true; pathUids[e.fromEl] = true; pathUids[e.toEl] = true;
+        });
+        (path.evalUids || []).forEach(function (u) { pathUids[u] = true; });
+      });
+      var junctionSet = Object.create(null);
+      (topo.junctions || []).forEach(function (j) { junctionSet[j] = true; });
+      var pipeDpPath = 0, compDpPath = 0, pumpRisePath = 0;
+      finalRes.pipe.results.forEach(function (r) { if (!r.skipped && pathPipeIds[r.id]) pipeDpPath += r.pressureDropPa || 0; });
+      finalRes.components.forEach(function (c) {
+        /* Junction elements are excluded: the solver never charges their
+         * whole-element evaluation — it charges branch-end junction
+         * losses at the exact end edges (added below, as in
+         * evaluatePath/finishSolved). Summing evaluateAtFlow tee drops
+         * (lowest-id velocity source) broke reconciliation (SIM-01). */
+        if (c.skipped || !pathUids[c.uid] || junctionSet[c.uid]) return;
+        if (c.kind === 'pump-curve' || c.kind === 'pump-pd') pumpRisePath += c.pressureRisePa || 0;
+        else compDpPath += c.pressureDropPa || 0;
+      });
+      var b0 = topo.branches[0];
+      if (b0 && b0.applyJunctionLoss && b0.edges && b0.edges.length) {
+        var velByIdT = Object.create(null);
+        finalRes.pipe.results.forEach(function (r) { if (!r.skipped) velByIdT[r.id] = r.velocityMps; });
+        [[b0.seq[0], b0.edges[0]], [b0.seq[b0.seq.length - 1], b0.edges[b0.edges.length - 1]]].forEach(function (end) {
+          var vj = velByIdT[end[1].id];
+          if (vj == null) return;
+          var kj = junctionK(topo.graph.resolved[end[0]], endpointPort(end[1], end[0]));
+          compDpPath += kj * density * vj * vj / 2;
+        });
+      }
+      totalsOut = { pipeDpPa: pipeDpPath, componentDpPa: compDpPath, pumpRisePa: pumpRisePath,
+        netPa: pumpRisePath - pipeDpPath - compDpPath };
+      if (thetaSplitFailed) {
+        finalRes.warnings.push('Parallel section: branch split not modelled at the stated flow — totals are one-path (trunk + first branch) sums with the stated flow on every pipe; they do not represent a mass-conserving split.');
+      } else {
+        finalRes.warnings.push('Parallel section: totals describe one path (trunk + first branch) so the net balance reconciles along that path.');
+      }
+    }
+    if (!(params.flowM3h > 0) && params.solveOperatingPoint && operatingPoint && !operatingPoint.solved) {
+      /* Solve failed at stated flow 0: the numbers on screen would be
+       * the placeholder evaluation at a fabricated flow (SIM-07).
+       * Report the zero-flow error (with the solve reason) instead. */
+      var zeroRes = evaluateAtFlow(items, elements, params, params.flowM3h);
+      var errText = (zeroRes.pipe && zeroRes.pipe.error) || zeroRes.error ||
+        'Set a positive volumetric flow (m³/h) to run the live simulation.';
+      if (operatingPoint.reason) errText += ' Pump operating point not solved: ' + operatingPoint.reason + '.';
+      if (zeroRes.pipe) zeroRes.pipe.error = errText;
+      return { ok: false, error: errText, pipe: zeroRes.pipe, components: [], warnings: [],
+        operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
+    }
+    /* Whole-system completeness (A40): drawing-level gaps (chiller with
+     * no tower, coils with no chiller, ...) ride along as warnings so
+     * removing a critical component is visible live, even when the
+     * hydraulics themselves still compute. */
+    var completenessIssues = (EQUIP && EQUIP.systemIssues) ? EQUIP.systemIssues(elements, items) : [];
+    return { ok: true, pipe: finalRes.pipe, components: finalRes.components,
+      warnings: finalRes.warnings.concat(completenessIssues.map(function (i) { return i.text; })),
+      systemIssues: completenessIssues,
+      totals: totalsOut, operatingPoint: operatingPoint, branchFlowsM3h: branchFlowsM3h,
+      flowSignsByConnection: flowSignsForTopology(topo, items) };
+  }
+
+  function numOr(v, fallback) { var n = +v; return Number.isFinite(n) && n >= 0 ? n : fallback; } /* 0 is a valid stored K */
+
+  var api = { parseDN: parseDN, polylineLength: polylineLength,
+    computeConnections: computeConnections, computeSystem: computeSystem, detectTopology: detectTopology,
+    velocityByConnection: velocityByConnection, bendWeight: bendWeight,
+    DEFAULT_DIAMETER_MM: DEFAULT_DIAMETER_MM, DEFAULT_SCALE_MM_PER_UNIT: DEFAULT_SCALE_MM_PER_UNIT };
+  global.PID_SIM = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

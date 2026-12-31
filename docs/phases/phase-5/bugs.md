@@ -1,0 +1,470 @@
+# Phase 5 — bug registry
+
+Format: symptom → cause → fix → test lock → commit. Add an entry in
+the same commit as any fix. (Calc/fluids/sim hydraulics bugs are
+filed here — they are the calculation layer Phase 5 builds on.)
+
+## Entries
+
+### CRIT-01 — Haaland friction factor applied at all Re (singularity + laminar collapse)
+- Symptom: smooth-pipe Re ≈ 6.9 gave f = Infinity (term = 1 ⇒
+  −1.8·log10(1) = 0 ⇒ 0⁻²); Re = 1 gave f ≈ 0.439 instead of laminar
+  64 (≈145× low); Re = 100 gave 0.229 instead of 0.64. Infinity
+  propagated through pipePressureDrop unguarded.
+- Cause: `frictionFactor()` applied Haaland unconditionally for all
+  Re > 0 — no laminar (64/Re) or transitional branch (known
+  limitation was already flagged in A20).
+- Fix: regimes in `js/calc.js` — laminar f = 64/Re for Re ≤ 2300,
+  linear blend 2300–4000, Haaland above; null for invalid domain
+  (term ≥ 1, non-finite). Formula F3 + Assumption A20 updated.
+- Test lock: §12 laminar/blend/turbulent checks.
+- Commit: this commit.
+
+### CRIT-02 (residual) — parallel-pumps solver could report a fabricated operating point
+- Symptom: with depicted branch-pump curves starting at Q = 35 m³/h
+  and heavy branch resistance, solve mode reported solved=true at
+  clamped flows [35, 35] with pump head 45 m vs system head 96.8 m
+  (51.8 m residual) instead of failing explicitly.
+- Cause: `solveForNetHead` clamps to the depicted domain edges when
+  the junction-head target is unreachable, making the outer search
+  function well-defined but fictitious; nothing verified the final
+  point's residual. (The tertiary audit's stated mechanism — a
+  `fm > 0` NaN collapse in bisectFn — does not exist in current
+  code; series/trunk-pumps dispatch already had finite/sign guards,
+  verified by probe.)
+- Fix: `finishSolved` residual check
+  (|pump head − system head| ≤ max(1e-4, 1e-6·system head), else
+  explicit error → failWith reason); manual parallel-pumps flows
+  verified against junction head before use, else stated-flow
+  fallback + warning. Assumption A37 added.
+- Test lock: §12 fabricated-point rejection check.
+- Commit: this commit.
+
+### CRIT-03 — component velocity depended on items[] drawing order (16× Δp)
+- Symptom: a globe valve between DN50 and DN100 pipes reported
+  Δp ≈ 9,989 Pa or ≈ 624 Pa (16×) depending only on which pipe was
+  drawn first (velocity² ∝ 1/D⁴).
+- Cause: `evaluateAtFlow` took the first incident pipe in items[]
+  order (`adjacentVelocity[uid] == null` first-wins).
+- Fix: deterministic source — incident computed pipe with the
+  lowest connection id; explicit warning when incident velocities
+  disagree. Assumption A38 added. (Solver `evaluatePath` already
+  used predecessor-edge velocity by traversal construction;
+  junction-end velocity aligned to the exact end edge — SEMI-05.)
+- Test lock: §12 order-independence + warning check.
+- Commit: this commit.
+
+### CRIT-04 (residual) — tee branch detection by port name only
+- Symptom: a tee whose branch port is renamed (e.g. `out2`) is
+  charged run-through K = 0.5 on the branch path instead of branch
+  K = 1.5 (3× under-report; probe: 499 Pa vs 1,498 Pa).
+- Cause: `teeKForPorts`/`junctionK` classify by the literal port
+  name `branch`. The audit's wider premise (Equinor/ISO/custom tees
+  misclassified) is refuted: the only tee-typed symbol in all four
+  libraries is the built-in `tee` (ports in/out/branch), verified by
+  catalogue scan.
+- Fix: explicit warning in `evaluateAtFlow` when a tee's incident
+  ports contain no `branch` (A33 clarified). Geometric port-role
+  derivation remains Phase 4 territory (B0-7).
+- Test lock: §12 renamed-port warning check.
+- Commit: this commit.
+
+### CRIT-05 — falsy coercion substituted fake physics (null/"" → 0 °C water, 1e-9 viscosity, negative ΣK)
+- Symptom: `properties('water', {temperatureC: null})` returned
+  ok:true at 0 °C (999.8 kg/m³); `reynolds` with μ = 0/NaN returned
+  ~7×10⁹ via a `|| 1e-9` substitution; `minorK: -50` produced
+  negative total Δp (−49,561 Pa, energy creation).
+- Cause: unary `+tempC` coercion with only a range check; `||`
+  fallbacks treating invalid input as 0; no sign validation on
+  stated minorK.
+- Fix: fluids requires `typeof tempC === 'number'` finite
+  (error message never stringifies hostile values); `reynolds`
+  returns null on invalid viscosity/result; `pipePressureDrop`
+  and `computeConnections` reject negative/non-finite minorK
+  explicitly (Formula F4 updated).
+- Test lock: §12 batch-1 coercion/minorK checks.
+- Commit: this commit.
+
+### CRIT-07 (second half) + A29 correction — electrical connections computed as pipes; aux-port exclusion did not exist
+- Symptom: an `electrical` connection passed pipe Δp computation
+  (probe: 3,836 Pa on a cable). Conversely, Assumptions A29 claimed
+  auxiliary ports (refrigerant/utility/drain) "do not create
+  hydraulic paths", but no such exclusion exists in code — aux edges
+  join the element graph and unsupported multi-circuit patterns
+  fail explicitly as branching (verified by probe).
+- Fix: `system: 'electrical'` items skipped in
+  `computeConnections` (explicit skipReason) and excluded from
+  `detectTopology` edges; app passes connection system through
+  (batch 2). A29 rewritten to match code.
+- Test lock: §12 electrical-skip check.
+- Commit: this commit (app pass-through in batch-2 commit).
+
+### SMALL-02 — water density at 80 °C typo (972.8 vs 971.8 kg/m³)
+- Symptom: WATER_TABLE row [80, 972.8, …] ≈ +1.0 kg/m³ vs standard
+  saturated-liquid value 971.8 (70 °C: 977.8 ✓, 90 °C: 965.3 ✓),
+  a ~0.1% bump with a slope kink either side.
+- Fix: corrected to 971.8; removed unreachable interpolateWater
+  fallback lines.
+- Test lock: §12 density-at-80 check.
+- Commit: this commit.
+
+### SMALL-03 — orificeDp formula wrong by ~4,829× (unused legacy helper)
+- Symptom: `orificeDp(10, 25)` returned 0.00443 "kPa" vs F8-correct
+  ≈ 21.39 kPa; divided by 36.13 instead of the Cv conversion.
+  `cv = 0/NaN` silently returned 0. (PID_SIM does not call it.)
+- Fix: F8 equation at SG = 1 — Δp[kPa] = (Q·4.40287/Cv)²·6.894757;
+  null for invalid flow/Cv. Viscosity parameter renamed/documented
+  (mPa·s in `reynolds` vs Pa·s in `pipePressureDrop` — both now
+  explicitly guarded and commented).
+- Test lock: §12 orificeDp checks.
+- Commit: this commit.
+
+## Tertiary audit batch 2 (2026-12-31) — verified, no code change
+
+- **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports
+  30 px and 100 px apart → simplified 2-point route, bendWeight 0
+  (no micro-jog double-count). A true U-turn counts 2.0 — two
+  elbows' worth, accepted as modelled. NaN points yield 0 bends
+  silently; app inputs are editor-routed finite points. No change.
+  (Editor-side refuted entry: phase-0 bugs.md.)
+
+## Sonnet tertiary audit batch A (2026-12-31, §13) — engineering numbers
+
+Static-read audit (claudesonnet5.6.html); every claim re-probed
+against the real modules before fixing.
+
+- **F03 Unconnected equipment polluted totals.** Symptom: a loose
+  chiller (no pipe) added 2,000 Pa and a loose pump 41.6 m rise to
+  the totals, evaluated at the global flow. Cause: `evaluateAtFlow`
+  fell back to `pipe.flowM3h` for components with no incident pipe.
+  Fix: components with no computed incident pipe are skipped with
+  an explicit warning. Lock: §13. Commit: this commit.
+- **F04 Parallel totals double-counted.** Symptom: ΣΔp summed both
+  parallel branches and both parallel pump heads (209 kPa rise for
+  two 10.7 m pumps); net never reconciled. Fix: totals describe one
+  path (trunk + first branch, A39); probe net ≈ 0.00002 Pa on the
+  §13 topology. Lock: §13. Commit: this commit.
+- **F05 Steam/air/gas/drain/signal lines calculated as water.**
+  Symptom: only `electrical` was skipped; a steam line got water
+  Δp. Cause: skip was electrical-only. Fix: hydraulic allowlist
+  (untagged/process/cooling-water) in `computeConnections` +
+  `detectTopology`; everything else skipped with a reason (A39).
+  Lock: §13. Commit: this commit.
+- **F06/F07 (sim halves) — see equipment entries below; PD solve.**
+  PD pumps were solved as constant pressure rise (centrifugal
+  physics inverted): probe solved a 400 kPa PD pump at 63.5 m³/h.
+  Fix: series fixed-flow solve at rated displacement
+  (`source: 'pd-fixed-flow'`), parallel/mixed PD fails explicitly,
+  manual totals exclude PD rise with a warning (A14/F11 rewritten).
+  Lock: §13. Commit: this commit.
+- **F12 Velocity source string-sort.** Symptom: with pipes `c10`
+  (DN50) and `c2` (DN100) at a valve, lexicographic sort picked
+  `c10` — 16× Δp error. Fix: natural id order (`c2` before `c10`);
+  A38 wording updated. Lock: §13. Commit: this commit.
+- **F13 Non-monotonic depicted curves accepted.** Symptom: heads
+  rising with flow passed `cleanPumpCurvePoints`/`pumpCurveProblem`;
+  bisection could silently return one of several roots. Fix:
+  `pumpCurveProblem` rejects rises beyond digitising noise
+  (0.05 m / 0.1% of max head). Lock: §13. Commit: this commit.
+- **F16 Solve mode blocked at manual flow 0.** Symptom: flow slider
+  at 0 → "Set a positive volumetric flow" even in Solve mode.
+  Fix: solve mode substitutes a pump rated flow (else 1 m³/h) for
+  the initial display evaluation. Lock: §13. Commit: this commit.
+- **Orifice permanent loss (F06).** Symptom: K from the tap formula
+  (40.3 at β=0.5) was charged as system loss — ~37% overstatement.
+  Fix: ISO 5167 permanent-loss ratio (K_perm ≈ 29.45 at β=0.5);
+  tap K and ratio reported on the result (F9/A17 updated).
+  Lock: §13 (+ corrected §6 lock). Commit: this commit.
+- **Flow-meter auto-matched to orifice (F14).** Symptom: the
+  `flow-meter` symbol resolved to `orifice-plate` (β=0.5, K≈29.5)
+  even for mag/ultrasonic meters. Fix: removed from
+  `matchSymbols`; assign orifice type explicitly when wanted.
+  Lock: §13. Commit: this commit.
+- **Calc impossible inputs (Low).** `pipeVelocity(10,-50)` returned
+  a positive velocity; negative flow → negative velocity; infinite
+  length → infinite Δp; junk roughness silently → smooth pipe.
+  Fix: finite/positive guards in `pipeVelocity`/`reynolds`/
+  `pipePressureDrop`/`frictionFactor` (omitted roughness still
+  means smooth, documented in F3). Lock: §13. Commit: this commit.
+- **Equipment overrides unrange-checked (Low).** Symptom:
+  `valuesFor` accepted capacityKw −5, cop −1, efficiency 2.
+  Fix: `FIELD_RANGES` + `valueInRange` in `valuesFor` (out-of-range
+  falls back to default); `defaultValues()` helper added for the
+  inspector type-reset (app wiring in batch C). Lock: §13.
+  Commit: this commit.
+- **Tee branch K=0 replaced by 1.5 (Low, was Verify).** Symptom:
+  `numOr` required > 0, so a stored branch K of 0 became 1.5
+  (1,498 Pa probe). Fix: `numOr` accepts ≥ 0. Lock: §13.
+  Commit: this commit.
+- **F15 Port identity ignored in circuit graph (Verify).**
+  Verified as stated and already documented: the graph is
+  element-based (A29/A31); multi-circuit elements make patterns
+  unsupported and fail explicitly. Port-pair graph construction is
+  Phase 4/5 work (B0-7). No change.
+- **F17 No closed/isolated valve state (Low).** Verified: valves
+  are fully-open K/Cv only; check valves pass either direction in
+  the solver. Opening-%/closed states are Phase 5 feature work —
+  logged here as a known limitation, not changed in this batch.
+
+## Hydrogen tertiary round 3 batch E (2026-12-31, §14) — solver integrity
+
+Audited commit `6d1b105`; every claim re-probed on real modules.
+Several findings were leftovers/regressions of the Sonnet batches.
+
+- **SIM-01 Parallel totals broke under connection-id reordering.**
+  Batch-A one-path totals summed junction tees' whole-element
+  evaluations (lowest-id velocity source) while the solver charges
+  branch-end junction K at exact end edges: probe netPa −4,287 Pa
+  at solved head equality (Hydrogen: −28.3 kPa, geometry-dependent).
+  Fix: totals exclude junction elements and add branch[0]'s two
+  solver-consistent junction-end charges. A39 amended. Lock: §14.
+- **SIM-02 Solver vs final-evaluation velocity rules diverged.**
+  `evaluatePath` used first-traversal-edge velocity,
+  `evaluateAtFlow` lowest-id: mixed-DN loop (DN100/DN25) solved
+  then rejected 'residual too large'. Fix: evaluatePath uses the
+  lowest-id incident path edge (A38 everywhere). Lock: §14.
+- **SIM-03 `solveForNetHead` fabricated branch flows.** Endpoint
+  clamps (lo/hi) returned finite flows for deadheaded/
+  out-of-range branches; flow-weighted residual masked them.
+  Hydrogen's exact numbers did not reproduce (geometry-dependent)
+  but the clamp mechanism is in the code. Fix: NaN outside the
+  bracket (netHead increases with Q); callers fail explicitly
+  ('cannot evaluate...'); depicted ranges never extrapolated.
+  CRIT-02 lock updated to the new explicit reason. Lock: §14.
+- **SIM-04 Disconnected circuits polluted solved totals.**
+  `finishSolved` evaluated ALL items at the solved flow (probe:
+  netPa −4.22 MPa from a second loop). Fix: non-focus pipes/
+  components marked skipped 'outside the solved circuit', totals
+  retotaled over the focus circuit. Lock: §14.
+- **SIM-05 Manual parallel fallback claimed reconciliation.**
+  Failed branch split applied the stated total to every pipe
+  (mass broken) while the totals warning claimed reconciliation;
+  the thetaFlowsAt-null path warned not at all. Fix:
+  thetaSplitFailed tracking + honest wording. Lock: §14.
+- **SIM-06 2-node theta misreported 'no pump'.** Pump/chiller as
+  junctions are sliced from every evalUids. Fix: junctions
+  resolving to non-tee equipment types are explicitly unsupported
+  ('not a tee junction'). Lock: §14.
+- **SIM-07 Placeholder flow leaked on failed solve at flow 0.**
+  Batch-A substitution presented ok:true at 1 m³/h. Fix: failed
+  solve with stated flow ≤ 0 returns the zero-flow error plus the
+  solve reason. Lock: §14.
+- **SIM-08 Plain-{} maps crashed on prototype uids.** 'toString'/
+  'constructor'/'valueOf' threw TypeError in computeSystem.
+  Fix: Object.create(null) for every uid/connection-id map in
+  sim.js. Lock: §14.
+- **SIM-09 Odd-port pumps unverified silently.** pumpSign/
+  flowSigns hardcode suction/discharge; ISO/legacy pump symbols
+  (port-1/port-2, n/s/w/e) default +1. (Hydrogen's example symbol
+  iso-x5101 does not exist; iso-2301 used.) Fix: explicit warning
+  when a pump's incident ports lack 'discharge'. Lock: §14.
+- **SIM-10 Cumulative curve rise evaded monotonicity.** Adjacent-
+  only tolerance passed 50 × +0.04 m drift (+20% head). Fix:
+  running-minimum comparison in pumpCurveProblem. Lock: §14.
+
+## Whole-system completeness warnings (2026-12-30, §15) — live parametric feedback
+
+- **Removing a critical component was invisible.** Deleting the
+  only cooling tower (or the only chiller, or leaving coils with
+  no cooling source) produced no feedback: the sim only ever
+  warned about hydraulics (pipes, pump curves), never about
+  whole-system gaps. Symptom → cause: no drawing-level
+  completeness logic existed anywhere.
+- **Fix:** pure `EQUIP.systemIssues(elements, connections)`
+  (js/equipment.js) — presence of resolved types sheet-wide,
+  subject elements gated on being connected into a circuit:
+  water-cooled chiller + no tower = error; connected coils + no
+  chiller = error; connected tower + no chiller = warning;
+  connected chiller + no pump = warning. New per-instance
+  chiller field `condenserType` (auto/water/air; auto = needs a
+  tower once connected) with inspector select. Surfaced three
+  ways: sim readout warnings (⚠) with error-level issues also
+  turning the readout red (sim-error class), a permanent
+  status-bar summary ("⚠ system incomplete (n blocking)") that
+  works with live sim off, and computeSystem's `systemIssues`
+  array. Registered as Assumptions A40 + Formula F19.
+  Deliberately NOT checked: capacity adequacy (kW sums) —
+  nameplate ratings are not loads; that needs the Phase 5
+  room/load model. Locks: §15 (13 checks incl. sim integration).
+
+- **Double-audit brute force (2026-12-30).** Independent
+  role-based oracle vs `systemIssues` over 252 exhaustive state
+  combos (chiller cond×connected × tower × coil × pump, incl.
+  engType-none tower and junk sprinkles) + 8 targeted
+  multi-chiller cases: 0 mismatches; determinism and
+  no-input-mutation asserted per case (frozen-input subset
+  included). 3,000 hostile-fuzz inputs (Symbols, lying getters,
+  junk types): never throws, outputs always well-formed.
+  Sim integration checked in manual + solve modes (7 plants):
+  `systemIssues` field agrees with the direct call and texts
+  ride in warnings; static check confirmed the readout slice
+  keeps appended texts visible in both paths. One cosmetic
+  edge fixed: uid-less elements could false-match
+  `connected["undefined"]` — now guarded (`el.uid != null`).
+  Locks: §15 matrix (12 cases) + uid guard.
+
+- **Batch G — hostile-input hardening (2026-12-30, audit
+  round 4).** A hostile-input battery (throwing getters,
+  Symbol values, non-array collections) found surviving
+  throw paths in public entry points; all now degrade to
+  their documented invalid/skipped/default results:
+  `calc.pipePressureDrop` (reads wrapped → null),
+  `fluids.properties` (state read → `{ok:false}`),
+  `equipment.resolveTypeId`/`valuesFor` (hostile records →
+  no-type / defaults), `sim.computeConnections`/
+  `computeSystem` (`safeNum` coercions, `cleanParams` +
+  `safeArray` entry sanitizers, null pipe/element guards —
+  Symbol/null params/items/elements no longer crash),
+  `deps.registerProperty`/`registerUnit` (impl wrappers →
+  `{ok:false}`), `routing` (`+Symbol` rot/angle/offset →
+  identity/defaults). Verified clean and left alone:
+  deps subscriber reentrancy (events queue, depth 1,
+  50-deep chain terminates), registry cycles via
+  `setDependencies` (graph.js is the cycle authority by
+  design), editor JSON round-trip (condenserType + custom
+  ports survive). Locks: §16 (13 checks).
+
+- **Audit rounds 5–8 (2026-12-30, ten-round campaign).**
+  R5 numeric extremes: calc leaked `Infinity` on intermediate
+  overflow → finite-guards in `pipeVelocity`/`orificeDp`/
+  `pipePressureDrop` (§17). R6 string/identity attacks:
+  `__proto__` & friends clean everywhere — deps refuses reserved
+  ids, graph/sim/equipment maps null-prototype, no pollution
+  (§18). R7 aliasing: `EQUIP.TYPES`/`FIELD_RANGES` and fluids
+  tables were live shared state → frozen; deps getters copy,
+  emit-time structural mutation queued safely (§19). R8
+  determinism: shuffled inputs give identical per-pipe values
+  and bit-identical solved flows; grand totals may differ ~1 ULP
+  (FP addition order — accepted, tolerance-locked) (§20).
+
+- **Audit rounds 9–14 (2026-12-30, ten-round campaign).**
+  R9 editor state machine: loadJSON atomicity, undo cap, delete/
+  undo fidelity verified (§21; SYMBOLS deliberately unfrozen —
+  satellite libraries push at load). R10 solver topologies:
+  rings/series solve, islands/self-loops/degenerate curves refuse
+  with reasons (§22). R11 units: 39 absolute conversions match
+  their definitions (§23). R12: duplicate connections in files
+  now dropped at load like addConnection (§24). R13 scale: 50k
+  graph ring, 10k deps chain, 200-pipe solve, 20k-element load
+  all correct (§25). R14 integration: sim≡direct CALC+FLUIDS
+  bit-exact, manual@Q* reproduces solved points, registry↔graph
+  equivalence, script load-order contract (§26).
+
+- **Batch H — glycol fallback tables (2026-12-30).** EG/PG water
+  mixtures now served by the Melinder (2010) correlations — the
+  exact polynomials behind CoolProp's INCOMP backend, transcribed
+  from CoolProp's `MelinderFluids.py` and validated digit-for-digit
+  against CoolProp-published values. Served by the rank-100
+  'tables' FALLBACK backend (`registerBackend` seam in fluids.js);
+  Phase 5 CoolProp registers rank 0 and becomes primary for ALL
+  fluids — tables must not grow into a rival engine. Concentration
+  basis: volume fraction 0–0.6 (HVAC charging convention), converted
+  to mass fraction at the seam (pure densities @20 °C). Guards:
+  −50–100 °C, ≤60 mass%, T ≥ mixture freeze point (honest errors).
+  Brine/refrigerant remain CoolProp-only stubs. Sim passes
+  `params.glycolVolPct`; UI gained a Glycol % slider. Locks: §27
+  (5 checks) + 2 rewritten stub-era locks. Registered as A8
+  (rewritten) + Formula F20. User case: 10 vol% EG, 4 kW @ 0.5 kg/s
+  → cp 4024 J/kg·K → ΔT 1.99 K.
+
+## Audit R21 (2026-12-31) — routing geometry hardening
+
+4000-case fuzz of `routePoints` + 3000 of `routePointsAtAngle`.
+Defect: plain midpoint routing had no fold-back guard — when the
+elbow lane lay behind a stub, collinear simplification erased the
+stub point and the pipe visually exited through the symbol body.
+Fix: orientation swap when the other elbow is fold-free (cf. CAN-04);
+unchanged when both fold (ports facing away — no fold-free single
+elbow exists; angled override is the manual escape) or when the
+preferred elbow is already clean. Also: collinear removal no longer
+strands ≤0.5px hops, and null/string/Symbol geometry degrades to
+NaN points instead of throwing (string coords now coerce numeric).
+Documented residual: `routePointsAtAngle` can still fold >90° at a
+stub junction when a port faces away from its lane (stub ⟂ lane) —
+single-lane geometry cannot avoid it; CAN-04's slide guard covers
+the along-lane cases and always prevents lane inversion. Locks: §34.
+
+## Audit campaign R15–R24 (2026-12-31) — consolidated record
+
+Ten-round audit requested by user; suite 439 → 461 locks (§28–§37).
+
+- **R15 glycol deep-dive** (§28): EG grids exact vs CoolProp-published
+  Melinder values; PG ~0.5% vs inhibited-product tables accepted as
+  source-basis difference (locked to Melinder-exact). Defect fixed:
+  backend chain passed junk results through verbatim — now only
+  `{ok:boolean}` object results accepted; throwers fall through.
+- **R16 sim boundaries** (§29): `flowM3h=Infinity` slipped the
+  positive-flow gate — finite now required. All other knobs honest.
+- **R17 component abuse** (§30): all 20 types under numeric poison.
+  First pass vacuous (probe passed type objects, not ids) — caught by
+  R18 and re-run honestly; lock made non-vacuous.
+- **R18 pump curves + overflow** (§31): `ratedDpKpa=1e308` →
+  `pressureDropPa=Infinity` across rated kinds — computed results now
+  finite-guarded (`finish()`); throwing point getter crashed the
+  evaluator — curve sanitization now try/caught. Strict whole-curve
+  rejection (invalid point / duplicate-q-two-heads) confirmed by design.
+- **R19 deps adversarial #2** (§32): no defects. Reserved ids, cycle
+  storage with terminating propagation, 20k-deep iterative chains,
+  subscriber storm cap (MAX_EVENTS_PER_FLUSH), clone immunity.
+- **R20 graph property fuzz** (§33): 3000 random graphs vs independent
+  Warshall oracle — cyclic sets, topo order, witness cycles, dangling,
+  traversals all exact; permutation-invariant; invalid inputs rejected.
+  One probe-oracle bug (Warshall update) fixed along the way.
+- **R21 routing geometry** (§34): plain `routePoints` folded pipes back
+  through symbols when the elbow lane lay behind a stub — orientation
+  -swap guard added (cf. CAN-04); simplify no longer strands ≤0.5px
+  hops; junk geometry degrades instead of throwing. Residual
+  both-facing-away folds documented as single-elbow/single-lane limits.
+- **R22 mega-fuzz incl. BigInt** (§35): ~9000 hostile calls across all
+  module APIs. Fixed: frictionFactor subnormal-Re overflow, parseDN /
+  velocityByConnection / evaluateComponent / pumpCurveProblem /
+  valueInRange / routing throw sites, polylineLength/bendWeight NaN
+  propagation. Exemptions documented: routing NaN-out, pumpCurveRange
+  `maxQ=Infinity` unbounded sentinel.
+- **R23 physics invariants** (§36): monotonicity + identities vs
+  independent oracles (iterated Colebrook, bisection operating point).
+  No defects; one probe false alarm (Cv SG=1 by design in calc).
+- **R24 regression + drift** (§37): all round probes re-run clean
+  (round15 PG item = accepted basis difference). Formula F1–F20 and
+  Assumptions A1–A40 registers verified complete with all js/
+  citations resolving; new lock guards both registers. No stale
+  glycol-stub language, no TODO/FIXME, deterministic suite.
+
+## External verification audit R25–R34 (second AI findings are leads only)
+
+External-source campaign (expected values from textbooks/standards/
+libraries, never from our own output). Rounds:
+
+- **R25 source audit:** every constant traced externally — Haaland
+  coefficients, laminar 64/Re, g = 9.80665 (CGPM definition),
+  Cd = 0.61 (ISO 5167 sharp-edged typical), Cv conversion constants
+  (exact gallon/psi definitions), valve K defaults inside Crane
+  TP-410 spreads (Assumptions gate range corrected to 0.10–0.22).
+  No placeholder/seed data found in production paths.
+- **R26–R27 goldens:** published worked examples reproduced —
+  300 L/min/100 m/50 mm steel (v, Re, Colebrook f, dp);
+  Haaland table + library digits; 500-rule 100 GPM×10 °F;
+  Cv globe/gate 4-in example; WPI pump BHP examples; ISO orifice
+  example (25 kPa tap → 73% permanent). Tolerances set BEFORE
+  running; one probe unit slip fixed probe-side only.
+- **R28 cross-checks:** water table vs CoolProp/IAPWS
+  (rho ≤0.011%, cp ≤0.07%, mu ≤0.7%); 40-case dp chain vs
+  independent Python Haaland ≤0.1%; ours vs iterated Colebrook ≤1.4%.
+- **R29 units/dimensions:** Pint confirms conversion constants
+  (gpm factor rel 5.6e-7, Pa/psi rel 4.3e-8) and formula dimensions.
+- **R30 invariants:** 12,000 random checks (monotonicity, orifice
+  ratio bounds, pump energy, Cv round-trip 1e-9).
+- **R31 edges:** explicit zero/negative/blank/huge/out-of-table
+  matrix — nulls/skips/errors, never silent guesses.
+- **R32 end-to-end:** totals = sums of parts; sim dp = direct calc;
+  operating point reruns to netPa ≈ −5e-6 Pa; JSON bit-exact;
+  rounding is display-only.
+- **R33 mutations:** 9 deliberate formula breaks all detected by
+  golden tolerances; run exposed two golden-set gaps (mid-rough
+  Haaland digit, minorK difference) — closed in §54.
+- **R34** placeholder sweep + regression lock (see §55).
+
+Standing rule (user-directed): expected values must never be tuned
+to code output; a second AI's suspicions are leads, not evidence;
+no test set proves zero errors — qualified human review required
+before any real design use.

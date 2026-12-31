@@ -1,9 +1,15 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
+  // Cloudflare Workers static-assets (Workers Paid plan; deploy is
+  // gated by the account's MaxDeploys policy — see docs/phase-0-deploy.md).
+  // The asset directory is an explicit allowlist mirroring the site's
+  // runtime: HTML/CSS/JS sources. Everything else in the repo
+  // (docs/, tests/, tools/, assets/ sources, goldens, ZIPs) stays
+  // out of the public deployment. The committed _headers file is
+  // served by Workers static assets automatically.
   "name": "p-id-simplfied",
-  "compatibility_date": "2026-12-15",
+  "compatibility_date": "2026-12-30",
   "assets": {
-    "directory": "."
+    "directory": "./public-assets"
   },
-  "previews": {}
+  "observability": { "enabled": true }
 }

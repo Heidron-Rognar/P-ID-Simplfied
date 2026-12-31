@@ -65,7 +65,12 @@ Implemented in `js/calc.js` `frictionFactor(reynolds, diameterMm, roughnessMm)`.
 Reference: Haaland, S. E. (1983), "Simple and explicit formulas for the
 Darcy–Weisbach equation", *Applied Scientific Research* 39. Validated here
 against Blasius smooth-pipe $f = 0.3164\,Re^{-1/4}$ (agreement < 0.5 % at
-Re = 10⁵). Turbulent/transitional correlation — see Assumptions.md A20.
+Re = 10⁵). Regimes: laminar $f = 64/Re$ for $Re \le 2300$; linear blend between
+$64/Re$ and Haaland for $2300 < Re < 4000$; Haaland above 4000 (see
+Assumptions.md A20). Returns null for invalid input (non-positive or
+non-finite $Re$/$D$, roughness term $\ge 1$, non-finite result).
+Roughness: omitted = smooth ($\varepsilon = 0$); present-but-invalid
+(negative/non-finite) returns null rather than silently smoothing.
 
 ## F4. Pipe pressure drop — Darcy–Weisbach (+ minor losses) — Implemented
 
@@ -82,7 +87,7 @@ drawing scale (see Assumptions.md A4).
 | Δp | Pressure drop along the pipe segment | Pa (displayed ÷1000 as kPa) |
 | f | Friction factor (F3) | — |
 | L | Route length | m |
-| ΣK | Sum of minor-loss coefficients along the segment | — (route bends F17 + stated minorK; component losses are F6–F9) |
+| ΣK | Sum of minor-loss coefficients along the segment | — (route bends F17 + stated minorK; component losses are F6–F9). Stated `minorK` must be finite and ≥ 0 (rejected otherwise) |
 | ρ, v | Density, velocity (F1/F5) | kg/m³, m/s |
 
 Reference: Darcy–Weisbach equation (White, *Fluid Mechanics*; Cengel &
@@ -140,7 +145,7 @@ Implemented in `js/equipment.js` (kind `rated-dp`).
 | Q | Current circuit flow (simulator setting) | m³/h |
 
 Reference: quadratic (turbulent) pressure-drop scaling used by coil/equipment
-catalogues. See Assumptions.md A11.
+catalogues. Turbulent-regime scaling (see Assumptions.md A20).
 
 ## F8. Control-valve pressure drop from Cv — Implemented
 
@@ -167,18 +172,24 @@ non-choked assumption — see Assumptions.md A15).
 
 ## F9. Orifice-plate loss coefficient — Implemented
 
-Implemented in `js/equipment.js` (kind `orifice`). Loss coefficient of a
-sharp-edged orifice plate from the diameter ratio, then F6:
+Implemented in `js/equipment.js` (kind `orifice`). Tap loss
+coefficient of a sharp-edged orifice plate from the diameter ratio,
+converted to the *permanent* (unrecovered) loss the system actually
+sees (ISO 5167), then F6:
 
 ```
-K = (1 − β⁴) / (Cd² · β⁴),   β = d/D,   Cd = 0.61
-Δp = K · ρ·v²/2
+K_tap = (1 − β⁴) / (Cd² · β⁴),   β = d/D,   Cd = 0.61
+K_perm = K_tap · (√(1−β⁴(1−Cd²)) − Cd·β²) / (√(1−β⁴(1−Cd²)) + Cd·β²)
+Δp = K_perm · ρ·v²/2
 ```
+
+At β = 0.5, Cd = 0.61: K_tap ≈ 40.3, ratio ≈ 0.731, K_perm ≈ 29.5.
+Using K_tap as the system loss overstates orifice loss by ~37%.
 
 | Symbol | Meaning | Unit |
 | --- | --- | --- |
 | β | Orifice-to-pipe diameter ratio (per-instance property `betaRatio`) | — |
-| Cd | Discharge coefficient (assumed constant, see Assumptions.md A16) | — |
+| Cd | Discharge coefficient (assumed constant, see Assumptions.md A17) | — |
 | K | Orifice loss coefficient | — |
 
 Reference: standard orifice loss/vena-contracta relation (Crane TP-410;
@@ -213,14 +224,20 @@ without their own datasheet curve. User-depicted curves are F14.
 
 ## F11. Positive-displacement pump — Implemented
 
-Implemented in `js/equipment.js` (kind `pump-pd`). Ideal-PD assumption
-(constant pressure rise, see Assumptions.md A14):
+Implemented in `js/equipment.js` (kind `pump-pd`). Fixed-flow
+model (see Assumptions.md A14): a PD pump delivers (≈) its rated
+flow and the system sets the pressure — the inverse of a centrifugal
+curve. There is no local pressure rise to report:
 
 ```
-Δp_rise = ratedPressureRiseKpa · 1000   [Pa]
-H = Δp_rise / (ρ·g)                     [m, reported]
-P_shaft = Q · Δp_rise / η               [W, Q in m³/s]
+Q_op = ratedFlowM3h                      [solve mode imposes this]
+H_op = system head at Q_op               [reported as the operating head]
 ```
+
+`ratedPressureRiseKpa` is the relief rating (informational only, not
+enforced). Manual mode reports Δp_rise = null (excluded from totals);
+shaft power is not computed for PD pumps (it needs the system-set
+rise, which manual mode does not know locally).
 
 ## F12. Flow ratio (rating utilisation indicator) — Implemented
 
@@ -262,7 +279,7 @@ the points themselves are user/manufacturer data — provenance (speed,
 impeller trim) is the free-text `eng.curveLabel`, stored but unused in
 v1 (Assumptions.md A25/A26). Datasheet-image digitising is stage v2.
 
-## F15. Pump operating point (pump curve ∩ system curve) — Implemented (v1: single centrifugal pump)
+## F15. Pump operating point (pump curve ∩ system curve) — Implemented (series/parallel extension in F16)
 
 Implemented in `js/sim.js` `computeSystem` (`params.solveOperatingPoint`,
 bisection search; manual stated flow remains the fallback). The system
@@ -284,7 +301,8 @@ Solve R(Q_op) = 0  for Q_op in the pump curve range [Q_min, Q_max]
 | Q_op, H_op | Solved operating flow/head | m³/h, m |
 
 Method: bisection on $R$ over the curve range (100 iterations max,
-$|ΔQ| \le \max(10^{-9}, 10^{-10}Q)$). Failure is explicit, never
+$|ΔQ| \le \max(10^{-9}, 10^{-10}Q)$), the upper bracket located by
+doubling with step-back at the evaluable boundary (A42). Failure is explicit, never
 extrapolated: $R(Q_{min}) < 0$ → operating point below the curve range;
 $R(Q_{max}) > 0$ → beyond the curve range (depicted or parametric);
 curve source `none`/invalid → stated reason. In all failure cases
@@ -325,7 +343,9 @@ Supported patterns — everything else fails explicitly with a reason:
     per branch with $Q_{tot} = Q_1 + Q_2$ — nested bisection.
   - *Manual mode*: stated $Q_{tot}$; passive branches split by equal
     loss head, parallel-pump branches by the branch-net equation above
-    at $H_b = -H_{loss,trunk}(Q_{tot})$.
+    at $H_b = -H_{loss,trunk}(Q_{tot})$ — the pump-determined branch
+    flows then generally do not sum to $Q_{tot}$ (A42, BF-03); the
+    mismatch is warned, never silent.
 
 Path loss/pump heads per path are evaluated exactly as F4/F6–F11 at the
 path flow; PD pumps contribute constant head $\Delta p_{rated}/(\rho g)$
@@ -431,6 +451,42 @@ See Assumptions.md A34/A35.
 Implementation: `js/deps.js` (`convert`, `convertDelta`,
 `registerUnit`, `UNIT_FACTORS`).
 
+
+
+## F19. Whole-system completeness — Implemented (logic check, no numeric model)
+
+`EQUIP.systemIssues(elements, connections)` (js/equipment.js),
+surfaced live in the sim readout warnings and the status bar.
+Rules (see Assumptions.md A40 for applicability): connected
+water-cooled chiller + no cooling tower in drawing → error;
+connected AHU/FCU/ACU coils + no chiller → error; connected
+cooling tower + no chiller → warning; connected chiller + no
+pump → warning. Connection presence = referenced by any
+connection (fromEl/toEl). No flows, duties, or capacities are
+computed here.
+
+Implementation: `js/equipment.js` (`systemIssues`), merged into
+`PID_SIM.computeSystem` warnings (js/sim.js).
+
+
+
+## F20. Glycol-water properties — Melinder fallback backend (Batch H)
+
+`PID_FLUIDS.properties(fluidId, state)` serves ethylene/propylene glycol
+mixtures from the Melinder (2010) bivariate polynomial correlations
+(density, cp; viscosity as exp-poly; concentration-only freeze row),
+evaluated at (T − Tbase, xMass − xbase) with ×100^j rescaling — identical
+math to CoolProp's INCOMP backend, validated against CoolProp-published
+values. State concentration is a VOLUME fraction (0–0.6); mass fraction
+follows from pure densities at 20 °C (EG 1113.2, PG 1036.2, water
+998.2 kg/m³). Guards: −50–100 °C, ≤60 mass%, and T ≥ freeze point of the
+mixture — violations return honest `{ok:false}` errors. Backends are
+rank-ordered; 'tables' (rank 100) is FALLBACK. Phase 5 CoolProp (rank 0)
+becomes primary for all fluids; result `backend`/`source` fields record
+provenance. See Assumptions.md A8.
+
+Implementation: `js/fluids.js` (`tableLookup`, `registerBackend`),
+concentration pass-through in `js/sim.js` (`params.glycolVolPct`).
 
 ---
 

@@ -124,3 +124,76 @@ lock (test-logic section) → commit. Read before modifying the registry.
   `String(...)` (identical output for strings). Public APIs never
   throw on malformed input. (Fuzz: ~2,900 garbage checks + 600-op
   model invariants, all held.)
+
+## Tertiary audit batch 2 (2026-12-31, §12b)
+
+- **SMALL-01 Null-prototype ids/units threw TypeError.** Symptom:
+  `convert`/`getValueIn`/`setValue`/`registerProperty` with
+  `Object.create(null)` units threw (bare `String()` throws on
+  null-prototype objects); a listener throwing one broke dispatch
+  for later listeners. Extension found while fixing: a listener
+  throwing an object whose `message` getter throws escaped into the
+  mutating caller and aborted the queue (error recording read
+  `e.message` inside the catch). Fix: `safeLabel()` at every error
+  site; `safeErrorMessage()` wraps message extraction; dispatch
+  continues and records `<object>` / `<unreadable error>`. Assumption
+  A36 wording updated. Test lock: §12b. Commit: this commit.
+- **SMALL-04 Metric flow coefficient missing; rps/Hz confusion.**
+  Symptom: no `m³/h/√bar` unit existed (only US `gpm/√psi`), so
+  Kv→Cv conversion was impossible; `rps`→`Hz` looked like a gap.
+  Fix: `m³/h/√bar` added (`flow-coefficient` dimension, factor
+  11.559837 = 4.40287/√0.1450377 vs `gpm/√psi`). rps↔Hz stays an
+  explicit dimension mismatch by design (F-07: revolutions ≠
+  cycles; a shaft-speed module may equate them explicitly, the
+  registry must not guess) — comment added at the factor table.
+  Test lock: §12b round-trip + mismatch. Commit: this commit.
+
+## Sonnet tertiary audit batch A (2026-12-31, §13)
+
+- **Kv→Cv factor was 10× too large (own bug from batch 2, SMALL-04).**
+  Symptom: `convert(1,'m³/h/√bar','gpm/√psi')` returned 11.559837;
+  correct is 1.1560998745 (4.40287/√14.5038; published Cv ≈ 1.156 Kv).
+  Cause: the derivation comment put 14.50377/100 = 0.1450377 under
+  the root instead of 14.50377. The batch-2 lock asserted a
+  round-trip (10 → 115.598 → 10), which passes for ANY factor and
+  therefore locked the wrong value. Fix: factor corrected; §12b
+  lock corrected to the absolute value and §13 adds an independent
+  absolute check (1 → 1.1561). Lesson recorded: round-trip tests
+  cannot validate conversion factors — lock absolute values
+  against an independent expectation. Commit: this commit.
+
+## Hydrogen round 3 batch F (2026-12-30, §14F/§14G) — strict inputs & auto-matching
+
+- **EQ-01 Unary-plus coercion invented zeros.** `+null`, `+""`,
+  `+false`, `+[]` all read as 0: a missing pipe length computed
+  Δp=0 with velocity/Reynolds present, empty-string roughness
+  became a smooth pipe in a DN150 line, junk curve points became
+  (0,0). Fix: calc.js strictNum() accepts only genuine numbers
+  (everything else NaN → existing finite checks → null);
+  equipment num() likewise ("" / null / false are missing, not 0).
+  Locks: §14F.
+- **EQ-02 Hostile inputs threw.** Symbol / null-prototype inputs
+  threw TypeError through unary + and string interpolation in
+  calc/fluids. Fix: strictNum never coerces (Symbols → NaN →
+  null results); fluids.properties() labels unknown fluids safely
+  (string ids only). Lock: §14F.
+- **EQ-03 Imported valves/pumps/HX unmatched (47/500).** TYPES
+  auto-matched only curated symbol ids; legacy/ISO "Ball Valve",
+  "Centrifugal Pump 2", "Shell and Tube Heat Exchanger 1" etc.
+  resolved to None. Fix: unambiguous matchName regexes per type
+  (incl. ISO comma forms "Valve, gate type" / "Pump, gear type")
+  → 112/500 matched. Deliberately still unmatched: relief/safety/
+  back-pressure/bleeder valves (not series loss devices),
+  flow meters (existing policy), compressors/vacuum pumps and
+  vessels (no types exist), bare "Angle"/"Plug" legacy names
+  (ambiguous). Lock: §14G spot checks. Remaining 388 are
+  instruments/vessels/fittings artwork with no engineering type —
+  by design until Phase 5.
+- **DEPS-01 Reserved names accepted as units/dependencies.**
+  registerUnit("toString") registered (snapshots then read
+  Object.prototype members); dependsOn/setDependencies accepted
+  "__proto__". Fix: Object.prototype-colliding unit symbols and
+  RESERVED_IDS entries rejected (units, dependsOn, setDependencies).
+  Supersedes the older gap-1 lock that allowed a "toString" unit
+  (its reason was snapshot safety; rejection is safer and matches
+  the existing dimension-name rule). Locks: §14F + gap-1 relock.

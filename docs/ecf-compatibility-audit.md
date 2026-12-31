@@ -43,9 +43,9 @@ list, and the artwork string exist. Rendering recolours that string by
 regex-replacing `stroke`/`fill` values (`colorizeMarkup` in `js/editor.js`),
 so presentation is derived from the same string.
 
-Counts in the shipped library (497 total, 1,563 ports):
+Counts in the shipped library (500 total, 1,571 ports):
 
-- 60 curated symbols in `js/symbols.js` (README says 48 — stale count),
+- 63 curated symbols in `js/symbols.js` (README agrees: 63 curated),
   categories Valves / Equipment / Instruments / Piping / Annotations.
 - 87 legacy mxGraph stencils (`js/legacy-symbols.js`, generated).
 - 55 Equinor symbols (`js/equinor-symbols.js`, generated; extra
@@ -134,14 +134,14 @@ caveat for ECF:
 
 | Collection | Port ID vocabulary | Stability |
 | --- | --- | --- |
-| Curated (60) | Semantic: `in`, `out`, `suction`, `discharge`, `drain`, `signal`, `power`, `branch`, `top`, `bottom`, `utility-in/out` | Stable and meaningful — the best ECF citizens |
+| Curated (63) | Semantic: `in`, `out`, `suction`, `discharge`, `drain`, `signal`, `power`, `branch`, `top`, `bottom`, `utility-in/out` | Stable and meaningful — the best ECF citizens |
 | Legacy mxGraph (87) | Constraint names slugified (`n`, `s`, `e`, `w`, `nw`…; fallback `port-1…`, or synthetic `in/out`) — `tools/convert_mxgraph_shapes.py:159` | Positional; depends on source stencil constraints |
 | Equinor (55) | `connector-<source id>` — `tools/convert_equinor_symbols.py:76` | Stable as long as upstream IDs are; note source order can put `connector-2` first |
 | ISO 10628-2 (295) | `port-<index+1>` — `tools/convert_pfdstudio_iso.py:88` | Purely positional: regenerating with reordered source ports silently rewires pipes to different physical points |
 
 Facts that matter for an ECF mapping:
 
-- IDs are unique **within a symbol** (verified for all 497; no duplicates),
+- IDs are unique **within a symbol** (verified for all 500; no duplicates),
   but not globally: `in` exists on dozens of symbols. The stable global key
   is the composite `(element uid, portId)` — connections already store
   exactly that pair. ECF should namespace accordingly, and can now store

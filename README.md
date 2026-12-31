@@ -252,20 +252,20 @@ python3 -m http.server 8000 --bind 0.0.0.0
 
 Or just open `index.html` in a modern browser (Chrome/Edge/Firefox/Safari).
 
-For Cloudflare Workers Builds, `wrangler.jsonc` serves the repository root as static assets and enables Wrangler Preview deployments.
+For Cloudflare Workers Builds, `wrangler.jsonc` serves `public-assets/` — the deployable copy of `index.html`, `css/`, and `js/` — as static assets and enables Wrangler Preview deployments. After editing any of those files, re-copy them into `public-assets/`; `node tests/test-logic.js` fails if the copies drift (see `docs/phase-0-deploy.md`).
 
 ## Publish on Cloudflare Pages
 
 This is a static site, so it can be hosted directly on Cloudflare Pages with no build tool or server:
 
 1. Push this repository to GitHub, then in the Cloudflare dashboard open **Workers & Pages → Create application → Pages → Connect to Git** and select the repository.
-2. Set **Framework preset** to **None**, leave **Build command** blank, and set **Build output directory** to `.` (the repository root). Leave the root directory blank.
+2. Set **Framework preset** to **None**, leave **Build command** blank, and set **Build output directory** to `public-assets`. Leave the root directory blank. `public-assets/` holds byte-identical copies of the served files plus `_headers`; keep it in sync after edits (the test suite checks this).
 3. Deploy. Cloudflare provides a public `*.pages.dev` URL. Pushes to the configured production branch update that URL; other branches can get preview URLs if branch previews are enabled.
 4. To use a custom domain, open the Pages project’s **Custom domains** tab and add a domain managed by Cloudflare.
 
 No API keys or application secrets are needed. The included `_headers` file sets basic browser security headers and conservative caching for the page and its static assets. To publish, the repository must be pushed to your GitHub account and connected to a Cloudflare account; this project cannot create that account or publish from here.
 
-The app always opens to a blank sheet. No example drawing is loaded or included; open a saved JSON drawing explicitly when you want to continue existing work.
+The app opens to a blank sheet, or to your autosaved drawing if one exists: edits are saved to browser storage (localStorage, debounced) and restored on the next visit, so a refresh no longer loses work. Use **Clear sheet** to start over, and **Save drawing JSON** to keep a portable copy. No example drawing is loaded or included.
 
 ## Target platforms
 
@@ -387,13 +387,14 @@ js/calc.js         engineering-calc helpers (PID_CALC: velocity, Reynolds, Haala
 js/fluids.js       working-fluid properties (PID_FLUIDS: water table today; glycol etc. await CoolProp)
 js/sim.js          live-sim demonstrator core (PID_SIM: single-circuit parametric pipe hydraulics)
 js/equipment.js    engineering component data + evaluation (PID_EQUIPMENT: chiller/pumps/tower/FCU/AHU/ACU/valves/strainer/accessories)
-js/deps.js         dependency engine Phase 1 — property registry (PID_DEPS: classified, validated, statused properties; graph/scheduler/app wiring in later phases)
+js/deps.js         dependency engine Phase 1 — property registry (PID_DEPS: classified, validated, statused properties)
+js/graph.js        dependency engine Phase 2 — dependency graph (PID_GRAPH: ordering, upstream/downstream, cycle reporting over registry metadata)
 Formula.md         living register of every calculation formula (update with any calc change — AGENTS.md §4)
 Assumptions.md     living register of every calculation assumption and default value (update with any calc change)
 Research.md  every property classified User Input / Affected / Constant with dependencies + stale-risk map (Room→…→Tower)
 DEPENDENCY_ENGINE_PLAN.md universal engineering dependency engine — architecture + phased roadmap (governing plan)
 docs/dependency-engine-phase0-inspection.md  Phase 0 repo inspection: existing structures, reuse inventory, integration boundaries for the dependency engine
-docs/dependency-engine-phase1-report.md  Phase 1 property-registry report (plan §10 format): APIs, audit history/disposition, limits — graph (Phase 2), scheduler (Phase 3) and app wiring (Phase 4) still planned
+docs/dependency-engine-phase1-report.md  Phase 1 property-registry report (plan §10 format): APIs, audit history/disposition, limits — graph (Phase 2) and scheduler (Phase 3) built; app wiring (Phase 4) still planned
 docs/phases/            per-phase binders (phase-0 … phase-5): scope summary + bug registry per phase — start there before digging into a phase
 js/app.js          palette / toolbar / inspector wiring (browser shell)
 tests/test-logic.js  headless data/routing/standards tests

@@ -43,11 +43,18 @@ replace with project/vendor data.
 - **A7 — Pressure-independent liquid properties.** The saturated-table
   values are used at any operating pressure; pressure dependence of liquid
   ρ/μ/cp is neglected (small for water in HVAC ranges).
-- **A8 — Glycol, brine, refrigerant: no property source yet.** Ethylene/
-  propylene glycol, brines, and refrigerants return an explicit
-  "requires CoolProp integration (Phase 1)" failure. **Water values are
-  never substituted** for those fluids. Mixture composition/concentration
-  basis will be required state once CoolProp lands (per README/AGENTS).
+- **A8 — Glycol via fallback tables; CoolProp is the Phase 5 primary.**
+  Water: saturated-liquid table (0–100 °C). Ethylene/propylene glycol
+  mixtures: Melinder (2010) correlations (the polynomials behind
+  CoolProp's incompressible backend), served by the rank-100 'tables'
+  FALLBACK backend in `js/fluids.js`. Concentration basis is VOLUME
+  fraction (0–0.6, the HVAC charging convention), converted to mass
+  fraction at the seam with pure densities at 20 °C. Brines and
+  refrigerants still return an explicit "requires CoolProp integration
+  (Phase 5)" failure. **Water values are never substituted** for another
+  fluid. At Phase 5, CoolProp registers at a lower backend rank and
+  becomes the primary for ALL fluids (water included); the tables remain
+  only as fallback — they must not grow into a rival engine.
 - **A9 — cp is reported but unused.** Specific heat is carried in the
   property object for future energy balances; no current result depends on it.
 
@@ -67,11 +74,14 @@ replace with project/vendor data.
 - **A12 — Default diameter.** A completed pipe with no DN tag uses DN50 and
   is flagged as an estimate in the readout (`*` on the selected pipe,
   ⚠ warning list). **VERIFY** the DN50 default if undesirable.
-- **A20 — Turbulent friction correlation only.** Haaland (F3) is applied at
-  all Reynolds numbers returned by the code. For Re ≲ 4000 the laminar
-  relation $f = 64/Re$ should govern; this branch does **not** exist yet, so
-  low-flow results are unverified. **Known limitation — fix before trusting
-  laminar/transitional results.**
+- **A20 — Friction regimes.** Laminar $f = 64/Re$ for $Re \le 2300$;
+  linear blend to Haaland between 2300 and 4000 (simplification — the
+  transitional regime is inherently uncertain); Haaland (F3) above 4000.
+  Invalid domains (non-positive/non-finite $Re$ or $D$, $\varepsilon/D$
+  term $\ge 1$) return null and fail the pipe computation explicitly.
+  (Tertiary audit CRIT-01, 2026-12-31: Haaland-only previously hit a
+  singularity at smooth-pipe $Re \approx 6.9$ and under-predicted laminar
+  friction by up to ~145×.)
 
 ## Component data defaults (starting values, editable per placed unit)
 
@@ -96,8 +106,17 @@ equipment schedule.
   shutoff head = 1.25 × rated head (**VERIFY** ratio per pump), constant
   efficiency η (no efficiency curve). Flows beyond the curve's zero-head
   point are reported as "outside pump curve", never extrapolated silently.
-- **A14 — PD pump idealisation.** Constant pressure rise at any flow
-  (ideal positive displacement); real slip/relief behaviour not modelled.
+- **A14 — PD pump fixed-flow model.** A positive-displacement pump
+  delivers (≈) constant *flow* (its displacement × speed =
+  `ratedFlowM3h`); the system sets the pressure. Solve mode therefore
+  imposes Q = ratedFlowM3h and reports the system head there
+  (series circuits only; parallel sections fail explicitly, mixed
+  pump types fail explicitly). Manual mode reports no PD rise
+  (excluded from totals, with a warning) — previously a constant
+  pressure rise was modelled, which is centrifugal-pump physics
+  inverted (Sonnet audit F07). Slip vs pressure and relief-valve
+  behaviour are not modelled; `ratedPressureRiseKpa` is the relief
+  rating, informational only.
 - **A15 — Control-valve equation regime.** F8 assumes liquid, non-choked,
   incompressible service with SG = ρ/1000, standard US Cv definition.
   Cavitation, flashing, choked flow, and valve inherent characteristics vs
@@ -113,7 +132,7 @@ for any valve credited in a calculation.
 
 | Component | Default K | Typical range | Notes |
 | --- | --- | --- | --- |
-| Gate valve (incl. MOV body) | 0.15 | 0.15–0.17 | Fully open |
+| Gate valve (incl. MOV body) | 0.15 | 0.10–0.22 (Crane TP-410, size-dependent) | Fully open; 0.15 typical mid-size |
 | Globe valve | 10 | 4–10 | Fully open; upper end for larger sizes |
 | Ball valve | 0.05 | 0.05–0.1 | Fully open, full port |
 | Butterfly valve | 0.3 | 0.3–0.9 | Fully open, wafer/lug class |
@@ -123,14 +142,16 @@ for any valve credited in a calculation.
 | Elbow 90° (flanged symbol) | 0.3 | 0.3 flanged · ~1.5 threaded | A threaded elbow needs a manual K edit |
 | Tee (branch path) | 1.5 | ~1.5 branch · ~0.5 run | Single K assumes branch-path flow |
 | Reducer/expander | 0.5 | 0.15–0.5 | Direction/size-ratio dependent; placeholder |
-| Orifice plate | β = 0.5 → K ≈ 40.3 | β-driven (F9) | **A17:** Cd = 0.61 constant (sharp-edged) |
+| Orifice plate | β = 0.5 → K_perm ≈ 29.5 (tap K ≈ 40.3) | β-driven (F9) | **A17:** Cd = 0.61 constant (sharp-edged) |
 
 - **A16 — Strainer state.** K is the *clean* value. No fouling factor,
   mesh area ratio, or Δp-vs-blockage curve is modelled; the user raises K
   manually to represent fouling allowance.
 - **A17 — Orifice discharge coefficient.** Cd = 0.61 constant regardless of
   β/Re/tap arrangement. Refine per ISO 5167 if orifice metering accuracy
-  is ever credited.
+  is ever credited. The loss charged to the system is the *permanent*
+  (unrecovered) loss: K_perm = K_tap × ISO 5167 ratio (F9), not the
+  tap differential.
 - **A18 — Rating utilisation thresholds.** `flowRatio` (F12) flags are
   interpretive only: < 0.70 "low vs rated", > 1.30 "high vs rated". These
   are agent-chosen review aids, not physical limits or standards.
@@ -196,8 +217,14 @@ for any valve credited in a calculation.
   A30). Parallel junctions are elements of degree 3 (typically tee
   symbols); junction elements' own interior losses are excluded from
   path losses, but branch streams charge junction-end losses at both
-  junctions by their port there (A33/F17). Auxiliary ports (chiller refrigerant side, pump drain,
-  HX utility side) do not create hydraulic paths. Only ONE parallel
+  junctions by their port there (A33/F17). The element-level graph joins
+  connections by endpoint elements regardless of port role, so auxiliary
+  ports (chiller refrigerant side, pump drain, HX utility side) DO join
+  the graph; multi-circuit patterns they form (e.g. a condenser loop
+  sharing evaporator-circuit elements) are unsupported and fail
+  explicitly (A31) — there is no port-role filtering yet. Electrical
+  connections are excluded from hydraulics entirely (no pipe Δp, no
+  topology edges). Only ONE parallel
   section per circuit is supported — nested/chained parallel sections
   are unsupported. Branch-interior components are evaluated at their
   branch flow; trunk components at total flow.
@@ -229,7 +256,10 @@ for any valve credited in a calculation.
   pair by endpoint port name (`branch` vs otherwise). Junction
   elements that are not tee-typed use the same defaults by port name.
   Real tee coefficients depend on flow ratio and size ratio — this
-  model uses fixed K per through-path (**VERIFY** per design).
+  model uses fixed K per through-path (**VERIFY** per design). Branch
+  detection is by endpoint port name (`branch`): a tee whose incident
+  connections use other port names (custom/renamed ports) is charged
+  the run-through K on every path, and the evaluation warns explicitly.
 
 ## A34. Unit systems — metric primary, imperial secondary (2026-12-30)
 
@@ -297,12 +327,163 @@ notifications are dropped (state is never partially mutated) and the
 consumer must re-sync from registry state. Stored `-0` compares
 equal to `0` for identical-write purposes (same engineering number).
 Public registry methods never throw on malformed input — including
-Symbol/object ids and units, whose error messages are built with
-`String()` conversion (post-merge triple-check, 2026-12-31).
+Symbol/object ids and units, whose error messages are built with a
+guarded stringifier (`safeLabel`: bare `String()` itself throws on
+null-prototype objects — tertiary audit SMALL-01, 2026-12-31).
+
+## A37. Solver residual verification (2026-12-31)
+
+A solved operating point is only reported when the final evaluation
+is self-consistent: pump head and system head must agree within
+`max(1e-4 m, 1e-6 · system head)` (`finishSolved` residual check in
+`js/sim.js`). Previously the parallel-pumps path could report a
+point clamped at depicted-curve domain edges (head ≠ system head by
+tens of metres) when the true equilibrium lay below a depicted
+curve's minimum flow — now rejected explicitly with the residual in
+the reason (tertiary audit CRIT-02 residual). Manual parallel-pumps
+branch flows are likewise verified against the junction head before
+use; on mismatch the stated-flow fallback applies with an explicit
+warning.
+
+## A38. Component velocity source (2026-12-31)
+
+In unsolved/reporting evaluation (`evaluateAtFlow`), a component's
+velocity (and flow) come from its incident computed pipe with the
+lowest connection id in natural order (`c2` before `c10`) — deterministic and independent of drawing/
+items order (previously first-in-items, so reordering pipes could
+change a valve Δp by an order of magnitude across a reducer —
+tertiary audit CRIT-03). When incident pipes disagree on velocity
+the evaluation warns explicitly and the component loss is
+approximate. Solver path evaluation uses the predecessor edge along
+the traversed path; junction-end losses use the exact edge attached
+to the junction end in both solver and reporting paths.
+
+## A39. Parallel totals, flow signs, and hydraulic systems (2026-12-31)
+
+In a parallel section, reported totals (pipe/component/pump/net)
+describe ONE path — trunk + first branch — so the net balance
+reconciles along a single route; summing both branches and both
+parallel pump heads double-counted (Sonnet audit F04). Junction
+losses in totals are the solver's branch-end junction charges at
+the exact end-edge velocities (junction elements' whole-element
+evaluations are excluded), so solved totals reconcile regardless
+of connection-id order (Hydrogen round 3 SIM-01). `flowSignsByConnection` reports signed
+flow direction per connection (+1 = fromEl→toEl) from topology
+traversal oriented by the first pump's discharge port; flow
+animation uses it instead of drawing order. Only true liquid lines
+enter hydraulics: untagged connections count as process lines;
+tagged steam / instrument-air / fuel-gas / drain / electrical lines
+are skipped with an explicit reason (`computeConnections`) and
+excluded from the circuit graph — never calculated as water.
+
+## A40. Whole-system completeness warnings (2026-12-30)
+
+Live warnings include drawing-level HVAC completeness checks
+(`EQUIP.systemIssues`, pure presence logic over resolved types —
+no numeric model): a water-cooled chiller in a circuit with no
+cooling tower anywhere in the drawing is an **error** (condenser
+heat has nowhere to go); connected AHU/FCU/ACU coils with no
+chiller are an **error** (no cooling source); a connected cooling
+tower with no chiller, and a connected chiller with no pump
+anywhere, are **warnings**. Presence counts any placed element of
+the type (connected or not); a subject element triggers checks
+only once connected into a circuit, so symbols just placed on an
+empty sheet stay quiet. Chiller condenser type is per-instance
+(`condenserType`): `air` never needs a tower, `water` always
+does, unset (auto) needs one once connected. The curated chiller
+symbol's refrigerant ports are not condenser-water ports, so no
+port-based inference is used. Capacity adequacy (kW sums) is
+deliberately NOT checked — nameplate ratings are not loads; that
+comparison belongs to the Phase 5 room/load model. VERIFY the
+auto rule (connected ⇒ water-cooled) against your workflow; mark
+air-cooled chillers explicitly.
+
+
+## A41. Calculation scheduler execution model (2026-12-31)
+
+`js/scheduler.js` (Phase 3) executes registered calculations in
+dependency order. The model assumptions, all enforced in code:
+
+- **Purity contract.** A calculation's `run` must be a function of
+  its declared inputs only (read via `ctx.get`, which refuses
+  undeclared inputs). The scheduler exploits this: a calculation
+  whose input snapshot is identical to its last successful run —
+  and whose outputs are still valid under its provenance — is
+  skipped as unchanged instead of re-run.
+- **Single writer.** Each derived output property has at most one
+  registered calculation; a second registration for the same output
+  is refused. Outputs must be `derived` classification (registry
+  write contract). Manual writes remain possible and stay honestly
+  unprovenanced (`lastCalculationId: null`, per F-12).
+- **Truthful dependencies.** Registration unions the calculation's
+  inputs into each output's `dependsOn`, so the Phase 2 graph — and
+  therefore scheduling order and Phase 1 freshness enforcement
+  (A36) — reflects what the calculation actually reads.
+- **Freshness before fidelity.** Inputs must be `valid` or
+  `not-applicable` before a calculation runs; cyclic outputs never
+  execute (reported via the graph's cycle witnesses). Writes go
+  only through `setCalculatedValue` with the calculation id.
+- **Coupled solves are blocks.** Mutually-dependent solves (e.g.
+  pump/system operating-point bisection) register as ONE
+  multi-output calculation — never as fake DAG edges between their
+  outputs, which would fabricate an acyclic order that does not
+  exist.
+- **Traces are logical, not wall-clock.** Trace records carry a
+  monotonic sequence number, calculation id, input snapshot
+  (values/units/statuses), outputs written, and errors; capped at
+  2000 records (oldest skipped traces evicted first). "How was this number obtained?"
+  is answered from the trace, not from timestamps.
+- **Brute-force hardening (BF-04/BF-09..12, 2026-12-31).** A declared not-applicable input with no
+  stored value refuses the calculation before it runs (skipped
+  trace), and reading one via `ctx.get` is a guarded error
+  (never its defaultValue — no phantom zeros; 10x audit R5); not-applicable
+  outputs are never overwritten. `ctx.getIn` converts from the
+  attempt snapshot (delta properties — `unitKind: 'delta'` — convert
+  offset-free: 5 K/°C diff = 9 °F diff). Multi-output results
+  validate atomically before any write (null/undefined/non-finite/
+  Promise results write nothing; async run functions are refused
+  synchronously with rejections swallowed). Unregistering restores
+  each output's pre-registration dependencies, and runs re-assert
+  declared dependencies healed against external edits. The
+  unchanged-skip also verifies output values still equal what the
+  calculation last wrote (forged provenance is corrected).
+  `traceFor` returns the owning calculation's latest run
+  (ok/error); the 2000-trace cap evicts skipped traces before
+  ok/error ones. `setDependencies` staling propagates downstream
+  like every other self-staling path (10x audit R5). Registry
+  stale propagation is a full BFS through all dependents: an
+  earlier transition-only recursion optimization (BF-05) was
+  reverted when the 10x audit (round 4) proved by fuzz that it
+  could leave valid values behind stale intermediates via a
+  not-applicable bridge — exact pre-BF equivalence restored at
+  an accepted O(downstream)-per-write cost (4000-chain scheduler
+  runAll ~1.7 s; second unchanged-skip run ~0.07 s).
+
+## A42. Operating-point bracket search; manual parallel-pump flows (2026-12-31)
+
+- **Bracket search (BF-01/BF-02).** The operating-point solver
+  locates its upper bracket by doubling, stepping back inward when
+  a probe leaves the evaluable domain (pump head exhausted, or a
+  parallel branch's junction head beyond the weaker pump's reach).
+  A crossing inside the curve ranges is therefore found whenever
+  one exists; "beyond range" is reported only when the residual
+  keeps its sign up to the evaluable boundary — e.g. a weak
+  parallel pump whose shutoff head is below the junction head the
+  strong pump establishes (that branch would need reverse flow,
+  outside the forward model) genuinely has no operating point.
+  Parametric `pumpHeadAt` clamps rounding-level negative heads at
+  the analytic zero-head flow to 0 (BF-01).
+- **Manual mode with pumps in both branches (BF-03).** The stated
+  total flow, junction-head equality, and branch pump curves are
+  three constraints on two branch flows: generally inconsistent.
+  Manual mode shows the stated flow on the trunk (one-path totals
+  reconcile against it, A39) and the pump-determined flows in the
+  branches, with an explicit warning that mass is not conserved at
+  the junctions. Solve mode is the mass-conserving path.
 
 ## Unverified items (explicit)
 
-1. Laminar/transitional friction (A20) — Haaland applied outside its regime.
+1. Transitional-regime friction (2300 < Re < 4000) uses a linear blend (A20) — inherently uncertain regime physics.
 2. All catalogue-class defaults (component table, K table) — typical values
    awaiting project/manufacturer verification; editable per instance.
 3. Control-valve cavitation/choked regimes and opening-dependent Cv (A15).

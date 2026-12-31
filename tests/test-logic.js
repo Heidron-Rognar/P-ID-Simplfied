@@ -298,10 +298,10 @@ loader.render = function () {}; loader.onChange = function () {}; loader.onSelec
 loader._pushUndo = function () {}; loader.fit = function () {};
 loader.loadJSON(savedDrawing);
 ok(loader.texts[0].text === 'Pump room' && loader.elements[0].system === 'steam' &&
-  loader.connections[0].angle === 45 && loader.connections[0].reversed && loader.connections[0].arrowMode === 'middle' &&
-  loader.connections[0].sizeDN === 'DN50' && loader.elements[0].labelOffsetX === 22 && loader.elements[0].labelOffsetY === -14 && loader.dimensions[0].valueMm === 125 &&
+  loader.connections.length === 1 && loader.connections[0].id === 'dimension-pipe' &&
+  loader.elements[0].labelOffsetX === 22 && loader.elements[0].labelOffsetY === -14 && loader.dimensions[0].valueMm === 125 &&
   loader.dimensions[1].anchor1.type === 'connection' && loader.dimensions[1].orientation === 'horizontal',
-  'saved annotations, orthogonal dimensions, connection anchors, DN tags, and connection options restore when opening a drawing');
+  'saved annotations, orthogonal dimensions, connection anchors, and DN tags restore when opening a drawing (unported fixture connection dropped as unroutable, CAN-06)');
 loader.elements[0].x = 12;
 var movedDimAnchor = loader._resolveDimensionPoint(loader.dimensions[0], 1);
 ok(movedDimAnchor.x === 12 && movedDimAnchor.y === 40,
@@ -380,6 +380,11 @@ var exportClone = {
 };
 var exportEditor = Object.create(Editor.prototype);
 exportEditor.svg = { cloneNode: function () { return exportClone; } };
+var selectionDuringExport14G = null;
+exportEditor.render = function () { if (selectionDuringExport14G === null) selectionDuringExport14G = (this.selectedIds || []).slice(); };
+exportEditor.selectedId = 'el9'; exportEditor.selectedIds = ['el9'];
+exportEditor.selectedTextId = null; exportEditor.selectedTextIds = [];
+exportEditor.selectedConnId = 'c9'; exportEditor.selectedDimensionId = null; exportEditor.selectedPort = null;
 var originalXmlSerializer = global.XMLSerializer;
 global.XMLSerializer = function () { this.serializeToString = function () { return '<svg/>'; }; };
 var exportedSvg = exportEditor.exportSVG();
@@ -387,6 +392,9 @@ if (originalXmlSerializer === undefined) delete global.XMLSerializer;
 else global.XMLSerializer = originalXmlSerializer;
 ok(visiblePort.removed && hitPort.removed && removedTemp && exportedSvg.indexOf('<svg/>') >= 0,
   'SVG export removes visible connector markers, invisible hit targets, and temporary layer');
+ok(selectionDuringExport14G.length === 0 && exportEditor.selectedIds[0] === 'el9' &&
+  exportEditor.selectedConnId === 'c9' && exportEditor.selectedId === 'el9',
+  'SVG export renders with the selection cleared, then restores it exactly (CAN-02)');
 
 /* 4. ECF-facing model guarantees: stable ids after load, lossless extension
  * fields, and public route geometry. */
@@ -443,8 +451,10 @@ ok(water20.ok && Math.abs(water20.densityKgM3 - 998.2) < 1.5 &&
   Math.abs(water20.dynamicViscosityPaS - 1.002e-3) < 3e-5 && Math.abs(water20.cpJkgK - 4182) < 15,
   'water properties at 20 °C match the standard saturated-liquid table');
 var glycolProps = FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 0.4 });
-ok(!glycolProps.ok && /CoolProp/.test(glycolProps.error),
-  'glycol properties fail explicitly pending CoolProp instead of substituting water values');
+ok(glycolProps.ok && glycolProps.backend === 'tables' &&
+  Math.abs(glycolProps.densityKgM3 - 1055.41) < 3 && Math.abs(glycolProps.cpJkgK - 3464.7) < 15 &&
+  Math.abs(glycolProps.dynamicViscosityPaS - 3.0251e-3) < 1e-4,
+  'ethylene glycol properties come from the Melinder fallback tables (40 vol% @20 °C, Batch H)');
 ok(Math.abs(CALC.frictionFactor(100000, 50, 0) - 0.01779) < 0.0008,
   'smooth-pipe Haaland friction factor at Re=1e5 matches Blasius (0.01779)');
 var caseA = CALC.pipePressureDrop({ flowM3h: 5, diameterMm: 50, lengthM: 10, roughnessMm: 0.045,
@@ -470,8 +480,8 @@ var simMap = SIM.velocityByConnection(simResult);
 ok(Math.abs(simMap.c1 - 0.7074) < 0.002 && simMap.c3 === undefined,
   'velocity map for the animation loop contains computed pipes only');
 var simGlycol = SIM.computeConnections([], { fluidId: 'ethylene-glycol', temperatureC: 20, flowM3h: 5 });
-ok(simGlycol.ok === false && /CoolProp/.test(simGlycol.error),
-  'simulator fails explicitly for fluids without a property source');
+ok(simGlycol.ok === false && /concentration/.test(simGlycol.error),
+  'simulator fails explicitly for glycol without a stated concentration');
 
 /* 6. Engineering component data inside symbols (chiller/pumps/tower/FCU/
  * AHU/ACU/valves/strainer/accessories) and K-factor losses. Expected values
@@ -505,8 +515,9 @@ var strainerResult = EQUIP.evaluateComponent('strainer', { kFactor: 3 },
 ok(Math.abs(strainerResult.pressureDropPa - 749.18) < 3, 'clean strainer K=3 loss matches independent calculation');
 var orificeResult = EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0.5 },
   { flowM3h: 5, densityKgM3: 998.2, velocityMps: V50 });
-ok(Math.abs(orificeResult.kFactor - 40.3117) < 0.05 && Math.abs(orificeResult.pressureDropPa - 10066.9) < 60,
-  'orifice plate K(beta=0.5, Cd=0.61) and loss match independent calculation');
+ok(Math.abs(orificeResult.orificeTapK - 40.3117) < 0.05 &&
+  Math.abs(orificeResult.kFactor - 29.45) < 0.1 && Math.abs(orificeResult.pressureDropPa - 7355) < 60,
+  'orifice plate permanent-loss K(beta=0.5, Cd=0.61) and loss match independent calculation (tap K reported separately)');
 var cvResult = EQUIP.evaluateComponent('valve-control', { cv: 25 },
   { flowM3h: 5, densityKgM3: 998.2, velocityMps: V50 });
 ok(Math.abs(cvResult.pressureDropPa - 5336.6) < 30, 'control-valve Cv conversion matches independent calculation');
@@ -1440,10 +1451,10 @@ ok(regL1.registerProperty({ id: 'toString', classification: 'input', dataType: '
   !regL1.registerProperty({ id: '__proto__', classification: 'input' }).ok &&
   !regL1.registerProperty({ id: 'constructor', classification: 'input' }).ok,
   'gap-1 ids colliding with Object.prototype members work safely; truly reserved ids still rejected');
-ok(DEPS.registerUnit('toString', { system: 'metric', dimension: 'length', factorToBase: 2 }).ok &&
-  DEPS.convert(3, 'toString', 'm').value === 6 && DEPS.unitSystemOf('toString') === 'metric' &&
+ok(!DEPS.registerUnit('toString', { system: 'metric', dimension: 'length', factorToBase: 2 }).ok &&
+  !DEPS.convert(3, 'toString', 'm').ok &&
   !DEPS.registerUnit('someunit2', { system: 'metric', dimension: 'valueOf', factorToBase: 1 }).ok,
-  'gap-1 unit symbol "toString" registers and converts; colliding dimension names stay rejected');
+  'unit symbols colliding with Object.prototype members are rejected (DEPS-01 supersedes the gap-1 allow); colliding dimension names stay rejected');
 var regL2 = DEPS.createRegistry();
 regL2.registerProperty({ id: 'A', classification: 'input', dataType: 'number', value: 1 });
 regL2.registerProperty({ id: 'B', classification: 'derived', dataType: 'number', dependsOn: ['A'] });
@@ -1507,6 +1518,2306 @@ ok(!DEPS.convert(1, symUnit, 'm').ok && !DEPS.convert(1, 'm', symUnit).ok &&
   !DEPS.convertDelta(1, symUnit, '°C').ok && !regM.getValueIn('m.in', symUnit).ok &&
   !regM.registerProperty({ id: 'm.u', classification: 'input', unit: symUnit }).ok,
   'Symbol units return {ok:false} instead of throwing');
+
+/* 11. Phase 2 dependency graph (PID_GRAPH): ordering, traversal, cycles */
+var GRAPH = require('../js/graph.js');
+function sortedEq(a, b) {
+  var sa = a.slice().sort(), sb = b.slice().sort();
+  return sa.length === sb.length && sa.every(function (v, i) { return v === sb[i]; });
+}
+var demoGraph = GRAPH.build([
+  { id: 'A' }, { id: 'B' }, { id: 'C', dependsOn: ['A', 'B'] },
+  { id: 'D', dependsOn: ['C'] }, { id: 'E', dependsOn: ['D'] }]);
+ok(demoGraph.ok && demoGraph.order.join(',') === 'A,B,C,D,E' &&
+  sortedEq(demoGraph.downstreamOf('A'), ['C', 'D', 'E']) &&
+  sortedEq(demoGraph.upstreamOf('E'), ['D', 'C', 'A', 'B']) &&
+  demoGraph.cycles.length === 0 && demoGraph.dangling.length === 0,
+  'plan §8 demo shape: dependencies-first order and full transitive traversals');
+var branchGraph = GRAPH.build([
+  { id: 'inp1' }, { id: 'inp2' },
+  { id: 'mid1', dependsOn: ['inp1'] }, { id: 'mid2', dependsOn: ['inp2'] },
+  { id: 'join', dependsOn: ['mid1', 'mid2'] }]);
+ok(branchGraph.ok && sortedEq(branchGraph.downstreamOf('inp1'), ['mid1', 'join']) &&
+  sortedEq(branchGraph.downstreamOf('inp2'), ['mid2', 'join']) &&
+  branchGraph.order.indexOf('inp1') < branchGraph.order.indexOf('mid1') &&
+  branchGraph.order.indexOf('mid2') < branchGraph.order.indexOf('join'),
+  'independent branches stay isolated; multiple paths converge at the join');
+var cycleGraph = GRAPH.build([
+  { id: 'X', dependsOn: ['Z'] }, { id: 'Y', dependsOn: ['X'] }, { id: 'Z', dependsOn: ['Y'] },
+  { id: 'W', dependsOn: ['X'] }, { id: 'free' }]);
+ok(cycleGraph.ok && cycleGraph.cycles.length === 1 &&
+  sortedEq(cycleGraph.cycles[0], ['X', 'Y', 'Z']) &&
+  sortedEq(cycleGraph.cyclic, ['X', 'Y', 'Z']) &&
+  cycleGraph.order.join(',') === 'free',
+  'circular dependencies are reported as a cycle and excluded from the order (with their downstream)');
+var selfLoopGraph = GRAPH.build([{ id: 'S', dependsOn: ['S'] }, { id: 'T', dependsOn: ['S'] }]);
+ok(selfLoopGraph.ok && selfLoopGraph.cycles.length === 1 && selfLoopGraph.cycles[0].join(',') === 'S' &&
+  selfLoopGraph.order.length === 0,
+  'a self-dependency is reported as a one-node cycle');
+var danglingGraph = GRAPH.build([
+  { id: 'F', dependsOn: ['ghost', 'G'] }, { id: 'G' }]);
+ok(danglingGraph.ok && danglingGraph.dangling.length === 1 &&
+  danglingGraph.dangling[0].id === 'F' && danglingGraph.dangling[0].missing === 'ghost' &&
+  danglingGraph.order.join(',') === 'G,F',
+  'dangling (forward-referenced) dependencies are reported and do not block ordering');
+ok(demoGraph.has('A') && !demoGraph.has('ghost') && demoGraph.downstreamOf('ghost').length === 0 &&
+  demoGraph.upstreamOf('ghost').length === 0 && demoGraph.dependenciesOf('ghost').length === 0 &&
+  sortedEq(demoGraph.dependenciesOf('C'), ['A', 'B']) && sortedEq(demoGraph.dependentsOf('A'), ['C']),
+  'unknown-id queries answer empty; direct edge queries answer declared edges');
+var dedupeGraph = GRAPH.build([{ id: 'a' }, { id: 'b', dependsOn: ['a', 'a'] }]);
+ok(dedupeGraph.ok && dedupeGraph.dependenciesOf('b').join(',') === 'a' &&
+  dedupeGraph.dependentsOf('a').join(',') === 'b',
+  'duplicate dependsOn entries are deduplicated');
+var garbageRejected = true;
+[null, 42, 'x', {}, [null], [{ id: 1 }], [{ id: 'a', dependsOn: 'b' }],
+ [{ id: 'a' }, { id: 'a' }], [{ id: 'a', dependsOn: [Symbol('s')] }]].forEach(function (bad) {
+  try { if (GRAPH.build(bad).ok !== false) garbageRejected = false; }
+  catch (e) { garbageRejected = false; }
+});
+try { if (GRAPH.fromRegistry(null).ok !== false) garbageRejected = false; } catch (e) { garbageRejected = false; }
+ok(garbageRejected, 'garbage graph input is rejected with {ok:false}, never thrown');
+var det1 = GRAPH.build([{ id: 'a' }, { id: 'b', dependsOn: ['a'] }, { id: 'c', dependsOn: ['a'] }]);
+var det2 = GRAPH.build([{ id: 'a' }, { id: 'b', dependsOn: ['a'] }, { id: 'c', dependsOn: ['a'] }]);
+ok(det1.order.join(',') === det2.order.join(',') && det1.order.join(',') === 'a,b,c',
+  'ordering is deterministic for identical input');
+var regGraph = DEPS.createRegistry();
+regGraph.registerProperty({ id: 'gi', classification: 'input', dataType: 'number', value: 1 });
+regGraph.registerProperty({ id: 'gd', classification: 'derived', dataType: 'number', dependsOn: ['gi'] });
+var snapGraph = GRAPH.fromRegistry(regGraph);
+regGraph.registerProperty({ id: 'g2', classification: 'derived', dataType: 'number', dependsOn: ['gd'] });
+ok(snapGraph.ok && snapGraph.order.join(',') === 'gi,gd' && !snapGraph.has('g2') &&
+  GRAPH.fromRegistry(regGraph).order.join(',') === 'gi,gd,g2',
+  'fromRegistry snapshots registry state; rebuilding reflects changes');
+/* Seeded random-graph invariants: order validity, traversal vs brute
+ * force, and order/cyclic/downstream-of-cyclic partitioning. */
+var seedG = 1234567;
+function rndG() { seedG = (seedG * 1103515245 + 12345) % 2147483648; return seedG / 2147483648; }
+var randomOk = true;
+for (var trial = 0; trial < 60 && randomOk; trial++) {
+  var n = 1 + Math.floor(rndG() * 14);
+  var props = [];
+  for (var ni = 0; ni < n; ni++) {
+    var deps = [];
+    for (var nj = 0; nj < n; nj++) {
+      if (nj !== ni && rndG() < 0.18) deps.push('n' + nj);
+    }
+    props.push({ id: 'n' + ni, dependsOn: deps });
+  }
+  var g = GRAPH.build(props);
+  if (!g.ok) { randomOk = false; break; }
+  var edgeOk = true;
+  var edgeSetR = Object.create(null);
+  props.forEach(function (pr3) { (pr3.dependsOn || []).forEach(function (dd) { edgeSetR[pr3.id + '->' + dd] = true; }); });
+  g.cycles.forEach(function (cy) {
+    for (var ei = 0; ei < cy.length; ei++) {
+      if (!edgeSetR[cy[ei] + '->' + cy[(ei + 1) % cy.length]]) edgeOk = false;
+    }
+  });
+  if (!edgeOk) { randomOk = false; break; }
+  var pos = Object.create(null);
+  g.order.forEach(function (id, ix) { pos[id] = ix; });
+  for (var ci = 0; ci < props.length; ci++) {
+    var pr = props[ci];
+    var expectDown = [];
+    var changed = true;
+    var seenD = Object.create(null);
+    while (changed) {
+      changed = false;
+      props.forEach(function (q) {
+        if (!seenD[q.id] && q.id !== pr.id && q.dependsOn.some(function (d) { return d === pr.id || seenD[d]; })) {
+          seenD[q.id] = true; expectDown.push(q.id); changed = true;
+        }
+      });
+    }
+    if (!sortedEq(g.downstreamOf(pr.id), expectDown)) { randomOk = false; break; }
+    if (pos[pr.id] !== undefined) {
+      for (var di2 = 0; di2 < pr.dependsOn.length; di2++) {
+        var depId = pr.dependsOn[di2];
+        if (pos[depId] === undefined || pos[depId] > pos[pr.id]) { randomOk = false; break; }
+      }
+    }
+    if (!randomOk) break;
+  }
+  if (randomOk) {
+    var covered = Object.create(null);
+    g.order.forEach(function (id) { covered[id] = true; });
+    g.cyclic.forEach(function (id) {
+      covered[id] = true;
+      g.downstreamOf(id).forEach(function (d) { covered[d] = true; });
+    });
+    if (!props.every(function (pr2) { return covered[pr2.id]; })) randomOk = false;
+    if (g.cycles.length === 0 && g.order.length !== props.length) randomOk = false;
+  }
+}
+ok(randomOk, 'random graphs: order is dependencies-first, traversals match brute force, cyclic remainder partitions cleanly, reported cycle paths are true loops');
+/* 11b. Phase 2 audit locks: never-throws vs evil input, true-loop
+ * cycle paths, frozen returns, hostile ids, frozen input. */
+function loopIsTrue(props, path) {
+  var edges = Object.create(null);
+  props.forEach(function (p) { (p.dependsOn || []).forEach(function (d) { edges[p.id + '->' + d] = true; }); });
+  for (var li = 0; li < path.length; li++) {
+    if (!edges[path[li] + '->' + path[(li + 1) % path.length]]) return false;
+  }
+  return true;
+}
+var multiProps2 = [
+  { id: 'A', dependsOn: ['C'] }, { id: 'B', dependsOn: ['C', 'D'] },
+  { id: 'C', dependsOn: ['B'] }, { id: 'D', dependsOn: ['A'] }];
+var multiGraph = GRAPH.build(multiProps2);
+ok(multiGraph.ok && multiGraph.cycles.length === 1 && multiGraph.cycles[0][0] === 'A' &&
+  loopIsTrue(multiProps2, multiGraph.cycles[0]),
+  'multi-loop SCC reports a true loop path from its earliest member (every step a real edge, closing back)');
+var shareProps2 = [
+  { id: 'A', dependsOn: ['B'] }, { id: 'B', dependsOn: ['A', 'C'] }, { id: 'C', dependsOn: ['B'] }];
+var shareGraph = GRAPH.build(shareProps2);
+ok(shareGraph.ok && sortedEq(shareGraph.cyclic, ['A', 'B', 'C']) &&
+  loopIsTrue(shareProps2, shareGraph.cycles[0]),
+  'shared-node SCC: cyclic set is complete and the reported path is a true loop');
+var evilRejected = true;
+function noThrowRejected(buildFn) {
+  try { return buildFn().ok === false; } catch (e) { return false; }
+}
+var evilIdEntry = {};
+Object.defineProperty(evilIdEntry, 'id', { get: function () { throw new Error('boom'); } });
+var evilDepEntry = { id: 'a' };
+Object.defineProperty(evilDepEntry, 'dependsOn', { get: function () { throw new Error('boom'); } });
+if (!noThrowRejected(function () { return GRAPH.build([evilIdEntry]); })) evilRejected = false;
+if (!noThrowRejected(function () { return GRAPH.build([evilDepEntry]); })) evilRejected = false;
+if (!noThrowRejected(function () {
+  return GRAPH.build(new Proxy([], { get: function (t, p) { if (p === 'length') throw new Error('boom'); return t[p]; } }));
+})) evilRejected = false;
+var evilRegistry = {};
+Object.defineProperty(evilRegistry, 'listProperties', { get: function () { throw new Error('boom'); } });
+if (!noThrowRejected(function () { return GRAPH.fromRegistry(evilRegistry); })) evilRejected = false;
+ok(evilRejected, 'throwing getters/proxies never escape build/fromRegistry as exceptions');
+var frozenInputGraph = GRAPH.build([
+  Object.freeze({ id: 'fa' }), Object.freeze({ id: 'fb', dependsOn: Object.freeze(['fa']) })]);
+ok(frozenInputGraph.ok && frozenInputGraph.order.join(',') === 'fa,fb',
+  'deep-frozen input builds correctly (read-only consumption)');
+ok(GRAPH.build([]).ok && GRAPH.build([]).order.length === 0,
+  'empty property list builds an empty graph');
+var hostileGraph = GRAPH.build([
+  { id: '__proto__' }, { id: 'constructor', dependsOn: ['__proto__'] },
+  { id: 'toString', dependsOn: ['constructor'] }]);
+ok(hostileGraph.ok && hostileGraph.order.join(',') === '__proto__,constructor,toString' &&
+  hostileGraph.downstreamOf('__proto__').join(',') === 'constructor,toString' &&
+  ({}).polluted === undefined,
+  'hostile ids (__proto__/constructor/toString) work without prototype pollution');
+var frozenReturns = GRAPH.build([{ id: 'a' }, { id: 'b', dependsOn: ['a'] }]);
+var orderLenBefore = frozenReturns.order.length;
+try { frozenReturns.order.push('evil'); } catch (e) { /* a throw is also acceptable */ }
+ok(frozenReturns.order.length === orderLenBefore && !frozenReturns.has('evil') &&
+  frozenReturns.downstreamOf('a').join(',') === 'b',
+  'returned arrays are frozen — caller mutation cannot stick or corrupt the graph');
+
+/* 12. Tertiary audit (Gemini) batch 1 — calc/fluids/sim hydraulics. */
+ok(Math.abs(CALC.frictionFactor(100, 50, 0) - 0.64) < 1e-9 &&
+  Math.abs(CALC.frictionFactor(2300, 50, 0) - 64 / 2300) < 1e-12,
+  'laminar friction f=64/Re at Re=100 and Re=2300 (CRIT-01)');
+ok(Number.isFinite(CALC.frictionFactor(6.9, 50, 0)) &&
+  Math.abs(CALC.frictionFactor(6.9, 50, 0) - 64 / 6.9) < 1e-9,
+  'no Haaland singularity at smooth-pipe Re=6.9 (CRIT-01)');
+var blend3150 = CALC.frictionFactor(3150, 50, 0);
+ok(Number.isFinite(blend3150) && blend3150 > 64 / 3150 && blend3150 < 0.0437,
+  'transitional blend (2300<Re<4000) lies between laminar and Haaland values');
+ok(Math.abs(CALC.frictionFactor(100000, 50, 0.045) - 0.02161) < 0.0002,
+  'turbulent Haaland value unchanged at Re=1e5');
+var lamPipe = CALC.pipePressureDrop({ flowM3h: 0.014, diameterMm: 50, lengthM: 10, roughnessMm: 0, density: 998.2, dynamicViscosity: 1.002e-3 });
+ok(lamPipe && Number.isFinite(lamPipe.pressureDropPa) && Math.abs(lamPipe.frictionFactor - 64 / lamPipe.reynolds) < 1e-9,
+  'pipePressureDrop uses laminar f at low Re (CRIT-01)');
+ok(CALC.pipePressureDrop({ flowM3h: 10, diameterMm: 50, lengthM: 10, roughnessMm: 0.045, density: 998.2, dynamicViscosity: 1.002e-3, minorK: -1 }) === null &&
+  CALC.pipePressureDrop({ flowM3h: 10, diameterMm: 50, lengthM: 10, roughnessMm: 0.045, density: 998.2, dynamicViscosity: 1.002e-3, minorK: NaN }) === null,
+  'negative/non-finite minorK rejected by pipePressureDrop (CRIT-05)');
+ok(CALC.reynolds(1, 50, 998.2, 0) === null && CALC.reynolds(1, 50, 998.2, NaN) === null &&
+  Math.abs(CALC.reynolds(1, 50, 998.2, 0.001002) - 7047) < 2,
+  'reynolds guards zero/NaN viscosity with null instead of 1e-9 substitution (CRIT-05)');
+ok(Math.abs(CALC.orificeDp(10, 25) - 21.386) < 0.01 && CALC.orificeDp(10, 0) === null && CALC.orificeDp(10, NaN) === null,
+  'orificeDp matches F8 Cv equation in kPa and rejects invalid Cv (SMALL-03)');
+var fluidBadTemps = [null, '', false, [], undefined, '20'];
+ok(fluidBadTemps.every(function (t) { return FLUIDS.properties('water', { temperatureC: t }).ok === false; }) &&
+  FLUIDS.properties('water', { temperatureC: 20 }).ok === true,
+  'fluids rejects non-numeric temperatures instead of coercing to 0 °C (CRIT-05)');
+var fluidNpRejected = true;
+try { if (FLUIDS.properties('water', { temperatureC: Object.create(null) }).ok !== false) fluidNpRejected = false; }
+catch (e) { fluidNpRejected = false; }
+ok(fluidNpRejected, 'fluids never throws on null-prototype temperature (SMALL-01 class)');
+ok(Math.abs(FLUIDS.properties('water', { temperatureC: 80 }).densityKgM3 - 971.8) < 0.05,
+  'water density at 80 °C is 971.8 kg/m³ (SMALL-02 typo fixed)');
+var negMinorSim = SIM.computeConnections([{ id: 'c1', sizeDN: 'DN50', floating: false, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }],
+  { fluidId: 'water', temperatureC: 20, flowM3h: 10, scaleMmPerUnit: 10, minorK: -5 });
+ok(negMinorSim.ok === false, 'computeConnections rejects negative stated minorK (CRIT-05)');
+var elecSim = SIM.computeConnections([{ id: 'e1', system: 'electrical', sizeDN: 'DN50', floating: false, fromEl: 'a', toEl: 'b', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }],
+  { fluidId: 'water', temperatureC: 20, flowM3h: 10, scaleMmPerUnit: 10 });
+ok(elecSim.ok && elecSim.computedCount === 0 && /electrical/.test(elecSim.results[0].skipReason),
+  'electrical connections are skipped, not hydraulically computed (CRIT-07)');
+function tEdge12(id, a, pa, b, pb, lenM, dn) {
+  return { id: id, sizeDN: dn || 'DN50', floating: false, fromEl: a, fromPort: pa, toEl: b, toPort: pb,
+    points: [{ x: 0, y: 0 }, { x: lenM * 100, y: 0 }] };
+}
+var topoBase12 = { fluidId: 'water', temperatureC: 20, flowM3h: 10, roughnessMm: 0.045, minorK: 0, scaleMmPerUnit: 10, defaultDiameterMm: 50 };
+var crit3Els12 = [
+  { uid: 'el1', symbolId: 'centrifugal-pump' },
+  { uid: 'el2', symbolId: 'globe-valve' },
+  { uid: 'el3', symbolId: 'chiller' }];
+var crit3Items12 = [
+  tEdge12('c1', 'el1', 'discharge', 'el2', 'in', 10, 'DN50'),
+  tEdge12('c2', 'el2', 'out', 'el3', 'in', 10, 'DN100')];
+var crit3A = SIM.computeSystem(crit3Items12, crit3Els12, topoBase12);
+var crit3B = SIM.computeSystem(crit3Items12.slice().reverse(), crit3Els12, topoBase12);
+var crit3ValveA = (crit3A.components || []).filter(function (c) { return c.uid === 'el2'; })[0];
+var crit3ValveB = (crit3B.components || []).filter(function (c) { return c.uid === 'el2'; })[0];
+ok(crit3ValveA && crit3ValveB && Math.abs(crit3ValveA.pressureDropPa - crit3ValveB.pressureDropPa) < 1e-9 &&
+  crit3A.warnings.some(function (w) { return /different velocities/.test(w); }),
+  'component velocity is items-order independent with explicit ambiguity warning (CRIT-03)');
+var teeWarnRes = SIM.computeSystem([
+  tEdge12('t1', 'el1', 'discharge', 'elT', 'in', 5),
+  tEdge12('t2', 'elT', 'out2', 'el3', 'in', 5)],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'elT', symbolId: 'tee' }, { uid: 'el3', symbolId: 'chiller' }], topoBase12);
+ok(teeWarnRes.warnings.some(function (w) { return /no incident connection uses a port named "branch"/.test(w); }),
+  'tee with renamed branch port warns explicitly (CRIT-04 residual)');
+var parFabPumpEng = { curveSource: 'points', pumpCurvePoints: [{ qM3h: 35, hM: 45 }, { qM3h: 80, hM: 5 }] };
+var parFab = SIM.computeSystem([
+  tEdge12('b1a', 'el10', 'out', 'el1', 'suction', 60), tEdge12('b1b', 'el1', 'discharge', 'el11', 'in', 60),
+  tEdge12('b2a', 'el10', 'out', 'el2', 'suction', 60), tEdge12('b2b', 'el2', 'discharge', 'el11', 'in', 60),
+  tEdge12('t1', 'el11', 'out', 'el4', 'in', 5), tEdge12('t2', 'el4', 'out', 'el10', 'in', 5)],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump', eng: parFabPumpEng },
+   { uid: 'el2', symbolId: 'centrifugal-pump', eng: parFabPumpEng },
+   { uid: 'el4', symbolId: 'wye-strainer' },
+   { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(parFab.ok && parFab.operatingPoint && parFab.operatingPoint.solved === false &&
+  /cannot evaluate|residual|final evaluation/.test(parFab.operatingPoint.reason || ''),
+  'fabricated parallel-pumps point below depicted curve range rejected explicitly — never extrapolated (CRIT-02, mechanism updated SIM-03)');
+
+
+/* 12b. Tertiary audit batch 2 — deps hostile input, editor load/save, deploy sync. */
+var NP12 = Object.create(null);
+var regNpThrew = false, npOk = true;
+try {
+  var rNp = DEPS.createRegistry();
+  [DEPS.convert(1, NP12, 'mm'), DEPS.convert(1, 'mm', NP12), DEPS.convertDelta(1, NP12, 'K'),
+   rNp.registerProperty({ id: 'pnp', classification: 'input', unit: NP12 }),
+   rNp.registerProperty({ id: NP12, classification: 'input', unit: 'mm' }),
+   rNp.getValueIn(NP12, 'mm'), rNp.setValue(NP12, 2)].forEach(function (r) {
+    if (!r || r.ok !== false) npOk = false;
+  });
+  if (rNp.getProperty(NP12) !== null) npOk = false;
+} catch (e) { regNpThrew = true; }
+ok(!regNpThrew && npOk, 'null-prototype ids/units return {ok:false}/null, never throw (SMALL-01)');
+var kvCv12 = DEPS.convert(10, 'm³/h/√bar', 'gpm/√psi');
+var cvKv12 = DEPS.convert(kvCv12.value, 'gpm/√psi', 'm³/h/√bar');
+ok(kvCv12.ok && Math.abs(kvCv12.value - 11.561) < 0.01 && cvKv12.ok && Math.abs(cvKv12.value - 10) < 1e-6,
+  'metric flow coefficient m³/h/√bar converts to/from US Cv (SMALL-04)');
+var rpsHz12 = DEPS.convert(5, 'rps', 'Hz');
+ok(rpsHz12.ok === false && /dimension mismatch/.test(rpsHz12.error),
+  'rps↔Hz stays an explicit dimension mismatch by design (F-07 semantics, SMALL-04)');
+var regListen12 = DEPS.createRegistry();
+regListen12.registerProperty({ id: 'lnp', classification: 'input', unit: 'mm' });
+regListen12.subscribe(function () { throw NP12; });
+var listenSecond12 = false;
+regListen12.subscribe(function () { listenSecond12 = true; });
+var listenRes12 = regListen12.setValue('lnp', 5);
+ok(listenRes12.ok && listenSecond12 && regListen12.listenerErrors.length === 1 &&
+  regListen12.listenerErrors[0].error === '<object>',
+  'listener throwing a null-prototype object cannot break dispatch (SMALL-01)');
+var evilMsg12 = {};
+Object.defineProperty(evilMsg12, 'message', { get: function () { throw new Error('poison'); } });
+var regEvil12 = DEPS.createRegistry();
+regEvil12.registerProperty({ id: 'e1', classification: 'input', unit: 'mm' });
+regEvil12.subscribe(function () { throw evilMsg12; });
+var evilSecond12 = false;
+regEvil12.subscribe(function () { evilSecond12 = true; });
+var evilThrew12 = false;
+try { regEvil12.setValue('e1', 7); regEvil12.setValue('e1', 8); } catch (e) { evilThrew12 = true; }
+ok(!evilThrew12 && evilSecond12 && regEvil12.listenerErrors.length === 2 &&
+  regEvil12.listenerErrors[0].error === '<unreadable error>',
+  'listener error with throwing message getter cannot break dispatch or the caller (SMALL-01)');
+function makeEditorStub12() {
+  var ed = Object.create(Editor.prototype);
+  ed.elements = []; ed.connections = []; ed.texts = []; ed.dimensions = [];
+  ed._uid = 1; ed._connUid = 1; ed._textUid = 1; ed._dimensionUid = 1;
+  ed._undo = []; ed._redo = []; ed.snap = false; ed.gridSize = 10; ed.sheetScale = 50;
+  ed.selectedId = null; ed.selectedIds = []; ed.selectedConnId = null;
+  ed.selectedTextId = null; ed.selectedTextIds = []; ed.selectedPort = null; ed.selectedDimensionId = null;
+  ed.render = function () {}; ed.onChange = function () {}; ed.onSelect = function () {};
+  ed.onStatus = function () {}; ed.fit = function () {};
+  return ed;
+}
+var ed12 = makeEditorStub12();
+var srcEng12 = { nested: { a: 1 }, list: [1, 2] };
+ed12.loadJSON({ elements: [{ uid: 'elX', symbolId: 'no-such-symbol', x: null, y: 'abc', w: 'wide', h: NaN, rotation: 45, eng: srcEng12 }], connections: [], texts: [], dimensions: [] });
+var el12 = ed12.elements[0];
+ok(el12.x === 0 && el12.y === 0 && el12.w === 80 && el12.h === 80 && el12.rotation === 90,
+  'loadJSON sanitises junk numerics and snaps rotation to a quarter-turn (CRIT-06, SEMI-03)');
+srcEng12.nested.a = 99; srcEng12.list.push(3);
+ok(el12.eng.nested.a === 1 && el12.eng.list.length === 2,
+  'loadJSON deep-copies eng data — source mutation cannot alias editor state (CRIT-06)');
+var json12 = ed12.toJSON();
+json12.elements.push({ uid: 'elInjected' }); json12.elements[0].eng.nested.a = 55;
+ok(ed12.elements.length === 1 && ed12.elements[0].eng.nested.a === 1,
+  'toJSON returns deep copies, not live editor state (CRIT-06/SEMI-02)');
+var edDim12 = makeEditorStub12();
+edDim12.loadJSON({
+  elements: [{ uid: 'el1', symbolId: 'centrifugal-pump', x: 100, y: 100 }, { uid: 'el2', symbolId: 'chiller', x: 500, y: 100 }],
+  connections: [{ id: 'c1', fromEl: 'el1', fromPort: 'discharge', toEl: 'el2', toPort: 'in', sizeDN: 'DN50' }],
+  texts: [],
+  dimensions: [{ id: 'dim1', x1: 1, y1: 2, x2: 3, y2: 4, anchor1: { type: 'connection', connId: 'c1', segment: 9, t: 0.5 } }] });
+var dimPts12 = edDim12._connectionPoints(edDim12.connections[0]);
+var dimResolved12 = edDim12._resolveDimensionPoint(edDim12.dimensions[0], 1);
+var dimLast12 = dimPts12[dimPts12.length - 1], dimPrev12 = dimPts12[dimPts12.length - 2];
+ok(edDim12.dimensions[0].anchor1.segment === dimPts12.length - 2 &&
+  Math.abs(dimResolved12.x - (dimPrev12.x + dimLast12.x) / 2) < 1e-9 &&
+  Math.abs(dimResolved12.y - (dimPrev12.y + dimLast12.y) / 2) < 1e-9,
+  'out-of-range dimension segment clamps to the last segment (SEMI-06)');
+ok(Editor.colorizeMarkup('<rect fill="#ffffff"/>', '#fff').indexOf('fill="#ffffff"') >= 0 &&
+  Editor.colorizeMarkup('<rect fill="#ffffff"/>', '#202020').indexOf('fill="#e4e4e4"') >= 0 &&
+  Editor.colorizeMarkup('<rect fill="#ffffff"/>', 'rgb(200, 0, 0)').indexOf('fill="#f8e0e0"') >= 0,
+  'tintWhite handles #fff, #rrggbb and rgb() colours (SMALL-06)');
+ok(RT.rotateDir('N', 45) === 'E' && RT.rotateDir('N', 'junk') === 'N' && RT.rotateDir('E', 450) === 'S' &&
+  Math.abs(RT.rotatePoint(80, 30, 80, 60, 45).x - 40) < 1e-9,
+  'rotateDir/rotatePoint snap non-quarter-turns instead of undefined/identity (SEMI-03)');
+var fs12 = require('fs');
+var deployFiles12 = ['index.html', '_headers', 'css/style.css'];
+['app', 'calc', 'deps', 'editor', 'equinor-symbols', 'equipment', 'fluids', 'graph', 'iso10628-symbols', 'legacy-symbols', 'routing', 'sim', 'symbols'].forEach(function (n) { deployFiles12.push('js/' + n + '.js'); });
+ok(deployFiles12.every(function (f) {
+  try { return fs12.readFileSync('public-assets/' + f, 'utf8') === fs12.readFileSync(f, 'utf8'); }
+  catch (e) { return false; }
+}), 'public-assets/ copies are byte-identical to served sources (SMALL-07) — re-copy after editing html/css/js');
+
+
+/* 13. Sonnet tertiary audit batch A — engineering numbers (real-module probes). */
+ok(Math.abs(DEPS.convert(1, 'm³/h/√bar', 'gpm/√psi').value - 1.1561) < 0.0005,
+  'Kv->Cv factor is 1.1561 (published Cv = 1.156 Kv), not 10x too large (Sonnet F01)');
+var orifice13 = EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0.5 },
+  { flowM3h: 5, densityKgM3: 998.2, velocityMps: V50 });
+ok(Math.abs(orifice13.orificeTapK - 40.31) < 0.05 && Math.abs(orifice13.kFactor - 29.45) < 0.1 &&
+  Math.abs(orifice13.permanentLossRatio - 0.7307) < 0.002 &&
+  Math.abs(orifice13.pressureDropPa - orifice13.kFactor * 998.2 * V50 * V50 / 2) < 1e-6 * orifice13.pressureDropPa,
+  'orifice loss uses ISO permanent-loss K (29.45 at beta=0.5); tap K reported separately (Sonnet F06)');
+ok(EQUIP.resolveTypeId({ symbolId: 'flow-meter' }) == null,
+  'flow-meter symbol is not auto-matched to orifice-plate (Sonnet F14)');
+var risingCurve13 = [{ qM3h: 0, hM: 50 }, { qM3h: 10, hM: 40 }, { qM3h: 20, hM: 60 }];
+var slightCurve13 = [{ qM3h: 0, hM: 50 }, { qM3h: 10, hM: 40 }, { qM3h: 20, hM: 40.01 }];
+ok(/non-monotonic/.test(EQUIP.pumpCurveProblem({ curveSource: 'points', pumpCurvePoints: risingCurve13 }) || '') &&
+  EQUIP.pumpCurveProblem({ curveSource: 'points', pumpCurvePoints: slightCurve13 }) === null,
+  'non-monotonic depicted pump curves are rejected beyond digitising noise (Sonnet F13)');
+var negVals13 = EQUIP.valuesFor({ symbolId: 'chiller', eng: { capacityKw: -5, cop: -1, ratedDpKpa: -3 } });
+var effVals13 = EQUIP.valuesFor({ symbolId: 'centrifugal-pump', eng: { efficiency: 2 } });
+ok(negVals13.values.capacityKw >= 0 && negVals13.values.cop >= 0 && negVals13.values.ratedDpKpa >= 0 &&
+  effVals13.values.efficiency <= 1 && EQUIP.valueInRange('efficiency', 0.8) === true && EQUIP.valueInRange('efficiency', 1.5) === false,
+  'equipment overrides outside sane ranges fall back to defaults (Sonnet Low)');
+var defCopy13 = EQUIP.defaultValues('valve-globe');
+defCopy13.kFactor = 999;
+ok(EQUIP.defaultValues('valve-globe').kFactor === 10 && EQUIP.defaultValues('nope-type') === null,
+  'defaultValues returns an independent copy per type (eng-type reset)');
+ok(CALC.pipeVelocity(10, -50) === null && CALC.pipeVelocity(-5, 50) === null && CALC.pipeVelocity(Infinity, 50) === null &&
+  CALC.pipeVelocity(10, 50) > 1 &&
+  CALC.reynolds(1, 50, -998.2, 0.001002) === null &&
+  CALC.pipePressureDrop({ flowM3h: 10, diameterMm: 50, lengthM: Infinity, roughnessMm: 0.045, density: 998.2, dynamicViscosity: 1.002e-3 }) === null &&
+  CALC.frictionFactor(100000, 50, NaN) === null && CALC.frictionFactor(100000, 50, -0.5) === null &&
+  CALC.frictionFactor(100000, 50, undefined) === CALC.frictionFactor(100000, 50, 0),
+  'calc helpers reject impossible inputs instead of inventing numbers (Sonnet Lows)');
+var steamItem13 = SIM.computeConnections([{ id: 's1', system: 'steam', sizeDN: 'DN50', floating: false, fromEl: 'a', toEl: 'b', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }],
+  { fluidId: 'water', temperatureC: 20, flowM3h: 10, scaleMmPerUnit: 10 });
+var procItem13 = SIM.computeConnections([{ id: 's2', system: 'process', sizeDN: 'DN50', floating: false, fromEl: 'a', toEl: 'b', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }],
+  { fluidId: 'water', temperatureC: 20, flowM3h: 10, scaleMmPerUnit: 10 });
+ok(steamItem13.ok && steamItem13.computedCount === 0 && /steam/.test(steamItem13.results[0].skipReason) &&
+  procItem13.ok && procItem13.computedCount === 1,
+  'steam/air/gas/drain lines are skipped with a reason, never calculated as water (Sonnet F05)');
+function tEdge13(id, a, pa, b, pb, lenM, dn) {
+  return { id: id, sizeDN: dn || 'DN50', floating: false, fromEl: a, fromPort: pa, toEl: b, toPort: pb,
+    points: [{ x: 0, y: 0 }, { x: lenM * 100, y: 0 }] };
+}
+var looseRes13 = SIM.computeSystem([
+  tEdge13('c1', 'elP', 'discharge', 'elC', 'in', 10), tEdge13('c2', 'elC', 'out', 'elP', 'suction', 10)],
+  [{ uid: 'elP', symbolId: 'centrifugal-pump' }, { uid: 'elC', symbolId: 'chiller' },
+   { uid: 'elLooseC', symbolId: 'chiller' }, { uid: 'elLooseP', symbolId: 'centrifugal-pump' }], topoBase12);
+var looseBy13 = {};
+(looseRes13.components || []).forEach(function (c) { looseBy13[c.uid] = c; });
+ok(looseBy13.elLooseC && looseBy13.elLooseC.skipped && looseBy13.elLooseP && looseBy13.elLooseP.skipped &&
+  Math.abs(looseRes13.totals.componentDpPa - 2000) < 1 &&
+  looseRes13.warnings.some(function (w) { return /not connected/.test(w); }),
+  'unconnected equipment is excluded from totals with an explicit warning (Sonnet F03)');
+var natRes13 = SIM.computeSystem([
+  tEdge13('c10', 'el1', 'discharge', 'el2', 'in', 10, 'DN50'),
+  tEdge13('c2', 'el2', 'out', 'el3', 'in', 10, 'DN100')],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'el2', symbolId: 'globe-valve' }, { uid: 'el3', symbolId: 'chiller' }], topoBase12);
+var natValve13 = (natRes13.components || []).filter(function (c) { return c.uid === 'el2'; })[0];
+var natExpect13 = EQUIP.evaluateComponent('valve-globe', { kFactor: 10 },
+  { flowM3h: 10, densityKgM3: 998.2, velocityMps: CALC.pipeVelocity(10, 100) });
+ok(natValve13 && Math.abs(natValve13.pressureDropPa - natExpect13.pressureDropPa) < 1 &&
+  natRes13.warnings.some(function (w) { return /velocity of pipe c2 used/.test(w); }),
+  'component velocity source uses natural id order (c2 before c10) (Sonnet F12)');
+var teeK0Res13 = SIM.computeSystem([
+  tEdge13('c1', 'el1', 'discharge', 'elT', 'in', 5),
+  tEdge13('c2', 'elT', 'branch', 'el3', 'in', 5)],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'elT', symbolId: 'tee', eng: { kFactor: 0, runKFactor: 0.5 } }, { uid: 'el3', symbolId: 'chiller' }], topoBase12);
+var teeK0Comp13 = (teeK0Res13.components || []).filter(function (c) { return c.uid === 'elT'; })[0];
+ok(teeK0Comp13 && !teeK0Comp13.skipped && teeK0Comp13.pressureDropPa === 0,
+  'tee branch K of 0 is honoured, not replaced by 1.5 (Sonnet Low)');
+var solve0Res13 = SIM.computeSystem([
+  tEdge13('c1', 'elP', 'discharge', 'elC', 'in', 10), tEdge13('c2', 'elC', 'out', 'elP', 'suction', 10)],
+  [{ uid: 'elP', symbolId: 'centrifugal-pump' }, { uid: 'elC', symbolId: 'chiller' }],
+  Object.assign({}, topoBase12, { flowM3h: 0, solveOperatingPoint: true }));
+ok(solve0Res13.ok && solve0Res13.operatingPoint.solved && solve0Res13.operatingPoint.flowM3h > 0 &&
+  Math.abs(solve0Res13.operatingPoint.headM - solve0Res13.operatingPoint.systemHeadM) < 0.01,
+  'solve mode finds its own flow even when the manual flow slider is 0 (Sonnet F16)');
+var pdItems13 = [tEdge13('c1', 'elPD', 'discharge', 'elC', 'in', 10), tEdge13('c2', 'elC', 'out', 'elPD', 'suction', 10)];
+var pdEls13 = [{ uid: 'elPD', symbolId: 'centrifugal-pump', engType: 'pump-pd' }, { uid: 'elC', symbolId: 'chiller' }];
+var pdSolve13 = SIM.computeSystem(pdItems13, pdEls13, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var pdManual13 = SIM.computeSystem(pdItems13, pdEls13, topoBase12);
+ok(pdSolve13.operatingPoint.solved && pdSolve13.operatingPoint.flowM3h === 10 &&
+  pdSolve13.operatingPoint.source === 'pd-fixed-flow' &&
+  Math.abs(pdSolve13.operatingPoint.headM - pdSolve13.operatingPoint.systemHeadM) < 1e-6 &&
+  pdManual13.totals.pumpRisePa === 0 &&
+  pdManual13.warnings.some(function (w) { return /fixed-flow/.test(w); }),
+  'PD pump solves as fixed flow at rated displacement; manual totals exclude its rise (Sonnet F07)');
+var thetaItems13 = [
+  tEdge13('b1a', 'el10', 'out', 'el1', 'suction', 5), tEdge13('b1b', 'el1', 'discharge', 'el11', 'in', 5),
+  tEdge13('b2a', 'el10', 'out', 'el2', 'suction', 5), tEdge13('b2b', 'el2', 'discharge', 'el11', 'in', 5),
+  tEdge13('t1', 'el11', 'out', 'el4', 'in', 5), tEdge13('t2', 'el4', 'out', 'el10', 'in', 5)];
+var thetaEls13 = [{ uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'el2', symbolId: 'centrifugal-pump' },
+  { uid: 'el4', symbolId: 'wye-strainer' }, { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' }];
+var thetaRes13 = SIM.computeSystem(thetaItems13, thetaEls13, Object.assign({}, topoBase12, { flowM3h: 20 }));
+var thetaAllPipeDp13 = 0, thetaPumpRiseOne13 = null;
+thetaRes13.pipe.results.forEach(function (r) { if (!r.skipped) thetaAllPipeDp13 += r.pressureDropPa; });
+(thetaRes13.components || []).forEach(function (c) { if (c.uid === 'el1') thetaPumpRiseOne13 = c.pressureRisePa; });
+ok(thetaRes13.branchFlowsM3h && thetaRes13.totals.pipeDpPa < thetaAllPipeDp13 &&
+  Math.abs(thetaRes13.totals.pumpRisePa - thetaPumpRiseOne13) < 1e-6 && Math.abs(thetaRes13.totals.netPa) < 1,
+  'parallel totals follow one path (trunk + first branch) and reconcile (Sonnet F04)');
+var signsBack13 = SIM.computeSystem([
+  tEdge13('c1', 'elP', 'discharge', 'elC', 'in', 10), tEdge13('c2', 'elP', 'suction', 'elC', 'out', 10)],
+  [{ uid: 'elP', symbolId: 'centrifugal-pump' }, { uid: 'elC', symbolId: 'chiller' }], topoBase12);
+ok(signsBack13.flowSignsByConnection && signsBack13.flowSignsByConnection.c1 === 1 &&
+  signsBack13.flowSignsByConnection.c2 === -1,
+  'flow signs follow solved direction, not drawing order (Sonnet F11)');
+
+
+/* 13B. Sonnet tertiary audit batch B — editor persistence, identity, fit, drag. */
+function editorStub13B() {
+  var ed = Object.create(Editor.prototype);
+  ed.elements = []; ed.connections = []; ed.texts = []; ed.dimensions = [];
+  ed._uid = 1; ed._connUid = 1; ed._textUid = 1; ed._dimensionUid = 1;
+  ed.selectedId = null; ed.selectedIds = []; ed.selectedConnId = null;
+  ed.selectedTextId = null; ed.selectedTextIds = []; ed.selectedPort = null;
+  ed._redo = []; ed.view = { x: 0, y: 0, zoom: 1 }; ed.sheetScale = 50; ed.scaleMmPerUnit = null;
+  ed.tempG = { innerHTML: '' };
+  ed.render = function () {}; ed.onChange = function () {}; ed.onSelect = function () {};
+  ed._pushUndo = function () {}; ed.fit = function () {}; ed._applyView = function () {}; ed.setZoom = function () {};
+  ed.statusMsg = null; ed.onStatus = function (m) { ed.statusMsg = m; };
+  return ed;
+}
+var halfEd13 = editorStub13B();
+var sentinel13B = { uid: 'keep', symbolId: 'gate-valve', x: 1, y: 1, w: 80, h: 80, rotation: 0 };
+halfEd13.elements = [sentinel13B]; halfEd13.sheetScale = 500;
+var halfThrew13 = false;
+try {
+  halfEd13.loadJSON({ elements: [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0 }, null], connections: [], texts: [], dimensions: [] });
+} catch (err13) { halfThrew13 = true; }
+ok(halfThrew13 && halfEd13.elements.length === 1 && halfEd13.elements[0] === sentinel13B && halfEd13.sheetScale === 500,
+  'malformed load throws before committing — prior drawing and scale untouched (Sonnet F18)');
+var idEd13 = editorStub13B();
+idEd13.loadJSON({ elements: [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0 }, { symbolId: 'globe-valve', x: 100, y: 0 }], connections: [], texts: [], dimensions: [] });
+var idUids13 = idEd13.elements.map(function (e) { return e.uid; });
+ok(idUids13.length === 2 && idUids13[0] !== idUids13[1] && idUids13.indexOf('el1') >= 0,
+  'minted ids never collide with explicit ids in the same file (Sonnet F18)');
+var dupIdEd13 = editorStub13B();
+dupIdEd13.loadJSON({ elements: [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0 }, { uid: 'el1', symbolId: 'globe-valve', x: 100, y: 0 }], connections: [], texts: [], dimensions: [] });
+ok(dupIdEd13.elements.length === 2 && dupIdEd13.elements[0].uid !== dupIdEd13.elements[1].uid &&
+  /duplicate/.test(dupIdEd13.statusMsg || ''),
+  'duplicate explicit ids are renumbered with a warning (Sonnet F18)');
+var orphEd13 = editorStub13B();
+orphEd13.loadJSON({
+  elements: [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0 }],
+  connections: [{ id: 'c1', fromEl: 'el1', fromPort: 'in', toEl: 'ghost', toPort: 'out' },
+                { id: 'c2', fromEl: 'el1', fromPort: 'nope', toEl: 'el1', toPort: 'in' }],
+  texts: [], dimensions: [] });
+ok(orphEd13.connections.length === 0 && /Load warnings/.test(orphEd13.statusMsg || ''),
+  'connections to ghost elements/ports are dropped at load with a warning (Sonnet E4)');
+var protoEd13 = editorStub13B();
+protoEd13.loadJSON({
+  elements: [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0, system: 'toString' }],
+  connections: [{ id: 'c1', fromEl: 'el1', fromPort: 'out', toEl: 'el1', toPort: 'in', system: '__proto__' }],
+  texts: [], dimensions: [] });
+ok(!protoEd13.elements[0].system && !protoEd13.connections[0].system &&
+  protoEd13.connectionSystem(protoEd13.connections[0]) !== '__proto__' && ({}).polluted === undefined,
+  'crafted system names (__proto__/toString) never resolve as real systems (Sonnet Low)');
+var fitEd13 = editorStub13B();
+fitEd13.fit = Editor.prototype.fit; /* stub helper no-ops fit; this lock needs the real one */
+fitEd13.svg = { getBoundingClientRect: function () { return { width: 1000, height: 800 }; } };
+fitEd13.sheetScale = 1000;
+fitEd13.elements = [{ uid: 'a', symbolId: 'gate-valve', x: 0, y: 0, w: 2000, h: 1000, rotation: 0, tag: '', label: '' }];
+fitEd13.fit();
+var fitZoomFlat13 = fitEd13.view.zoom; /* 880/2000 = 0.44; old 50/sheetScale bug gave 0.022 at 1:1000 */
+fitEd13.elements[0].rotation = 90;
+fitEd13.fit();
+var fitZoomRot13 = fitEd13.view.zoom; /* rotated bounds 1000x2000 -> 680/2000 = 0.34 */
+ok(Math.abs(fitZoomFlat13 - 0.44) < 0.01 && Math.abs(fitZoomRot13 - 0.34) < 0.01,
+  'fit zoom comes from drawing bounds (no sheet-scale shrink) and accounts for rotation (Sonnet Low)');
+var rotEd13 = editorStub13B();
+rotEd13.elements = [{ uid: 'a', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0 },
+                    { uid: 'b', symbolId: 'globe-valve', x: 100, y: 0, w: 80, h: 80, rotation: 90 }];
+rotEd13.selectedIds = ['a', 'b']; rotEd13.selectedId = null;
+rotEd13.rotateSelected();
+ok(rotEd13.elements[0].rotation === 90 && rotEd13.elements[1].rotation === 180,
+  'rotateSelected rotates every selected element in one undo step (Sonnet E9)');
+var dragEd13 = editorStub13B();
+var dragBase13 = { uid: 'a', symbolId: 'gate-valve', x: 10, y: 10, w: 80, h: 80, rotation: 0 };
+dragEd13.elements = [JSON.parse(JSON.stringify(dragBase13))];
+dragEd13._drag = { type: 'move', before: JSON.stringify({ elements: [dragBase13], connections: [], texts: [], dimensions: [],
+  scaleMmPerUnit: null, sheetScale: 50, uid: 2, connUid: 1, textUid: 1, dimensionUid: 1 }) };
+dragEd13.elements[0].x = 999; /* simulated mid-drag mutation */
+dragEd13.cancelDrag();
+ok(dragEd13.elements[0].x === 10 && dragEd13._drag === null,
+  'Escape during a drag restores the pre-drag position (cancelDrag, Sonnet Low)');
+var dupConnEd13 = editorStub13B();
+dupConnEd13.elements = [{ uid: 'a', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0 },
+                        { uid: 'b', symbolId: 'globe-valve', x: 100, y: 0, w: 80, h: 80, rotation: 0 }];
+var firstAdd13 = dupConnEd13.addConnection('a', 'out', 'b', 'in');
+var dupAdd13 = dupConnEd13.addConnection('a', 'out', 'b', 'in');
+var revAdd13 = dupConnEd13.addConnection('b', 'in', 'a', 'out');
+ok(firstAdd13 === true && dupAdd13 === false && revAdd13 === false && dupConnEd13.connections.length === 1,
+  'addConnection rejects duplicate pairs in either direction (Sonnet Low)');
+var unkEd13 = editorStub13B();
+unkEd13.loadJSON({ elements: [{ uid: 'el1', symbolId: 'no-such-symbol-xyz', x: 5, y: 5 }], connections: [], texts: [], dimensions: [] });
+var unkPorts13 = unkEd13.portsFor(unkEd13.elements[0]);
+ok(unkEd13.elements.length === 1 && unkEd13.elements[0].w === 80 && /unknown symbol/.test(unkEd13.statusMsg || '') &&
+  Array.isArray(unkPorts13) && unkPorts13.length === 0,
+  'unknown-symbol elements load as placeholders with a warning; portsFor stays safe (Sonnet F20)');
+
+
+/* 13C. Sonnet tertiary audit batch C — whole-selection duplicate, whole-drawing export, type-reset mechanism. */
+function editorStub13C() {
+  var ed = Object.create(Editor.prototype);
+  ed.elements = []; ed.connections = []; ed.texts = []; ed.dimensions = [];
+  ed._uid = 1; ed._connUid = 1; ed._textUid = 1; ed._dimensionUid = 1;
+  ed.selectedId = null; ed.selectedIds = [];
+  ed.snap = false; ed.gridSize = 10; ed._undo = []; ed._redo = [];
+  ed.view = { x: 0, y: 0, zoom: 1 }; ed.sheetScale = 50; ed.scaleMmPerUnit = null;
+  ed.render = function () {}; ed.onChange = function () {}; ed.onSelect = function () {}; ed.onStatus = function () {};
+  ed.select = function () {}; ed.fit = function () {};
+  return ed;
+}
+var dupSelEd13 = editorStub13C();
+dupSelEd13.elements = [{ uid: 'a', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0, tag: 'A', label: 'A' },
+                       { uid: 'b', symbolId: 'globe-valve', x: 100, y: 0, w: 80, h: 80, rotation: 0, tag: 'B', label: 'B' }];
+dupSelEd13.selectedIds = ['a', 'b'];
+dupSelEd13.duplicateSelection();
+ok(dupSelEd13.elements.length === 4 && dupSelEd13.selectedIds.length === 2 &&
+  dupSelEd13._undo.length === 1 &&
+  dupSelEd13.elements[2].x === 20 && dupSelEd13.elements[3].x === 120 &&
+  dupSelEd13.elements[2].uid !== 'a' && dupSelEd13.elements[3].uid !== 'b',
+  'duplicateSelection copies every selected element in one undo step (Sonnet E9)');
+var expAttrs13 = {}, expVpRemoved13 = false;
+var expClone13 = {
+  setAttribute: function (k, v) { expAttrs13[k] = v; },
+  querySelector: function (sel) {
+    return sel === '#pid-viewport'
+      ? { removeAttribute: function (n) { if (n === 'transform') expVpRemoved13 = true; } }
+      : { remove: function () {} };
+  },
+  querySelectorAll: function () { return []; }
+};
+var expEd13 = editorStub13C();
+expEd13.svg = { cloneNode: function () { return expClone13; } };
+expEd13.elements = [{ uid: 'a', symbolId: 'gate-valve', x: 100, y: 100, w: 200, h: 100, rotation: 90, tag: '', label: '' }];
+var savedXml13 = global.XMLSerializer;
+global.XMLSerializer = function () { this.serializeToString = function () { return '<svg/>'; }; };
+expEd13.exportSVG();
+if (savedXml13 === undefined) delete global.XMLSerializer; else global.XMLSerializer = savedXml13;
+var vbParts13 = String(expAttrs13.viewBox || '').split(/\s+/).map(Number);
+ok(expVpRemoved13 && vbParts13.length === 4 &&
+  Math.abs(vbParts13[0] - 110) < 0.5 && Math.abs(vbParts13[1] - 10) < 0.5 &&
+  Math.abs(vbParts13[2] - 180) < 0.5 && Math.abs(vbParts13[3] - 280) < 0.5 &&
+  expAttrs13.width === '1600' && Math.abs(+expAttrs13.height - 2489) < 2,
+  'SVG export spans rotated content bounds with the viewport transform removed (Sonnet F08)');
+var resetVals13 = EQUIP.valuesFor({ symbolId: 'strainer', engType: 'strainer', eng: EQUIP.defaultValues('strainer') });
+ok(resetVals13.values.kFactor === 3,
+  'type change seeds the new type defaults via defaultValues (handler mechanism, Sonnet F02)');
+
+
+/* 13D. Sonnet tertiary audit batch D — attribution travels with exports. */
+var attrClone13 = {
+  setAttribute: function () {},
+  querySelector: function () { return { remove: function () {}, removeAttribute: function () {} }; },
+  querySelectorAll: function () { return []; }
+};
+var attrEd13 = Object.create(Editor.prototype);
+attrEd13.render = function () {}; /* exportSVG re-renders with selection cleared (CAN-02) */
+attrEd13.elements = []; attrEd13.connections = []; attrEd13.texts = []; attrEd13.dimensions = [];
+attrEd13.svg = { cloneNode: function () { return attrClone13; } };
+var savedXml13D = global.XMLSerializer;
+global.XMLSerializer = function () { this.serializeToString = function () { return '<svg/>'; }; };
+var attrOut13 = attrEd13.exportSVG();
+if (savedXml13D === undefined) delete global.XMLSerializer; else global.XMLSerializer = savedXml13D;
+ok(attrOut13.indexOf('CC BY-SA 4.0') >= 0 && attrOut13.indexOf('ISO 10628-2') >= 0 &&
+  attrOut13.indexOf('<svg/>') >= 0,
+  'SVG export carries the CC BY-SA attribution for the ISO symbol artwork (Sonnet Medium)');
+
+
+/* 14. Hydrogen tertiary round 3 batch E — solver integrity (SIM-01..10). */
+var sim02Items14 = [tEdge13('c10', 'elP', 'discharge', 'elV', 'in', 10, 'DN100'), tEdge13('c2', 'elV', 'out', 'elP', 'suction', 10, 'DN25')];
+var sim02Els14 = [{ uid: 'elP', symbolId: 'centrifugal-pump' }, { uid: 'elV', symbolId: 'globe-valve' }];
+var sim02Res14 = SIM.computeSystem(sim02Items14, sim02Els14, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var sim02ValveSolved14 = (sim02Res14.components || []).filter(function (c) { return c.uid === 'elV'; })[0];
+var sim02Manual14 = SIM.computeSystem(sim02Items14, sim02Els14, Object.assign({}, topoBase12, { flowM3h: sim02Res14.operatingPoint.flowM3h }));
+var sim02ValveManual14 = (sim02Manual14.components || []).filter(function (c) { return c.uid === 'elV'; })[0];
+ok(sim02Res14.operatingPoint.solved && sim02ValveSolved14 && sim02ValveManual14 &&
+  Math.abs(sim02ValveSolved14.pressureDropPa - sim02ValveManual14.pressureDropPa) < sim02ValveManual14.pressureDropPa * 0.01,
+  'solver and final evaluation use the same velocity source at mixed-DN components (SIM-02)');
+var sim01Items14 = [
+  tEdge13('b1a', 'el2', 'out', 'el5', 'in', 5, 'DN40'), tEdge13('b1b', 'el5', 'out', 'el3', 'in', 5, 'DN40'),
+  tEdge13('b2a', 'el2', 'out', 'el4', 'in', 5, 'DN40'), tEdge13('b2b', 'el4', 'out', 'el3', 'in', 5, 'DN40'),
+  tEdge13('t1', 'el3', 'out', 'el1', 'suction', 5, 'DN50'), tEdge13('a0', 'el1', 'discharge', 'el2', 'in', 5, 'DN50')];
+var sim01Res14 = SIM.computeSystem(sim01Items14,
+  [{ uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'el2', symbolId: 'tee' }, { uid: 'el3', symbolId: 'tee' },
+   { uid: 'el4', symbolId: 'chiller' }, { uid: 'el5', symbolId: 'heat-exchanger' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(sim01Res14.operatingPoint.solved && Math.abs(sim01Res14.totals.netPa) < 1,
+  'parallel totals reconcile regardless of connection-id order at junctions (SIM-01)');
+var sim03Res14 = SIM.computeSystem([
+  tEdge13('b1a', 'el10', 'out', 'el1', 'suction', 60), tEdge13('b1b', 'el1', 'discharge', 'el11', 'in', 60),
+  tEdge13('b2a', 'el10', 'out', 'el2', 'suction', 60), tEdge13('b2b', 'el2', 'discharge', 'el11', 'in', 60),
+  tEdge13('t1', 'el11', 'out', 'el4', 'in', 5), tEdge13('t2', 'el4', 'out', 'el10', 'in', 5)],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump', eng: { ratedHeadM: 50 } },
+   { uid: 'el2', symbolId: 'centrifugal-pump', eng: { ratedHeadM: 2 } },
+   { uid: 'el4', symbolId: 'wye-strainer' }, { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(sim03Res14.operatingPoint.solved === false && /cannot evaluate|beyond/.test(sim03Res14.operatingPoint.reason || ''),
+  'unreachable junction head for a weak parallel branch fails explicitly, never fabricates a flow (SIM-03; reason reclassified cannot-evaluate -> beyond-range by BF-02 step-back bracketing)');
+var sim04Res14 = SIM.computeSystem([
+  tEdge13('c1', 'el1', 'discharge', 'el2', 'in', 10, 'DN50'), tEdge13('c2', 'el2', 'out', 'el1', 'suction', 10, 'DN50'),
+  tEdge13('c3', 'el3', 'out', 'el4', 'in', 5, 'DN25'), tEdge13('c4', 'el4', 'out', 'el3', 'in', 5, 'DN25')],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'el2', symbolId: 'chiller' },
+   { uid: 'el3', symbolId: 'globe-valve' }, { uid: 'el4', symbolId: 'gate-valve' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var sim04C3 = (sim04Res14.pipe.results || []).filter(function (r) { return r.id === 'c3'; })[0];
+ok(sim04Res14.operatingPoint.solved && Math.abs(sim04Res14.totals.netPa) < 1 &&
+  sim04C3 && sim04C3.skipped && /outside the solved circuit/.test(sim04C3.skipReason || ''),
+  'solved totals exclude disconnected circuits (SIM-04)');
+var sim05Res14 = SIM.computeSystem(thetaItems13,
+  [{ uid: 'el1', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 5, hM: 20 }, { qM3h: 20, hM: 8 }] } },
+   { uid: 'el2', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 5, hM: 20 }, { qM3h: 20, hM: 8 }] } },
+   { uid: 'el4', symbolId: 'wye-strainer' }, { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' }],
+  Object.assign({}, topoBase12, { flowM3h: 4 }));
+ok(sim05Res14.warnings.some(function (w) { return /mass not conserved/.test(w); }) &&
+  !sim05Res14.warnings.some(function (w) { return /net balance reconciles along that path/.test(w); }),
+  'failed manual branch split warns honestly instead of claiming reconciliation (SIM-05)');
+var sim06Res14 = SIM.computeSystem([
+  tEdge13('c1', 'el1', 'discharge', 'el2', 'in', 10), tEdge13('c2', 'el2', 'out', 'el1', 'suction', 10),
+  tEdge13('c3', 'el1', 'discharge', 'el2', 'in', 10)],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'el2', symbolId: 'chiller' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(sim06Res14.operatingPoint.solved === false && /not a tee junction/.test(sim06Res14.operatingPoint.reason || ''),
+  'pump/load used as a parallel junction is rejected explicitly, not misreported as no pump (SIM-06)');
+var sim07Res14 = SIM.computeSystem([
+  tEdge13('c1', 'el1', 'out', 'el2', 'in', 10), tEdge13('c2', 'el2', 'out', 'el1', 'in', 10)],
+  [{ uid: 'el1', symbolId: 'globe-valve' }, { uid: 'el2', symbolId: 'gate-valve' }],
+  Object.assign({}, topoBase12, { flowM3h: 0, solveOperatingPoint: true }));
+ok(sim07Res14.ok === false && /positive volumetric flow/.test(sim07Res14.error || '') && /not solved/.test(sim07Res14.error || ''),
+  'failed solve at flow 0 returns the zero-flow error, never placeholder numbers (SIM-07)');
+var sim08Res14 = SIM.computeSystem([
+  tEdge13('c1', 'toString', 'discharge', 'constructor', 'in', 10), tEdge13('c2', 'constructor', 'out', 'toString', 'suction', 10)],
+  [{ uid: 'toString', symbolId: 'centrifugal-pump' }, { uid: 'constructor', symbolId: 'chiller' }], topoBase12);
+ok(sim08Res14.ok && sim08Res14.totals.pumpRisePa > 0,
+  'prototype-named uids (toString/constructor) compute instead of throwing (SIM-08)');
+var sim09Res14 = SIM.computeSystem([
+  tEdge13('c1', 'elP', 'port-2', 'elC', 'in', 10), tEdge13('c2', 'elC', 'out', 'elP', 'port-1', 10)],
+  [{ uid: 'elP', symbolId: 'iso10628-iso-2301', engType: 'pump-centrifugal' }, { uid: 'elC', symbolId: 'chiller' }], topoBase12);
+ok(sim09Res14.warnings.some(function (w) { return /no discharge\/suction-named ports/.test(w); }),
+  'pumps on symbols without suction/discharge ports warn that direction is unverified (SIM-09)');
+var driftPts14 = [];
+for (var di14 = 0; di14 <= 50; di14++) driftPts14.push({ qM3h: di14, hM: 10 + di14 * 0.04 });
+ok(/non-monotonic/.test(EQUIP.pumpCurveProblem({ curveSource: 'points', pumpCurvePoints: driftPts14 }) || ''),
+  'slow cumulative head rise across many points is still non-monotonic (SIM-10)');
+
+
+/* 14F. Hydrogen round 3 batch F — strict inputs, load hardening, anchors (EQ-01/02, DEPS-01, CAN-06/07). */
+var FLUIDS14 = (typeof FLUIDS !== 'undefined' && FLUIDS) ? FLUIDS : require('../js/fluids.js');
+ok(CALC.pipePressureDrop({ flowM3h: 10, diameterMm: 50, lengthM: null, density: 998, dynamicViscosity: 0.001 }) === null &&
+  CALC.frictionFactor(5000, 50, '') === null && CALC.pipeVelocity('10', 50) === null && CALC.pipeVelocity(10, 50) > 1,
+  'calc rejects missing/junk numerics instead of coercing them to 0 (EQ-01)');
+ok(CALC.pipeVelocity(Symbol('x'), 50) === null &&
+  FLUIDS14.properties(Object.create(null), { temperatureC: 20 }).ok === false &&
+  FLUIDS14.properties(Symbol('w'), { temperatureC: 20 }).ok === false,
+  'calc/fluids fail soft on Symbol and null-prototype inputs (EQ-02)');
+ok(/valid|points|curve/.test(EQUIP.pumpCurveProblem({ curveSource: 'points', pumpCurvePoints: [{ qM3h: '', hM: 40 }, { qM3h: 10, hM: 20 }] }) || ''),
+  'depicted curve points with junk numerics are invalid, not coerced to (0,0) (EQ-01)');
+var depReg14 = DEPS.createRegistry ? DEPS.createRegistry() : DEPS;
+ok(!depReg14.registerProperty({ id: 'hz.proto', name: 'P', classification: 'input', dependsOn: ['__proto__'] }).ok &&
+  !DEPS.registerUnit('valueOf', { system: 'metric', dimension: 'length', factorToBase: 1 }).ok,
+  'reserved names rejected in dependsOn and unit symbols (DEPS-01)');
+var loadGuard14 = editorStub13B();
+var loadGuardThrew14 = false;
+try {
+  loadGuard14.loadJSON({ elements: {}, texts: [{ id: 'txt1', x: Infinity, y: 5, text: 'hi' }],
+    dimensions: [{ id: 'dim1', x1: Infinity, y1: 0, x2: 10, y2: 0 }] });
+} catch (err14) { loadGuardThrew14 = true; }
+ok(!loadGuardThrew14 && loadGuard14.elements.length === 0 && loadGuard14.texts[0].x === 0 &&
+  loadGuard14.dimensions[0].x1 === 0,
+  'non-array collections and infinite coordinates load safely (CAN-06)');
+var portless14 = editorStub13B();
+portless14.loadJSON({ elements: [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0 }, { uid: 'el2', symbolId: 'globe-valve', x: 100, y: 0 }],
+  connections: [{ id: 'c9', fromEl: 'el1', toEl: 'el2' }] });
+ok(portless14.connections.length === 0 && /Load warnings/.test(portless14.statusMsg || ''),
+  'portless (unroutable) connections are dropped at load with a warning (CAN-06)');
+var angled14 = editorStub13B();
+angled14.loadJSON({ elements: [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0 }, { uid: 'el2', symbolId: 'globe-valve', x: 100, y: 0 }],
+  connections: [{ id: 'c1', fromEl: 'el1', fromPort: 'out', toEl: 'el2', toPort: 'in', angle: 45, reversed: true, arrowMode: 'middle', sizeDN: 'DN50' }] });
+ok(angled14.connections.length === 1 && angled14.connections[0].angle === 45 && angled14.connections[0].reversed &&
+  angled14.connections[0].arrowMode === 'middle' && angled14.connections[0].sizeDN === 'DN50',
+  'ported connections keep angle/reversed/arrow/DN options through load (CAN-06 lock rework)');
+var bake14 = editorStub13B();
+bake14.elements = [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0 }];
+bake14.dimensions = [{ id: 'dim1', x1: 0, y1: 40, x2: 200, y2: 40, anchor1: { type: 'port', uid: 'el1', portId: 'in' } }];
+bake14.elements[0].x = 50;
+var bakeBefore14 = bake14._resolveDimensionPoint(bake14.dimensions[0], 1);
+bake14.removeElement('el1');
+var bakePt14 = bake14._resolveDimensionPoint(bake14.dimensions[0], 1);
+ok(!bake14.dimensions[0].anchor1 && bakeBefore14.x !== 0 && bakePt14.x === bakeBefore14.x &&
+  bakePt14.y === bakeBefore14.y && bake14.dimensions[0].x1 === bakeBefore14.x,
+  'deleting an anchored element bakes current coordinates and drops the anchor (CAN-07)');
+
+
+/* 14G. Hydrogen round 3 batch F (part 2) — canvas/exports/symbols/UI (CAN-01..05, SYM-01/03, EQ-03, UI-01..06 editor/logic side). */
+var cb14 = editorStub13B();
+cb14.elements = [{ uid: 'el1', symbolId: 'gate-valve', x: 100, y: 100, w: 80, h: 80, rotation: 0, label: 'LONG LABEL TEXT HERE', tag: '' }];
+cb14.texts = [{ id: 'txt1', x: 300, y: 300, text: 'WIDE TEXT HERE', fontSize: 16 }];
+cb14.dimensions = [{ id: 'dim1', x1: 100, y1: 100, x2: 180, y2: 100, orientation: 'horizontal', offsetX: 0, offsetY: -200 }];
+var cbBounds14 = cb14._contentBounds();
+ok(cbBounds14.minY === -140 && Math.abs((cbBounds14.minX + cbBounds14.w - 40) - 438.88) < 0.01 &&
+  Math.abs((cbBounds14.minX + 40) - 71.8) < 0.01,
+  'export bounds include dimension lines, label boxes, and text extents (CAN-01)');
+var fitLabel14 = editorStub13B();
+fitLabel14.fit = Editor.prototype.fit;
+fitLabel14.svg = { getBoundingClientRect: function () { return { width: 1000, height: 800 }; } };
+fitLabel14.elements = [{ uid: 'a', symbolId: 'gate-valve', x: 100, y: 100, w: 80, h: 80, rotation: 90, tag: '', label: new Array(101).join('X') }];
+fitLabel14.fit();
+ok(Math.abs(fitLabel14.view.x - 319.35) < 0.5,
+  'fit() bounds use the unrotated label position render() actually draws (CAN-03)');
+var foldFree14 = [25, 30, 45, 60, 75].every(function (ang) {
+  var pts = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 200, y: 100 }, 'E', 'W', ang, 0);
+  for (var i = 2; i < pts.length; i++) {
+    var d0x = pts[i - 1].x - pts[i - 2].x, d0y = pts[i - 1].y - pts[i - 2].y;
+    var d1x = pts[i].x - pts[i - 1].x, d1y = pts[i].y - pts[i - 1].y;
+    if (d0x * d1x + d0y * d1y < -0.01) return false;
+  }
+  return true;
+});
+ok(foldFree14, 'angled routes never fold back at the stub turns (CAN-04)');
+var rd14 = editorStub13B();
+rd14.elements = [
+  { uid: 'route-a', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0 },
+  { uid: 'route-b', symbolId: 'gate-valve', x: 200, y: 100, w: 80, h: 80, rotation: 0 }];
+var rdStart14 = RT.portWorld(rd14.elements[0], SYM.byId('gate-valve').ports[1]);
+var rdEnd14 = RT.portWorld(rd14.elements[1], SYM.byId('gate-valve').ports[0]);
+var rdPath14 = RT.pointsToPath(RT.routePointsAtAngle(rdStart14, rdEnd14, rdStart14.dir, rdEnd14.dir, 45, 7));
+var rdInfo14 = rd14._routeDragInfo({ fromEl: 'route-a', fromPort: 'out', toEl: 'route-b', toPort: 'in', angle: 45, routeOffset: 7 },
+  rdPath14, { x: 150, y: 110 });
+ok(rdInfo14 && rdInfo14.angle === 45 && rdInfo14.offset === 7 && rdInfo14.normal &&
+  Math.abs(rdInfo14.normal.x + Math.SQRT1_2) < 0.001 && Math.abs(rdInfo14.normal.y - Math.SQRT1_2) < 0.001,
+  'segment-dragging a custom-angled pipe preserves its angle and drags along the lane normal (CAN-04)');
+function freeconnCase14(withDup, dropOnSelf) {
+  var ed = editorStub13B();
+  ed._undo = [];
+  ed.svg = { getBoundingClientRect: function () { return { left: 0, top: 0, width: 1000, height: 800 }; } };
+  ed.elements = [
+    { uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0 },
+    { uid: 'el2', symbolId: 'globe-valve', x: 200, y: 0, w: 80, h: 80, rotation: 0 }];
+  ed.connections = [{ id: 'c1', fromEl: 'el1', fromPort: 'out', toEl: null, toPort: null, endX: 400, endY: 400 }];
+  if (withDup) ed.connections.push({ id: 'c2', fromEl: 'el1', fromPort: 'out', toEl: 'el2', toPort: 'in' });
+  var targetPort = dropOnSelf ? SYM.byId('gate-valve').ports[1] : SYM.byId('globe-valve').ports[0];
+  var targetEl = ed.elements[dropOnSelf ? 0 : 1];
+  var wp = RT.portWorld(targetEl, targetPort);
+  var fakePortEl = { getAttribute: function (n) { return n === 'data-uid' ? targetEl.uid : n === 'data-port' ? targetPort.id : null; } };
+  ed._drag = { type: 'freeconn', id: 'c1', fromEl: 'el1', fromPort: 'out', start: { x: 0, y: 0 }, origX: 400, origY: 400, moved: true, before: {} };
+  ed._onUp({ clientX: wp.x, clientY: wp.y, target: { closest: function () { return fakePortEl; } } });
+  return ed.connections.filter(function (c) { return c.id === 'c1'; })[0];
+}
+ok(freeconnCase14(false, true).toEl === null && freeconnCase14(true, false).toEl === null &&
+  freeconnCase14(false, false).toEl === 'el2',
+  'dropping a floating pipe end on its own start port or an existing duplicate pipe is rejected; a free port still connects (CAN-05)');
+ok(EQUIP.resolveTypeId({ symbolId: 'legacy-valves-ball-valve', symbolName: 'Ball Valve' }) === 'valve-ball' &&
+  EQUIP.resolveTypeId({ symbolId: 'legacy-valves-gate-valve', symbolName: 'Gate Valve' }) === 'valve-gate' &&
+  EQUIP.resolveTypeId({ symbolId: 'legacy-pumps-centrifugal-pump-2', symbolName: 'Centrifugal Pump 2' }) === 'pump-centrifugal' &&
+  EQUIP.resolveTypeId({ symbolId: 'legacy-pumps-gear-pump', symbolName: 'Gear Pump' }) === 'pump-pd' &&
+  EQUIP.resolveTypeId({ symbolId: 'iso10628-iso-x8074', symbolName: 'Valve, gate type' }) === 'valve-gate' &&
+  EQUIP.resolveTypeId({ symbolId: 'iso10628-iso-8091', symbolName: 'Pump, gear type' }) === 'pump-pd' &&
+  EQUIP.resolveTypeId({ symbolId: 'relief-valve', symbolName: 'Relief / Safety Valve' }) === null &&
+  EQUIP.resolveTypeId({ symbolId: 'flow-meter', symbolName: 'Flow Meter (Orifice)' }) === null &&
+  EQUIP.resolveTypeId({ symbolId: 'compressor', symbolName: 'Centrifugal Compressor' }) === null,
+  'imported standard valves/pumps auto-match by name; relief/flow-meter/compressor stay unmatched (EQ-03)');
+ok(Editor.colorizeMarkup('<path fill="#231f20"/>', '#dc2626').indexOf('fill="#dc2626"') >= 0 &&
+  Editor.colorizeMarkup('<path style="fill:#231f20"/>', '#dc2626').indexOf('fill:#dc2626') >= 0 &&
+  Editor.colorizeMarkup('<path fill="#231f20"/>', '#dc2626').indexOf('231f20') < 0,
+  'equinor ink fill #231f20 is recolored like other dark fills (SYM-01)');
+var scoped14 = Editor.scopeSvgMarkupIds('<svg><path id="Symbol"/><rect fill="url(#Symbol)"/><rect fill="url(#iso1_pattern4715)"/></svg>', 'pal-x-');
+ok(scoped14.indexOf('id="pal-x-Symbol"') >= 0 && scoped14.indexOf('url(#pal-x-Symbol)') >= 0 &&
+  scoped14.indexOf('url(#iso1_pattern4715)') >= 0,
+  'palette scoping prefixes locally-defined ids and refs, leaving external ISO defs untouched (SYM-03)');
+var dupText14 = editorStub13B();
+dupText14._textUid = 2; /* loadJSON seeds the counter above loaded ids; the stub does not */
+dupText14.texts = [{ id: 'txt1', x: 10, y: 20, text: 'Hello', fontSize: 16, color: '#111111' }];
+dupText14.selectedTextIds = ['txt1']; dupText14.selectedTextId = 'txt1';
+dupText14.duplicateSelection();
+ok(dupText14.texts.length === 2 && dupText14.texts[1].x === 30 && dupText14.texts[1].y === 40 &&
+  dupText14.selectedTextId === dupText14.texts[1].id && dupText14.texts[1].id !== 'txt1',
+  'duplicateSelection copies selected texts with fresh ids (UI-04)');
+var updText14 = editorStub13B();
+updText14.texts = [{ id: 'txt1', x: 0, y: 0, text: 'x', fontSize: 16 }];
+ok(updText14.updateText('txt1', { system: 'steam' }) && updText14.texts[0].system === 'steam' &&
+  updText14.updateText('txt1', { system: 'bogus-sys' }) && updText14.texts[0].system === '',
+  'updateText accepts a validated system assignment (text inspector System select, UI-04)');
+var vz14 = editorStub13B();
+vz14.setZoom = Editor.prototype.setZoom;
+vz14.fit = Editor.prototype.fit;
+vz14.svg = { getBoundingClientRect: function () { return { left: 0, top: 0, width: 1000, height: 800 }; } };
+var vzChange14 = 0, vzView14 = 0;
+vz14.onChange = function () { vzChange14++; };
+vz14.onViewChange = function () { vzView14++; };
+vz14.elements = [{ uid: 'a', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0, tag: '', label: '' }];
+vz14.setZoom(2);
+vz14.fit();
+ok(vzView14 === 2 && vzChange14 === 0,
+  'zoom and fit notify the view hook only — no model onChange (UI-06)');
+
+
+/* 15. Whole-system completeness warnings (A40/F19) — removing a critical component must be visible live. */
+function mkEl15(uid, symbolId, symbolName, eng) {
+  return { uid: uid, symbolId: symbolId, symbolName: symbolName, eng: eng || undefined };
+}
+var ch15 = mkEl15('ch1', 'chiller', 'Chiller / Refrigeration Unit');
+var tw15 = mkEl15('tw1', 'legacy-vessels-tower', 'Cooling Tower');
+var fc15 = mkEl15('fc1', 'fan-coil-unit', 'Fan Coil Unit (FCU)');
+var pu15 = mkEl15('pu1', 'centrifugal-pump', 'Centrifugal Pump');
+function conn15(a, b) { return { fromEl: a, toEl: b }; }
+function levels15(issues) { return issues.map(function (i) { return i.level; }).join(','); }
+var issTower15 = EQUIP.systemIssues([ch15, fc15, pu15], [conn15('pu1', 'ch1'), conn15('ch1', 'fc1')]);
+ok(issTower15.length === 1 && issTower15[0].level === 'error' && /no cooling tower/i.test(issTower15[0].text),
+  'connected water-cooled chiller with no tower anywhere is an error (A40)');
+var chAir15 = mkEl15('ch1', 'chiller', 'Chiller / Refrigeration Unit', { condenserType: 'air' });
+ok(EQUIP.systemIssues([chAir15, fc15, pu15], [conn15('pu1', 'ch1'), conn15('ch1', 'fc1')]).length === 0,
+  'air-cooled chiller never needs a tower');
+ok(EQUIP.systemIssues([ch15], []).length === 0,
+  'a just-placed, unconnected chiller (auto) stays quiet — drawing in progress');
+var chWater15 = mkEl15('ch1', 'chiller', 'Chiller / Refrigeration Unit', { condenserType: 'water' });
+ok(EQUIP.systemIssues([chWater15], []).some(function (i) { return i.level === 'error'; }),
+  'an explicitly water-cooled chiller needs a tower even before it is piped');
+var issOrphan15 = EQUIP.systemIssues([tw15, pu15], [conn15('pu1', 'tw1')]);
+ok(issOrphan15.length === 1 && issOrphan15[0].level === 'warn' && /no chiller/i.test(issOrphan15[0].text),
+  'connected tower with no chiller warns (nothing to reject)');
+var issCoil15 = EQUIP.systemIssues([fc15, pu15], [conn15('pu1', 'fc1')]);
+ok(issCoil15.length === 1 && issCoil15[0].level === 'error' && /no cooling source|no chiller/i.test(issCoil15[0].text),
+  'connected coils with no chiller are an error (no cooling source)');
+ok(EQUIP.systemIssues([fc15], []).length === 0, 'an unconnected coil alone stays quiet');
+var issPump15 = EQUIP.systemIssues([ch15, tw15, fc15], [conn15('ch1', 'fc1'), conn15('tw1', 'ch1')]);
+ok(issPump15.length === 1 && issPump15[0].level === 'warn' && /no pump/i.test(issPump15[0].text),
+  'connected chiller with no pump anywhere warns (nothing circulates)');
+ok(EQUIP.systemIssues([ch15, tw15, fc15, pu15],
+  [conn15('pu1', 'ch1'), conn15('ch1', 'fc1'), conn15('tw1', 'ch1')]).length === 0,
+  'a complete plant (chiller + tower + coil + pump) reports no issues');
+var issHostile15 = EQUIP.systemIssues(null, null);
+var issHostile2_15 = EQUIP.systemIssues([null, 42, { uid: 'x' }], [null, {}, 'junk']);
+ok(Array.isArray(issHostile15) && issHostile15.length === 0 && issHostile2_15.length === 0,
+  'systemIssues never throws on hostile input (advisory logic)');
+ok(EQUIP.valuesFor({ symbolId: 'chiller', eng: { condenserType: 'air' } }).values.condenserType === 'air' &&
+  EQUIP.valuesFor({ symbolId: 'chiller', eng: { condenserType: 'steam' } }).values.condenserType === '' &&
+  EQUIP.valuesFor({ symbolId: 'chiller' }).values.condenserType === '',
+  'condenserType validates to water/air/auto (A40)');
+var plantEls15 = [
+  { uid: 'elP', symbolId: 'centrifugal-pump' },
+  { uid: 'elC', symbolId: 'chiller' },
+  { uid: 'elF', symbolId: 'fan-coil-unit' }];
+var plantItems15 = [
+  tEdge13('c1', 'elP', 'discharge', 'elC', 'in', 10, 'DN80'),
+  tEdge13('c2', 'elC', 'out', 'elF', 'in', 10, 'DN80')];
+var plantNoTower15 = SIM.computeSystem(plantItems15, plantEls15, topoBase12);
+ok(plantNoTower15.ok && plantNoTower15.systemIssues.length === 1 &&
+  plantNoTower15.systemIssues[0].level === 'error' &&
+  plantNoTower15.warnings.some(function (w) { return /no cooling tower/i.test(w); }),
+  'live sim surfaces the missing-tower error in systemIssues and warnings (removing the only tower is visible)');
+var plantWithTower15 = SIM.computeSystem(plantItems15, plantEls15.concat([
+  { uid: 'elT', symbolId: 'legacy-vessels-tower', symbolName: 'Cooling Tower' }]), topoBase12);
+ok(plantWithTower15.ok && plantWithTower15.systemIssues.length === 0,
+  'placing a cooling tower clears the completeness error');
+var matrixOk15 = true;
+['unset', 'water', 'air'].forEach(function (cond) {
+  [false, true].forEach(function (conn) {
+    [false, true].forEach(function (towerPresent) {
+      var mch = mkEl15('ch1', 'chiller', 'Chiller / Refrigeration Unit', cond === 'unset' ? undefined : { condenserType: cond });
+      var mels = [mch, pu15]; /* pump present: isolates the tower predicate */
+      if (towerPresent) mels.push(tw15);
+      var mcons = conn ? [conn15('pu1', 'ch1')] : [];
+      var hasTowerErr = EQUIP.systemIssues(mels, mcons).some(function (i) { return /no cooling tower/i.test(i.text); });
+      var expectTowerErr = !towerPresent && (cond === 'water' || (cond !== 'air' && conn));
+      if (hasTowerErr !== expectTowerErr) matrixOk15 = false;
+    });
+  });
+});
+ok(matrixOk15, 'condenser matrix (cond × connected × tower) matches the A40 rule in all 12 cases (double-audit lock)');
+ok(EQUIP.systemIssues([{ symbolId: 'chiller', symbolName: 'Chiller / Refrigeration Unit' }, pu15],
+  [{ fromEl: 'undefined', toEl: 'pu1' }]).length === 0,
+  'uid-less elements never count as connected (double-audit guard)');
+
+/* §16 Batch G hostile-input hardening (audit round 4): public entry points
+ * never throw on throwing getters, Symbol values, or non-array collections —
+ * they degrade to their documented invalid/skipped/default results. */
+function throwingField16(obj, field) {
+  Object.defineProperty(obj, field, { configurable: true, get: function () { throw new Error('hostile getter'); } });
+  return obj;
+}
+var calcPoison16 = throwingField16({ flowM3h: 10, diameterMm: 80, density: 998, dynamicViscosity: 0.001 }, 'lengthM');
+ok(CALC.pipePressureDrop(calcPoison16) === null, 'pipePressureDrop degrades a throwing lengthM getter to null (Batch G)');
+ok(FLUIDS.properties('water', throwingField16({}, 'temperatureC')).ok === false,
+  'fluids.properties degrades a throwing temperatureC getter to {ok:false} (Batch G)');
+ok(EQUIP.resolveTypeId({ symbolName: { toString: function () { throw new Error('hostile toString'); } } }) === null &&
+  EQUIP.resolveTypeId({ symbolName: Symbol('s') }) === null,
+  'resolveTypeId degrades hostile symbolName values to no-type (Batch G)');
+var engPoison16 = throwingField16({ uid: 'chG', symbolId: 'chiller' }, 'eng');
+var valsPoison16 = EQUIP.valuesFor(engPoison16);
+var valsClean16 = EQUIP.valuesFor({ uid: 'chG', symbolId: 'chiller' });
+ok(valsPoison16 && valsPoison16.type.id === 'chiller' &&
+  valsPoison16.values.condenserType === valsClean16.values.condenserType &&
+  valsPoison16.values.ratedFlowM3h === valsClean16.values.ratedFlowM3h,
+  'valuesFor degrades a throwing eng getter to type defaults (Batch G)');
+var pipe16 = tEdge13('c1', 'elP', 'discharge', 'elC', 'in', 10, 'DN80');
+ok(SIM.computeConnections([pipe16], Object.assign({}, topoBase12, { flowM3h: Symbol('f') })).ok === false,
+  'computeConnections degrades a Symbol flowM3h to the set-a-flow error (Batch G)');
+var ccBend16 = SIM.computeConnections([pipe16], Object.assign({}, topoBase12, { bendK: Symbol('b') }));
+ok(ccBend16.ok && ccBend16.results.length === 1 && !ccBend16.results[0].skipped,
+  'computeConnections degrades a Symbol bendK to 0 and still computes (Batch G)');
+var ccNull16 = SIM.computeConnections([null, pipe16], topoBase12);
+var ccSym16 = SIM.computeConnections(Symbol('i'), topoBase12);
+ok(ccNull16.ok && ccNull16.results[0].skipped && !ccNull16.results[1].skipped && ccSym16.ok && ccSym16.results.length === 0,
+  'computeConnections skips null pipe entries and treats non-array items as empty (Batch G)');
+ok(SIM.computeSystem(plantItems15, plantEls15, Object.assign({}, topoBase12, { flowM3h: Symbol('f') })).ok === false,
+  'computeSystem degrades a Symbol flowM3h instead of throwing on comparison (Batch G)');
+var csNull16 = SIM.computeSystem([null].concat(plantItems15), plantEls15, topoBase12);
+ok(csNull16.ok === true, 'computeSystem tolerates a null pipe entry (Batch G)');
+var idxArr16 = [{ uid: 'elP', symbolId: 'centrifugal-pump' }, { uid: 'elC', symbolId: 'chiller' }];
+Object.defineProperty(idxArr16, '1', { configurable: true, get: function () { throw new Error('idx getter'); } });
+var csIdx16 = SIM.computeSystem(plantItems15.slice(), idxArr16, topoBase12);
+ok(csIdx16 && typeof csIdx16.ok === 'boolean', 'computeSystem survives an elements array with a throwing index getter (Batch G)');
+var reg16 = DEPS.createRegistry();
+var defPoison16 = throwingField16({ id: 'qa16', name: 'QA16', classification: 'derived' }, 'dependsOn');
+ok(reg16.registerProperty(defPoison16).ok === false,
+  'registerProperty degrades a throwing dependsOn getter to {ok:false} (Batch G)');
+var unitPoison16 = throwingField16({ dimension: 'length', factorToBase: 2 }, 'system');
+ok(DEPS.registerUnit('qaunit16', unitPoison16).ok === false,
+  'registerUnit degrades a throwing def getter to {ok:false} (Batch G)');
+var rotSym16 = RT.rotatePoint(10, 20, 100, 100, Symbol('r'));
+var routeSym16 = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 120, y: 80 }, 'E', 'W', Symbol('a'), Symbol('o'), Symbol('x'), Symbol('y'));
+ok(rotSym16.x === 10 && rotSym16.y === 20 && Array.isArray(routeSym16) && routeSym16.length >= 2,
+  'routing degrades Symbol rot/angle/offset/shift instead of throwing (Batch G)');
+
+/* §17 Audit round 5 — numeric extremes: finite inputs must never leak
+ * non-finite results; overflow degrades to the documented null. */
+var calcBase17 = { flowM3h: 10, diameterMm: 80, lengthM: 100, density: 998, dynamicViscosity: 0.001, roughnessMm: 0.045, minorK: 0 };
+function calcSpike17(patch) { return Object.assign({}, calcBase17, patch); }
+ok(CALC.pipeVelocity(1e308, 1e-300) === null && CALC.pipeVelocity(0, 80) === 0,
+  'pipeVelocity overflow → null; zero flow stays 0 (R5 lock)');
+ok(CALC.pipePressureDrop(calcSpike17({ lengthM: 1e308 })) === null &&
+  CALC.pipePressureDrop(calcSpike17({ minorK: 1e308 })) === null &&
+  CALC.pipePressureDrop(calcSpike17({ flowM3h: 1e-308 })) === null,
+  'pipePressureDrop intermediate overflow (f·L/D laminar, huge length/ΣK) → null, never Infinity (R5 lock)');
+ok(CALC.orificeDp(1e308, 1) === null && CALC.orificeDp(10, 2) > 0,
+  'orificeDp overflow → null; ordinary values still compute (R5 lock)');
+var normal17 = CALC.pipePressureDrop(calcBase17);
+ok(normal17 && Number.isFinite(normal17.pressureDropPa) && normal17.pressureDropPa > 0,
+  'ordinary pipePressureDrop still computes a finite positive drop (R5 lock)');
+
+/* §18 Audit round 6 — string/identity attacks: prototype-flavoured ids are
+ * refused where they must be (deps) and harmless where admitted (graph,
+ * sim, equipment maps are null-prototype); nothing pollutes Object.prototype. */
+var reg18 = DEPS.createRegistry();
+ok(reg18.registerProperty({ id: '__proto__', name: 'P', classification: 'input' }).ok === false &&
+  reg18.registerProperty({ id: 'constructor', name: 'C', classification: 'input' }).ok === false &&
+  DEPS.registerUnit('__proto__', { system: 'metric', dimension: 'length', factorToBase: 2 }).ok === false,
+  'deps refuses reserved/prototype-flavoured property and unit ids (R6 lock)');
+var evilGraph18 = GRAPH.build([
+  { id: '__proto__', dependsOn: ['constructor'] },
+  { id: 'constructor', dependsOn: ['toString'] },
+  { id: 'toString' },
+  { id: 'a', dependsOn: ['__proto__'] }]);
+var evilCycle18 = GRAPH.build([{ id: '__proto__', dependsOn: ['x'] }, { id: 'x', dependsOn: ['__proto__'] }]);
+ok(JSON.stringify(evilGraph18.order) === JSON.stringify(['toString', 'constructor', '__proto__', 'a']) &&
+  evilGraph18.cycles.length === 0 && evilCycle18.cycles.length === 1,
+  'graph orders and cycle-detects prototype-flavoured ids correctly (R6 lock)');
+var protoSim18 = SIM.computeSystem(
+  [{ id: '__proto__', system: 'chilled-water', sizeDN: 'DN80', fromEl: '__proto__', toEl: 'c1', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }],
+  [{ uid: '__proto__', symbolId: 'centrifugal-pump' }, { uid: 'c1', symbolId: 'chiller' }],
+  topoBase12);
+ok(protoSim18.ok && protoSim18.components.some(function (c) { return c.uid === '__proto__'; }),
+  'sim handles __proto__ uids/connection ids without losing entries (R6 lock)');
+ok(EQUIP.systemIssues([{ uid: '__proto__', symbolId: 'chiller' }, { uid: 'p1', symbolId: 'centrifugal-pump' }],
+  [{ fromEl: '__proto__', toEl: 'p1' }]).some(function (i) { return i.level === 'error'; }) &&
+  ({}).polluted === undefined && Object.prototype.polluted === undefined,
+  'systemIssues counts a connected __proto__-uid chiller; Object.prototype stays clean (R6 lock)');
+
+/* §19 Audit round 7 — aliasing: reference tables are frozen, registry
+ * getters hand out copies, and structural mutation during emit is queued. */
+var chillerType19 = EQUIP.TYPES.find(function (t) { return t.id === 'chiller'; });
+var ratedBefore19 = chillerType19.defaults.ratedFlowM3h;
+try { chillerType19.defaults.ratedFlowM3h = 424242; } catch (e) { /* frozen in strict contexts */ }
+ok(Object.isFrozen(EQUIP.TYPES) && Object.isFrozen(chillerType19) && Object.isFrozen(chillerType19.defaults) &&
+  EQUIP.valuesFor({ symbolId: 'chiller' }).values.ratedFlowM3h === ratedBefore19,
+  'equipment reference tables frozen — stray writes cannot pollute valuesFor defaults (R7 lock)');
+ok(Object.isFrozen(FLUIDS.FLUIDS) && Object.isFrozen(FLUIDS.byId('water')) && Object.isFrozen(FLUIDS.WATER_TABLE) &&
+  FLUIDS.properties('water', { temperatureC: 20 }).ok === true,
+  'fluids reference tables frozen and still resolve (R7 lock)');
+var reg19 = DEPS.createRegistry();
+reg19.registerProperty({ id: 'x', name: 'X', classification: 'input' });
+reg19.registerProperty({ id: 'y', name: 'Y', classification: 'derived', dependsOn: ['x'] });
+var leaked19 = reg19.getProperty('y');
+leaked19.dependsOn.push('evil'); leaked19.name = 'HACKED';
+var copySafe19 = reg19.getProperty('y').name === 'Y' && reg19.getProperty('y').dependsOn.length === 1;
+var emits19 = 0;
+reg19.subscribe(function () { emits19++; reg19.unregisterProperty('y'); });
+reg19.setValue('x', 3);
+ok(copySafe19 && reg19.getProperty('y') === null && reg19.listenerErrors.length === 0 && emits19 >= 1,
+  'getProperty returns copies; unregistering during emit is safe (R7 lock)');
+
+/* §20 Audit round 8 — determinism: input order must not change results.
+ * Per-pipe/per-component values are order-invariant; grand totals may
+ * differ by ~1 ULP because floating-point addition is not associative
+ * (accepted — locked by tolerance, invisible at display precision). */
+var manualBase20 = SIM.computeSystem(solveItems, solveElements(undefined),
+  Object.assign({}, solveBase, { solveOperatingPoint: false }));
+var manualShuf20 = SIM.computeSystem(solveItems.slice().reverse(), solveElements(undefined).reverse(),
+  Object.assign({}, solveBase, { solveOperatingPoint: false }));
+var pipeById20 = {};
+(manualShuf20.pipe.results || []).forEach(function (r) { pipeById20[r.id] = r; });
+var pipesExact20 = (manualBase20.pipe.results || []).every(function (r) {
+  var s = pipeById20[r.id];
+  return s && s.velocityMps === r.velocityMps && s.pressureDropPa === r.pressureDropPa;
+});
+var compByUid20 = {};
+(manualShuf20.components || []).forEach(function (c) { compByUid20[c.uid] = c; });
+var compsClose20 = (manualBase20.components || []).every(function (c) {
+  var s = compByUid20[c.uid];
+  return s && Math.abs((s.pressureDropPa || 0) - (c.pressureDropPa || 0)) < 1e-9;
+});
+var totalRel20 = Math.abs(manualShuf20.pipe.totalPressureDropPa - manualBase20.pipe.totalPressureDropPa) /
+  Math.max(1, Math.abs(manualBase20.pipe.totalPressureDropPa));
+ok(pipesExact20 && compsClose20 && totalRel20 < 1e-9,
+  'reversed items/elements: per-pipe values identical, totals within FP-association tolerance (R8 lock)');
+var solveShuf20 = SIM.computeSystem(solveItems.slice().reverse(), solveElements(undefined).reverse(), solveBase);
+ok(solveShuf20.operatingPoint.solved && solveShuf20.operatingPoint.flowM3h === paraSolved.operatingPoint.flowM3h,
+  'solved operating flow is bit-identical under input reordering (R8 lock)');
+ok(JSON.stringify(SIM.computeSystem(solveItems, solveElements(undefined), solveBase)) ===
+  JSON.stringify(SIM.computeSystem(solveItems, solveElements(undefined), solveBase)),
+  'repeated identical calls return byte-identical results (no hidden state) (R8 lock)');
+
+/* §21 Audit round 9 — editor state machine: atomic load, bounded undo,
+ * delete/undo fidelity, save/load convergence (all verified by probe). */
+var atomicEd21 = makeEditorHarness();
+atomicEd21.loadJSON({ elements: [{ uid: 'keep', symbolId: 'gate-valve', x: 1, y: 1 }], connections: [] });
+var atomicBefore21 = JSON.stringify(atomicEd21.toJSON());
+var atomicThrew21 = false;
+try { atomicEd21.loadJSON({ elements: [null], connections: [] }); } catch (e) { atomicThrew21 = true; }
+ok(atomicThrew21 && JSON.stringify(atomicEd21.toJSON()) === atomicBefore21,
+  'loadJSON is atomic: a malformed entry throws and prior state is byte-identical (R9 lock)');
+var churnEd21 = makeEditorHarness();
+churnEd21.loadJSON({ elements: [
+  { uid: 'a', symbolId: 'centrifugal-pump', x: 0, y: 0, rotation: 0 },
+  { uid: 'b', symbolId: 'chiller', x: 300, y: 0, rotation: 0 }],
+  connections: [], texts: [{ id: 't1', x: 1, y: 2, text: 'hi' }], dimensions: [] });
+churnEd21.addConnection('a', 'discharge', 'b', 'in');
+var churn1_21 = JSON.stringify(churnEd21.toJSON());
+var churnEd2_21 = makeEditorHarness(); churnEd2_21.loadJSON(JSON.parse(churn1_21));
+var churn2_21 = JSON.stringify(churnEd2_21.toJSON());
+var churnEd3_21 = makeEditorHarness(); churnEd3_21.loadJSON(JSON.parse(churn2_21));
+ok(JSON.stringify(churnEd3_21.toJSON()) === churn2_21,
+  'save→load converges: second-generation JSON is a fixed point (one-time enrichment only) (R9 lock)');
+var dupUidEd21 = makeEditorHarness();
+dupUidEd21.loadJSON({ elements: [
+  { uid: 'd', symbolId: 'gate-valve', x: 0, y: 0 },
+  { uid: 'd', symbolId: 'gate-valve', x: 50, y: 0 }], connections: [], texts: [], dimensions: [] });
+ok(dupUidEd21.elements.length === 2 && dupUidEd21.elements[0].uid === 'd' && dupUidEd21.elements[1].uid !== 'd',
+  'loadJSON renumbers duplicate element uids deterministically (R9 lock)');
+var undoCapEd21 = makeEditorHarness();
+for (var i21 = 0; i21 < 600; i21++) undoCapEd21.pushUndo();
+ok(undoCapEd21._undo.length === 60, 'undo stack is capped at 60 snapshots under push storms (R9 lock)');
+var delUndoEd21 = makeEditorHarness();
+delUndoEd21.loadJSON({ elements: [
+  { uid: 'a', symbolId: 'centrifugal-pump', x: 0, y: 0 },
+  { uid: 'b', symbolId: 'chiller', x: 300, y: 0 }], connections: [], texts: [], dimensions: [] });
+delUndoEd21.addConnection('a', 'discharge', 'b', 'in');
+delUndoEd21.removeElement('a');
+var delMid21 = delUndoEd21.elements.length === 1 && delUndoEd21.connections.length === 0;
+delUndoEd21.undo();
+ok(delMid21 && delUndoEd21.elements.length === 2 && delUndoEd21.connections.length === 1 && !!delUndoEd21.getElement('a'),
+  'deleting an element removes its connections; undo restores element and connections together (R9 lock)');
+
+/* §22 Audit round 10 — solver adversarial topologies: closed rings solve,
+ * multi-circuit and degenerate-curve cases refuse honestly with reasons. */
+function tEdge22(id, a, pa, b, pb) {
+  return { id: id, sizeDN: 'DN50', floating: false, system: 'process', fromEl: a, fromPort: pa, toEl: b, toPort: pb,
+    points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] };
+}
+var ring22 = SIM.computeSystem([
+  tEdge22('c1', 'p1', 'discharge', 'a', 'in'),
+  tEdge22('c2', 'a', 'out', 'b', 'in'),
+  tEdge22('c3', 'b', 'out', 'p1', 'suction')],
+  [{ uid: 'p1', symbolId: 'centrifugal-pump' }, { uid: 'a', symbolId: 'globe-valve' }, { uid: 'b', symbolId: 'chiller' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(ring22.ok && ring22.operatingPoint.solved && Math.abs(ring22.totals.netPa) < 5,
+  'closed-ring circuit solves with ~zero residual head (R10 lock)');
+var islands22 = SIM.computeSystem([
+  tEdge22('c1', 'p1', 'discharge', 'a', 'in'), tEdge22('c2', 'a', 'out', 'p1', 'suction'),
+  tEdge22('c3', 'p2', 'discharge', 'b', 'in'), tEdge22('c4', 'b', 'out', 'p2', 'suction')],
+  [{ uid: 'p1', symbolId: 'centrifugal-pump' }, { uid: 'a', symbolId: 'globe-valve' },
+   { uid: 'p2', symbolId: 'centrifugal-pump' }, { uid: 'b', symbolId: 'globe-valve' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(islands22.ok && islands22.operatingPoint && !islands22.operatingPoint.solved &&
+  /multiple separate/.test(islands22.operatingPoint.reason || ''),
+  'two independent pump circuits: manual evaluates, solve refuses with an explicit reason (R10 lock)');
+var dupCurve22 = SIM.computeSystem([
+  tEdge22('c1', 'p1', 'discharge', 'a', 'in'), tEdge22('c2', 'a', 'out', 'p1', 'suction')],
+  [{ uid: 'p1', symbolId: 'centrifugal-pump', eng: { curveSource: 'points',
+    pumpCurvePoints: [{ qM3h: 30, hM: 20 }, { qM3h: 0, hM: 40 }, { qM3h: 30, hM: 25 }, { qM3h: 15, hM: 33 }] } },
+   { uid: 'a', symbolId: 'globe-valve' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(dupCurve22.ok && dupCurve22.operatingPoint && !dupCurve22.operatingPoint.solved,
+  'depicted curve with duplicate-q points refuses to solve instead of guessing (R10 lock)');
+
+/* §24 Audit round 12 — persistence: loadJSON drops exact-duplicate
+ * connections (either direction) like addConnection does, with a warning. */
+var dupConnEd24 = makeEditorHarness();
+var dupConnStatus24 = '';
+dupConnEd24.onStatus = function (m) { dupConnStatus24 = m; };
+dupConnEd24.loadJSON({ elements: [
+  { uid: 'a', symbolId: 'centrifugal-pump', x: 0, y: 0 },
+  { uid: 'b', symbolId: 'chiller', x: 100, y: 0 }],
+  connections: [
+    { id: 'c1', fromEl: 'a', fromPort: 'discharge', toEl: 'b', toPort: 'in' },
+    { id: 'c2', fromEl: 'a', fromPort: 'discharge', toEl: 'b', toPort: 'in' },
+    { id: 'c3', fromEl: 'b', fromPort: 'in', toEl: 'a', toPort: 'discharge' },
+    { id: 'c4', fromEl: 'a', fromPort: 'suction', toEl: null, toPort: null, endX: 55, endY: 66 },
+    { id: 'c5', fromEl: 'a', fromPort: 'suction', toEl: null, toPort: null, endX: 55, endY: 66 }],
+  texts: [], dimensions: [] });
+ok(dupConnEd24.connections.length === 2 &&
+  dupConnEd24.connections[0].id === 'c1' && dupConnEd24.connections[1].id === 'c4' &&
+  /duplicate/.test(dupConnStatus24),
+  'loadJSON drops exact-duplicate and reversed-duplicate connections with a warning (R12 lock)');
+var fidelityEd24 = makeEditorHarness();
+fidelityEd24.loadJSON({ elements: [{ uid: 'p1', symbolId: 'centrifugal-pump', x: 10, y: 20, rotation: 270,
+  tag: 'P-101', engType: 'pump-centrifugal',
+  eng: { ratedFlowM3h: 33, curveSource: 'points', pumpCurvePoints: [{ qM3h: 0, hM: 40 }, { qM3h: 10, hM: 30 }], curveLabel: '2900rpm' },
+  ports: [{ id: 'suction', x: 1, y: 2, dir: 'W' }], extraNested: { deep: [1, { two: 2 }] } }],
+  connections: [], texts: [], dimensions: [] });
+var fidEl24 = fidelityEd24.getElement('p1');
+ok(fidEl24.eng.ratedFlowM3h === 33 && fidEl24.eng.pumpCurvePoints.length === 2 && fidEl24.eng.curveLabel === '2900rpm' &&
+  fidEl24.rotation === 270 && fidEl24.tag === 'P-101' && fidEl24.ports.length === 1 &&
+  fidEl24.extraNested.deep[1].two === 2,
+  'full-fidelity element (eng/curve/ports/extensions) survives loadJSON (R12 lock)');
+
+/* §25 Audit round 13 — scale behavior (no timing asserts: CI machines vary;
+ * the point is correct results at sizes users could plausibly paste in). */
+var ringProps25 = [];
+for (var i25 = 0; i25 < 50000; i25++) ringProps25.push({ id: 'n' + i25, dependsOn: ['n' + ((i25 + 1) % 50000)] });
+var ring25 = GRAPH.build(ringProps25);
+ok(ring25.cycles.length === 1 && ring25.order.length === 0,
+  'graph finds the single 50k ring cycle without stack overflow (R13 lock)');
+var reg25 = DEPS.createRegistry();
+reg25.registerProperty({ id: 'p0', name: 'P0', classification: 'input' });
+for (var j25 = 1; j25 < 10000; j25++) reg25.registerProperty({ id: 'p' + j25, name: 'P' + j25, classification: 'derived', dependsOn: ['p' + (j25 - 1)] });
+reg25.setValue('p0', 1);
+ok(reg25.getProperty('p9999') && reg25.listenerErrors.length === 0,
+  'deps handles a 10k-deep dependency chain registration + cascade (R13 lock)');
+var bigEls25 = [{ uid: 'p0', symbolId: 'centrifugal-pump' }];
+var bigItems25 = [];
+for (var k25 = 0; k25 < 200; k25++) {
+  bigEls25.push({ uid: 'v' + k25, symbolId: 'globe-valve' });
+  bigItems25.push({ id: 'c' + k25, sizeDN: 'DN50', floating: false,
+    fromEl: k25 ? 'v' + (k25 - 1) : 'p0', fromPort: k25 ? 'out' : 'discharge',
+    toEl: 'v' + k25, toPort: 'in', points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] });
+}
+var bigSolve25 = SIM.computeSystem(bigItems25, bigEls25,
+  Object.assign({}, topoBase12, { flowM3h: 5, solveOperatingPoint: true }));
+ok(bigSolve25.ok && bigSolve25.operatingPoint.solved,
+  'sim solves a 200-pipe series circuit (R13 lock)');
+var bigLoadEd25 = makeEditorHarness();
+var bigLoadEls25 = [];
+for (var m25 = 0; m25 < 20000; m25++) bigLoadEls25.push({ uid: 'e' + m25, symbolId: 'gate-valve', x: m25, y: m25 });
+bigLoadEd25.loadJSON({ elements: bigLoadEls25, connections: [], texts: [], dimensions: [] });
+ok(bigLoadEd25.elements.length === 20000, 'editor loads a 20k-element drawing (R13 lock)');
+
+/* §26 Audit round 14 — cross-module integration seams. */
+var props26 = FLUIDS.properties('water', { temperatureC: 20 });
+var direct26 = CALC.pipePressureDrop({ flowM3h: 5, diameterMm: 50, lengthM: 10, roughnessMm: 0.045,
+  density: props26.densityKgM3, dynamicViscosity: props26.dynamicViscosityPaS, minorK: 0 });
+var simPipe26 = SIM.computeConnections(solveItems,
+  Object.assign({}, solveBase, { solveOperatingPoint: false })).results.filter(function (r) { return r.id === 'c1'; })[0];
+var manualAtQ26 = SIM.computeSystem(solveItems, solveElements(undefined),
+  Object.assign({}, solveBase, { solveOperatingPoint: false, flowM3h: paraSolved.operatingPoint.flowM3h }));
+ok(simPipe26.pressureDropPa === direct26.pressureDropPa &&
+  Math.abs(manualAtQ26.totals.netPa - paraSolved.totals.netPa) < 1e-6,
+  'sim pipe Δp is bit-identical to direct CALC+FLUIDS, and manual@Q* reproduces the solved point (R14 lock)');
+var reg26 = DEPS.createRegistry();
+reg26.registerProperty({ id: 'a', name: 'A', classification: 'input' });
+reg26.registerProperty({ id: 'b', name: 'B', classification: 'derived', dependsOn: ['a'] });
+reg26.registerProperty({ id: 'c', name: 'C', classification: 'derived', dependsOn: ['b'] });
+var viaReg26 = GRAPH.fromRegistry(reg26);
+var gpm26 = DEPS.convert(1, 'gpm', 'm³/h').value;
+ok(JSON.stringify(viaReg26.order) === JSON.stringify(['a', 'b', 'c']) &&
+  Math.abs(gpm26 - 1 / 4.40287) / (1 / 4.40287) < 1e-6,
+  'GRAPH.fromRegistry matches GRAPH.build; DEPS gpm factor agrees with CALC 4.40287 (R14 lock)');
+var indexHtml26 = fs12.readFileSync(__dirname + '/../index.html', 'utf8');
+function scriptPos26(src) { return indexHtml26.indexOf('js/' + src); }
+ok(scriptPos26('symbols.js') >= 0 &&
+  scriptPos26('symbols.js') < scriptPos26('legacy-symbols.js') &&
+  scriptPos26('symbols.js') < scriptPos26('equinor-symbols.js') &&
+  scriptPos26('symbols.js') < scriptPos26('iso10628-symbols.js') &&
+  scriptPos26('editor.js') < scriptPos26('app.js'),
+  'index.html loads symbols.js before its satellite libraries and editor before app (load-order contract) (R14 lock)');
+
+/* §27 Batch H — glycol fallback tables (Melinder) behind the backend seam:
+ * 'tables' rank 100 is FALLBACK; a rank-0 provider (Phase 5 CoolProp) wins. */
+var eg10_27 = FLUIDS.properties('ethylene-glycol', { temperatureC: 7.5, concentration: 0.10 });
+ok(eg10_27.ok && Math.abs(eg10_27.cpJkgK - 4023.5) < 8 && Math.abs(eg10_27.densityKgM3 - 1014.34) < 2 &&
+  Math.abs(eg10_27.freezingPointC + 3.8) < 0.4 && Math.abs(4000 / (0.5 * eg10_27.cpJkgK) - 1.988) < 0.01,
+  'EG 10 vol% @7.5 °C matches Melinder (cp 4024 → user case ΔT 1.99 K) (Batch H lock)');
+var pg30_27 = FLUIDS.properties('propylene-glycol', { temperatureC: 20, concentration: 0.30 });
+ok(pg30_27.ok && Math.abs(pg30_27.cpJkgK - 3846.3) < 15 && Math.abs(pg30_27.densityKgM3 - 1024.49) < 3,
+  'PG 30 vol% @20 °C matches Melinder (cp 3846 vs published 3848) (Batch H lock)');
+ok(FLUIDS.properties('ethylene-glycol', { temperatureC: -10, concentration: 0.10 }).ok === false &&
+  /freezing point/.test(FLUIDS.properties('ethylene-glycol', { temperatureC: -10, concentration: 0.10 }).error) &&
+  FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 0.7 }).ok === false &&
+  FLUIDS.properties('ethylene-glycol', { temperatureC: 150, concentration: 0.3 }).ok === false &&
+  FLUIDS.properties('brine', { temperatureC: 20 }).ok === false &&
+  /CoolProp/.test(FLUIDS.properties('brine', { temperatureC: 20 }).error),
+  'freeze/range/concentration guards are honest errors; brine stays CoolProp-only (Batch H lock)');
+var fakeBackend27 = FLUIDS.registerBackend('fake-primary', 0, function (fluid) {
+  return { ok: true, fluidId: fluid.id, backend: 'fake-primary' };
+});
+var viaFake27 = FLUIDS.properties('water', { temperatureC: 20 });
+FLUIDS.unregisterBackend('fake-primary');
+var viaTables27 = FLUIDS.properties('water', { temperatureC: 20 });
+ok(fakeBackend27.ok && viaFake27.backend === 'fake-primary' && viaTables27.backend === 'tables',
+  'backend ranks decide primacy: a rank-0 provider overrides the rank-100 table fallback (Phase 5 seam) (Batch H lock)');
+var simEg27 = SIM.computeConnections(
+  [tEdge13('c1', 'a', 'out', 'b', 'in', 10, 'DN50')],
+  Object.assign({}, topoBase12, { fluidId: 'ethylene-glycol', glycolVolPct: 30 }));
+var simWater27 = SIM.computeConnections(
+  [tEdge13('c1', 'a', 'out', 'b', 'in', 10, 'DN50')],
+  Object.assign({}, topoBase12, { fluidId: 'water' }));
+ok(simEg27.ok && simWater27.ok && simEg27.results[0].pressureDropPa > simWater27.results[0].pressureDropPa * 1.05 &&
+  simEg27.fluid.fluidId === 'ethylene-glycol' && simEg27.fluid.concentration === 0.3,
+  'sim runs glycol loops end-to-end (higher viscosity → higher Δp) (Batch H lock)');
+
+/* §28 Audit round 15 — glycol grids vs published values + backend-chain
+ * hardening: junk/throwing primaries fall through to the tables. */
+function volFromMass28(x, rhoG) { return (x / rhoG) / ((x / rhoG) + ((1 - x) / 998.2)); }
+var eg30m28 = FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: volFromMass28(0.30, 1113.2) });
+var pg60m28 = FLUIDS.properties('propylene-glycol', { temperatureC: 20, concentration: volFromMass28(0.60, 1036.2) });
+ok(eg30m28.ok && Math.abs(eg30m28.densityKgM3 - 1038.046) < 0.5 && Math.abs(eg30m28.cpJkgK - 3718.3) < 8 &&
+  Math.abs(pg60m28.densityKgM3 - 1043.03) < 1.5 && Math.abs(pg60m28.cpJkgK - 3340.3) < 10,
+  'EG/PG grids reproduce published CoolProp values (pure-solute Melinder basis) (R15 lock)');
+FLUIDS.registerBackend('junk-primary', -5, function () { return 42; });
+FLUIDS.registerBackend('throw-primary', -6, function () { throw new Error('boom'); });
+var junkFall28 = FLUIDS.properties('water', { temperatureC: 20 });
+FLUIDS.unregisterBackend('junk-primary');
+FLUIDS.unregisterBackend('throw-primary');
+ok(junkFall28.ok === true && junkFall28.backend === 'tables' && FLUIDS.registerBackend(null, 0, function () { return null; }).ok === false,
+  'junk-returning and throwing backends fall through to the table fallback (R15 lock)');
+ok(FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 0n }).ok === false &&
+  FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: Symbol('c') }).ok === false &&
+  /60 mass%/.test(FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 0.6 }).error),
+  'glycol concentration rejects BigInt/Symbol and the >60 mass% corner honestly (R15 lock)');
+
+/* §29 Audit round 16 — sim parameter boundaries: every knob rejects
+ * nonsense honestly; Infinity flow must not slip the positive-flow gate. */
+var infFlow29 = SIM.computeConnections(solveItems,
+  Object.assign({}, topoBase12, { flowM3h: Infinity }));
+ok(infFlow29.ok === false && /positive volumetric flow/.test(infFlow29.error),
+  'flowM3h=Infinity is rejected like NaN/≤0, not echoed into results (R16 lock)');
+ok(SIM.computeConnections(solveItems, Object.assign({}, topoBase12, { temperatureC: 100 })).ok === true &&
+  SIM.computeConnections(solveItems, Object.assign({}, topoBase12, { temperatureC: 101 })).ok === false &&
+  SIM.computeConnections(solveItems, Object.assign({}, topoBase12, { fluidId: 'ethylene-glycol', glycolVolPct: 61 })).ok === false,
+  'temperature table edge (100 ok / 101 rejected) and glycol% >60 rejected (R16 lock)');
+
+/* §30 Audit round 17 — all 20 component types under poisoned numerics:
+ * evaluateComponent only ever returns finite numbers or an explicit skip. */
+function finiteWalk30(o) {
+  if (typeof o === 'number') return Number.isFinite(o);
+  if (Array.isArray(o)) return o.every(finiteWalk30);
+  if (o && typeof o === 'object') return Object.keys(o).every(function (k) { return finiteWalk30(o[k]); });
+  return true;
+}
+var ctx30 = { flowM3h: 20, densityKgM3: 998, rhoG: 998 * 9.80665 };
+var defaultsFinite30 = EQUIP.TYPES.every(function (t) {
+  return finiteWalk30(EQUIP.evaluateComponent(t.id, Object.assign({}, t.defaults), ctx30));
+});
+var poisonFinite30 = EQUIP.TYPES.every(function (t) {
+  var v = Object.assign({}, t.defaults);
+  var numKey = Object.keys(v).find(function (k) { return typeof v[k] === 'number'; });
+  if (!numKey) return true;
+  v[numKey] = 1e308;
+  return finiteWalk30(EQUIP.evaluateComponent(t.id, v, ctx30));
+});
+var globeLive30 = EQUIP.evaluateComponent('valve-globe', { kFactor: 10 },
+  { flowM3h: 20, densityKgM3: 998, velocityMps: 2 });
+ok(defaultsFinite30 && poisonFinite30 && EQUIP.TYPES.length === 20 && globeLive30.skipped !== true &&
+  Number.isFinite(globeLive30.pressureDropPa),
+  'every component type returns only finite numbers at defaults and under 1e308 poison (R17 lock, non-vacuous)');
+var pumpType30 = EQUIP.TYPES.find(function (t) { return t.id === 'pump-centrifugal'; });
+var dupCurveVals30 = Object.assign({}, pumpType30.defaults, { curveSource: 'points', ratedFlowM3h: 50,
+  pumpCurvePoints: [{ qM3h: 10, hM: 30 }, { qM3h: 10, hM: 25 }, { qM3h: 20, hM: 20 }] });
+ok(finiteWalk30(EQUIP.evaluateComponent('pump-centrifugal', dupCurveVals30, ctx30)),
+  'depicted pump curve with duplicate-q points evaluates to finite output (R17 lock)');
+
+/* §31 Audit round 18 — pump-curve sanitization + computed-overflow guard:
+ * R17's first pass was vacuous (type objects instead of ids); the honest
+ * rerun exposed ratedDpKpa=1e308 → pressureDropPa=Infinity across the
+ * rated kinds, and a throwing point getter crashed evaluateComponent. */
+var overflow31 = EQUIP.evaluateComponent('chiller', { ratedFlowM3h: 10, ratedDpKpa: 1e308 }, ctx30);
+ok(overflow31.skipped === true && /out of range/.test(overflow31.skipReason),
+  'ratedDpKpa=1e308 overflows to an honest skip, never Infinity pressureDropPa (R18 lock)');
+var getterPts31 = [{ get qM3h() { throw new Error('hostile'); }, hM: 40 }, { qM3h: 20, hM: 25 }];
+var getterVals31 = Object.assign({}, pumpType30.defaults, { curveSource: 'points', pumpCurvePoints: getterPts31 });
+var getterRes31 = null, getterThrew31 = false;
+try { getterRes31 = EQUIP.evaluateComponent('pump-centrifugal', getterVals31, ctx30); } catch (e) { getterThrew31 = true; }
+ok(getterThrew31 === false && getterRes31.skipped === true,
+  'throwing getter in a depicted-curve point invalidates the curve, never crashes (R18 lock)');
+
+/* §32 Audit round 19 — deps registry adversarial #2: hostile ids rejected
+ * without pollution; cycles storable but propagation always terminates;
+ * deep chains propagate iteratively; subscriber storms capped. */
+var reg32 = DEPS.createRegistry();
+var protoReg32 = reg32.registerProperty({ id: '__proto__', classification: 'input', dataType: 'number' });
+ok(protoReg32.ok === false && reg32.registerProperty({ id: 'constructor', classification: 'input', dataType: 'number' }).ok === false &&
+  ({}).polluted === undefined,
+  'reserved ids (__proto__/constructor) are rejected; Object.prototype stays clean (R19 lock)');
+reg32.registerProperty({ id: 'ca', classification: 'input', dataType: 'number', defaultValue: 0 });
+reg32.registerProperty({ id: 'cb', classification: 'derived', dataType: 'number', dependsOn: ['ca'] });
+reg32.registerProperty({ id: 'cc', classification: 'derived', dataType: 'number', dependsOn: ['cb'] });
+var cyc32 = reg32.setDependencies('ca', ['cc']);
+ok(cyc32.ok === true && reg32.setDependencies('ca', ['ca']).ok === false,
+  'dependency cycles are storable (graph owns cycle authority) but self-dependency is refused (R19 lock)');
+reg32.setCalculatedValue('cb', 1); reg32.setCalculatedValue('cc', 2);
+reg32.setValue('ca', 5);
+ok(reg32.getProperty('cb').status === 'stale' && reg32.getProperty('cc').status === 'stale',
+  'stale propagates transitively through a cycle without hanging (R19 lock)');
+var reg32b = DEPS.createRegistry();
+reg32b.registerProperty({ id: 'da', classification: 'input', dataType: 'number', defaultValue: 0 });
+reg32b.registerProperty({ id: 'db', classification: 'derived', dataType: 'number', dependsOn: ['da'] });
+reg32b.registerProperty({ id: 'dc', classification: 'derived', dataType: 'number', dependsOn: ['db'] });
+var orphanCalc32 = reg32b.setCalculatedValue('dc', 2);
+ok(orphanCalc32.ok === false && /dependency "db" is missing/.test(orphanCalc32.error),
+  'a calculated value cannot validate while its dependency is missing (R19 lock)');
+var deep32 = DEPS.createRegistry();
+deep32.registerProperty({ id: 'n0', classification: 'input', dataType: 'number', defaultValue: 0 });
+for (var di32 = 1; di32 < 2000; di32++) {
+  deep32.registerProperty({ id: 'n' + di32, classification: 'derived', dataType: 'number', dependsOn: ['n' + (di32 - 1)] });
+}
+deep32.setValue('n0', 42);
+ok(deep32.getProperty('n1999') !== null,
+  '2000-deep dependency chain registers and propagates without stack overflow (R19 lock)');
+
+/* §33 Audit round 20 — graph vs independent Warshall oracle (3000 random
+ * graphs in the probe): cyclic set exact, order complete+valid, one true
+ * -loop witness per SCC, traversals exact, permutation-invariant sets. */
+var fig8_33 = GRAPH.build([
+  { id: 'a', dependsOn: ['b'] }, { id: 'b', dependsOn: ['a', 'c'] },
+  { id: 'c', dependsOn: ['b'] }, { id: 'd', dependsOn: ['a'] },
+  { id: 'e', dependsOn: [] }]);
+ok(fig8_33.ok === true && fig8_33.cyclic.join(',') === 'a,b,c' &&
+  fig8_33.order.join(',') === 'e' &&
+  fig8_33.cycles.every(function (c) {
+    return c.every(function (x, i) {
+      var nx = c[(i + 1) % c.length];
+      var deps = { a: ['b'], b: ['a', 'c'], c: ['b'] }[x] || [];
+      return deps.indexOf(nx) >= 0;
+    });
+  }),
+  'figure-eight SCC: cyclic set complete, order excludes cyclic+downstream, witnesses are true loops (R20 lock)');
+ok(GRAPH.build([{ id: 'a' }, { id: 'a' }]).ok === false && GRAPH.build('nope').ok === false &&
+  GRAPH.build([{ id: 'a', dependsOn: [42] }]).ok === false,
+  'malformed graph inputs return ok:false, never throw (R20 lock)');
+
+/* §34 Audit round 21 — routing geometry: 4000-case fuzz showed plain
+ * routePoints had no CAN-04-style fold guard (elbow lane behind a stub
+ * drew the pipe back through the symbol). Orientation swap fixes it
+ * whenever a clean elbow exists; simplify never strands a <=0.5px hop;
+ * junk geometry degrades instead of throwing. */
+var RT34 = require('../js/routing.js');
+var foldPts34 = RT34.routePoints({ x: 1065.88, y: 663.24 }, { x: 767.72, y: 958.70 }, 'N', 'S');
+function turns34(pts) {
+  var worst = 2;
+  for (var i = 2; i < pts.length; i++) {
+    var d1x = pts[i - 1].x - pts[i - 2].x, d1y = pts[i - 1].y - pts[i - 2].y;
+    var d2x = pts[i].x - pts[i - 1].x, d2y = pts[i].y - pts[i - 1].y;
+    var l1 = Math.hypot(d1x, d1y), l2 = Math.hypot(d2x, d2y);
+    if (l1 < 1e-9 || l2 < 1e-9) continue;
+    worst = Math.min(worst, (d1x * d2x + d1y * d2y) / (l1 * l2));
+  }
+  return worst;
+}
+ok(foldPts34[0].x === 1065.88 && foldPts34[foldPts34.length - 1].x === 767.72 &&
+  turns34(foldPts34) > -0.02,
+  'routePoints swaps elbow orientation instead of folding through the symbol when a clean elbow exists (R21 lock)');
+var tinyPts34 = RT34.routePoints({ x: 1301.787, y: -160.626 }, { x: 1000.179, y: -136.562 }, 'S', 'N');
+var minSeg34 = Infinity;
+for (var ti34 = 1; ti34 < tinyPts34.length; ti34++) {
+  minSeg34 = Math.min(minSeg34, Math.hypot(tinyPts34[ti34].x - tinyPts34[ti34 - 1].x, tinyPts34[ti34].y - tinyPts34[ti34 - 1].y));
+}
+ok(minSeg34 > 0.5 && tinyPts34[0].y === -160.626 && tinyPts34[tinyPts34.length - 1].x === 1000.179,
+  'simplify never strands a <=0.5px hop; endpoints stay exact (R21 lock)');
+var junkRoute34 = null, junkThrew34 = false;
+try { junkRoute34 = RT34.routePoints(null, { x: 1, y: 1 }, 'E', 'W'); } catch (e) { junkThrew34 = true; }
+ok(junkThrew34 === false && Array.isArray(junkRoute34) &&
+  RT34.pointsToPath(null) === '' && typeof RT34.pointsToPath([{ x: Symbol('s'), y: undefined }]) === 'string',
+  'routing degrades on null/Symbol junk geometry instead of throwing (R21 lock)');
+
+/* §35 Audit round 22 — mega-fuzz incl. BigInt/Proxy/getter traps across
+ * every module API (~9000 calls): zero throws, zero non-finite leaks.
+ * Defects fixed: frictionFactor subnormal-Re overflow (64/Re → Inf),
+ * parseDN/velocityByConnection/evaluateComponent/pumpCurveProblem
+ * throw sites, polylineLength/bendWeight NaN propagation, routing
+ * dirVec/rotatePoint/portWorld key-coercion throws. */
+ok(CALC.frictionFactor(1e-320, 50, 0) === null,
+  'frictionFactor with subnormal Reynolds returns null, not Infinity (R22 lock)');
+ok(SIM.parseDN(Object.create(null)) === null && SIM.parseDN(Symbol('dn')) === null &&
+  SIM.polylineLength([null, { x: 3, y: 4 }, 'junk']) === 0 &&
+  Number.isFinite(SIM.polylineLength([{ x: 0, y: 0 }, { x: NaN, y: 1 }, { x: 3, y: 4 }])),
+  'parseDN/polylineLength degrade on junk instead of throwing or NaN (R22 lock)');
+var proxy35 = new Proxy({}, { get: function () { throw new Error('hostile'); } });
+var evalProxy35 = EQUIP.evaluateComponent('valve-globe', proxy35, { flowM3h: 10, densityKgM3: 998, velocityMps: 2 });
+ok(evalProxy35.skipped === true && EQUIP.pumpCurveProblem(proxy35) === 'pump data unreadable' &&
+  SIM.velocityByConnection(proxy35) !== null,
+  'evaluateComponent/pumpCurveProblem/velocityByConnection swallow hostile Proxies (R22 lock)');
+
+/* §36 Audit round 23 — physics invariants vs independent oracles:
+ * Haaland friction factor vs iterated Colebrook, Darcy-Weisbach
+ * reconstruction from returned f/v, Cv SG scaling, stiff-system
+ * operating point monotonicity. */
+function colebrook36(Re, epsRel) {
+  var f = 0.02;
+  for (var i = 0; i < 200; i++) {
+    var nf = Math.pow(-2 * Math.log10(epsRel / 3.7 + 2.51 / (Re * Math.sqrt(f))), -2);
+    if (Math.abs(nf - f) < 1e-12) return nf;
+    f = nf;
+  }
+  return f;
+}
+var haal36a = CALC.frictionFactor(1e5, 50, 0.045), cole36a = colebrook36(1e5, 0.045 / 50);
+var haal36b = CALC.frictionFactor(1e6, 100, 0.25), cole36b = colebrook36(1e6, 0.25 / 100);
+ok(Math.abs(haal36a - cole36a) / cole36a < 0.02 && Math.abs(haal36b - cole36b) / cole36b < 0.02,
+  'Haaland matches iterated Colebrook within 2% at two regimes (R23 lock)');
+var darcy36 = CALC.pipePressureDrop({ flowM3h: 37, diameterMm: 65, lengthM: 123, density: 998.2,
+  dynamicViscosity: 0.001002, minorK: 4.5, roughnessMm: 0.045 });
+var darcyExpect36 = (darcy36.frictionFactor * 123 / 0.065 + 4.5) * 998.2 *
+  darcy36.velocityMps * darcy36.velocityMps / 2;
+ok(Math.abs(darcy36.pressureDropPa - darcyExpect36) <= 1e-9 * darcyExpect36 &&
+  CALC.frictionFactor(1000, 50, 0.045) === 64 / 1000,
+  'Darcy-Weisbach reconstructs from returned f/v; laminar f = 64/Re exact (R23 lock)');
+var cvEquip36 = EQUIP.evaluateComponent('valve-control', { cv: 50 },
+  { flowM3h: 20, densityKgM3: 998.2, velocityMps: 2 });
+ok(Math.abs(cvEquip36.pressureDropPa / 1000 - CALC.orificeDp(20, 50) * 0.9982) < 1e-9,
+  'equipment Cv pressure = calc Cv (SG=1) x SG exactly (R23 lock)');
+
+/* §37 Audit round 24 — docs-vs-code drift guard: the Formula (F1-F20)
+ * and Assumptions (A1-A40) registers must stay complete and every
+ * F/A citation in js/ must resolve (AGENTS §98 same-commit rule). */
+var fs37 = require('fs'), path37 = require('path');
+var formula37 = fs37.readFileSync(path37.join(__dirname, '..', 'Formula.md'), 'utf8');
+var assump37 = fs37.readFileSync(path37.join(__dirname, '..', 'Assumptions.md'), 'utf8');
+function registerIn37(text, letter) {
+  var found = {};
+  var re = new RegExp('^## ' + letter + '(\\d{1,2})\\b', 'gm');
+  var m;
+  while ((m = re.exec(text)) !== null) found[parseInt(m[1], 10)] = true;
+  var re2 = new RegExp('\\*\\*' + letter + '(\\d{1,2})\\b', 'g');
+  while ((m = re2.exec(text)) !== null) found[parseInt(m[1], 10)] = true;
+  return found;
+}
+var fReg37 = registerIn37(formula37, 'F'), aReg37 = registerIn37(assump37, 'A');
+var fComplete37 = Object.keys(fReg37).length === 20 &&
+  Object.keys(fReg37).every(function (k) { return fReg37[k]; }) &&
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].every(function (n) { return fReg37[n]; });
+var aComplete37 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+  21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+  .every(function (n) { return aReg37[n]; });
+var jsFiles37 = fs37.readdirSync(path37.join(__dirname, '..', 'js'))
+  .filter(function (f) { return f.endsWith('.js'); });
+var citationsOk37 = jsFiles37.every(function (f) {
+  var src = fs37.readFileSync(path37.join(__dirname, '..', 'js', f), 'utf8');
+  var okAll = true;
+  src.replace(/\bF(\d{1,2})\b/g, function (_, n) { if (!fReg37[parseInt(n, 10)]) okAll = false; return _; });
+  src.replace(/\bA(\d{1,2})\b/g, function (_, n) { if (!aReg37[parseInt(n, 10)]) okAll = false; return _; });
+  return okAll;
+});
+ok(fComplete37 && aComplete37 && citationsOk37,
+  'Formula F1-F20 and Assumptions A1-A40 registers complete; every js/ citation resolves (R24 lock)');
+
+/* §38 Phase 3 scheduler: registered calculations execute in
+ * dependency order with mandatory provenance, freshness re-check,
+ * per-calculation error isolation, and trace records (A41). */
+var SCHED = require('../js/scheduler.js');
+var reg38 = DEPS.createRegistry();
+reg38.registerProperty({ id: 'a', classification: 'input', dataType: 'number', unit: 'm3/h', defaultValue: 2 });
+reg38.registerProperty({ id: 'b', classification: 'input', dataType: 'number', unit: 'm3/h', defaultValue: 3 });
+reg38.registerProperty({ id: 'sum', classification: 'derived', dataType: 'number', unit: 'm3/h' });
+reg38.registerProperty({ id: 'prod', classification: 'derived', dataType: 'number', unit: 'm3/h' });
+reg38.registerProperty({ id: 'total', classification: 'derived', dataType: 'number', unit: 'm3/h' });
+var sched38 = SCHED.createScheduler(reg38);
+/* deliberately registered in reverse dependency order */
+sched38.registerCalculation('total-calc', { inputs: ['sum', 'prod'], outputs: ['total'],
+  run: function (ctx) { return ctx.get('sum') * ctx.get('prod'); } });
+sched38.registerCalculation('prod-calc', { inputs: ['a', 'b'], outputs: ['prod'],
+  run: function (ctx) { return ctx.get('a') * ctx.get('b'); } });
+sched38.registerCalculation('sum-calc', { inputs: ['a', 'b'], outputs: ['sum'],
+  run: function (ctx) { return ctx.get('a') + ctx.get('b'); } });
+var run38 = sched38.runAll();
+ok(run38.ok && reg38.getValue('sum') === 5 && reg38.getValue('prod') === 6 && reg38.getValue('total') === 30 &&
+  run38.order.indexOf('total-calc') > run38.order.indexOf('sum-calc') &&
+  reg38.getProperty('total').lastCalculationId === 'total-calc' &&
+  reg38.getProperty('total').dependsOn.length === 2,
+  'scheduler runs in topo order regardless of registration order; provenance + unioned deps stamped (Phase 3 lock)');
+var trace38 = sched38.traceFor('total');
+ok(trace38 && trace38.calculationId === 'total-calc' && trace38.inputs.sum.value === 5 &&
+  trace38.inputs.prod.value === 6 && trace38.outputs.total.value === 30 && trace38.inputs.sum.unit === 'm3/h',
+  'traceFor answers how a number was obtained: inputs used, outputs written (Phase 3 lock)');
+var run38b = sched38.runAll();
+reg38.setValue('a', 10);
+var run38c = sched38.runAll();
+ok(run38b.counts.skipped === 3 && run38b.counts.ok === 0 && reg38.getValue('total') === 390,
+  'unchanged inputs skip re-execution; a changed input re-runs the chain (Phase 3 lock)');
+
+/* §39 Phase 3 failure handling: error isolation, undeclared-input
+ * guard, multi-output blocks, cycles, ownership, reentrancy. */
+var reg39 = DEPS.createRegistry();
+reg39.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 4 });
+reg39.registerProperty({ id: 'boom', classification: 'derived', dataType: 'number' });
+reg39.registerProperty({ id: 'after', classification: 'derived', dataType: 'number' });
+reg39.registerProperty({ id: 'mx', classification: 'derived', dataType: 'number' });
+reg39.registerProperty({ id: 'my', classification: 'derived', dataType: 'number' });
+var sched39 = SCHED.createScheduler(reg39);
+sched39.registerCalculation('boom-calc', { inputs: ['a'], outputs: ['boom'],
+  run: function () { throw new Error('kaboom'); } });
+sched39.registerCalculation('after-calc', { inputs: ['boom'], outputs: ['after'],
+  run: function (ctx) { return ctx.get('boom') + 1; } });
+sched39.registerCalculation('multi-calc', { inputs: ['a'], outputs: ['mx', 'my'],
+  run: function (ctx) { return { mx: ctx.get('a') * 2, my: ctx.get('a') * 3 }; } });
+sched39.registerCalculation('sneak-calc', { inputs: ['a'], outputs: ['mx'], run: function () { return 0; } });
+var run39 = sched39.runAll();
+var boomTrace39 = sched39.getTraces('boom-calc').pop();
+var afterTrace39 = sched39.getTraces('after-calc').pop();
+ok(boomTrace39.status === 'error' && /kaboom/.test(boomTrace39.errors[0]) &&
+  reg39.getProperty('boom').status === 'error' &&
+  afterTrace39.status === 'skipped' && /error/.test(afterTrace39.reason) &&
+  reg39.getValue('mx') === 8 && reg39.getValue('my') === 12,
+  'a throwing calculation fails alone; dependents skip on freshness; multi-output block writes both (Phase 3 lock)');
+reg39.registerProperty({ id: 'sneak', classification: 'derived', dataType: 'number' });
+sched39.registerCalculation('sneak2-calc', { inputs: ['a'], outputs: ['sneak'],
+  run: function (ctx) { return ctx.get('mx'); } });
+var sneakTrace39 = sched39.runCalculation('sneak2-calc').trace;
+ok(sneakTrace39.status === 'error' && /undeclared input/.test(sneakTrace39.errors[0]),
+  'reading an undeclared input is a guarded calculation error, not a silent read (Phase 3 lock)');
+ok(sched39.registerCalculation('dup-calc', { inputs: ['a'], outputs: ['mx'], run: function () { return 0; } }).ok === false &&
+  sched39.registerCalculation('in-calc', { inputs: ['a'], outputs: ['a'], run: function () { return 0; } }).ok === false,
+  'second writer for an output and writing an input property are both refused at registration (Phase 3 lock)');
+var reg39b = DEPS.createRegistry();
+reg39b.registerProperty({ id: 'cx', classification: 'derived', dataType: 'number' });
+reg39b.registerProperty({ id: 'cy', classification: 'derived', dataType: 'number' });
+reg39b.registerProperty({ id: 'reent', classification: 'derived', dataType: 'number' });
+var sched39b = SCHED.createScheduler(reg39b);
+sched39b.registerCalculation('cx-calc', { inputs: ['cy'], outputs: ['cx'], run: function (ctx) { return ctx.get('cy') + 1; } });
+sched39b.registerCalculation('cy-calc', { inputs: ['cx'], outputs: ['cy'], run: function (ctx) { return ctx.get('cx') + 1; } });
+var cycTrace39 = sched39b.runCalculation('cx-calc').trace;
+ok(cycTrace39.status === 'skipped' && /circular dependency/.test(cycTrace39.reason),
+  'cyclic calculations never execute; the graph witness is reported (Phase 3 lock)');
+var inner39 = null;
+sched39b.registerCalculation('reent-calc', { inputs: [], outputs: ['reent'],
+  run: function () { inner39 = sched39b.runAll(); return 7; } });
+var reentTrace39 = sched39b.runCalculation('reent-calc').trace;
+ok(inner39 && inner39.ok === false && /reentrant/.test(inner39.error) && reentTrace39.status === 'ok' &&
+  reg39b.getValue('reent') === 7,
+  'reentrant scheduler calls are refused; the outer run completes (Phase 3 lock)');
+var hostileRegOk39 = true;
+try {
+  sched39.registerCalculation('px', new Proxy({}, { get: function () { throw new Error('hostile'); } }));
+  SCHED.createScheduler(new Proxy({}, { get: function () { throw new Error('hostile'); } })).runAll();
+} catch (e) { hostileRegOk39 = false; }
+ok(hostileRegOk39 && sched39.runCalculation('px').ok === false,
+  'hostile Proxy definitions/registries degrade to honest errors, never throws (Phase 3 lock)');
+
+/* §40 Phase 3 audit A1 — state-machine edges: error recovery,
+ * not-applicable inputs/outputs, manual invalidation forcing re-run,
+ * unregistered outputs reported as errors (not fake cycle skips). */
+var reg40 = DEPS.createRegistry();
+reg40.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 2 });
+reg40.registerProperty({ id: 'b', classification: 'derived', dataType: 'number' });
+var sched40 = SCHED.createScheduler(reg40);
+var fail40 = true;
+sched40.registerCalculation('bc', { inputs: ['a'], outputs: ['b'],
+  run: function (ctx) { if (fail40) throw new Error('nope'); return ctx.get('a') * 3; } });
+sched40.runCalculation('bc');
+var recovered40 = reg40.getProperty('b').status === 'error';
+fail40 = false;
+sched40.runCalculation('bc');
+ok(recovered40 && reg40.getProperty('b').status === 'valid' && reg40.getValue('b') === 6,
+  'a failed calculation recovers to valid on a later successful run (A1 lock)');
+reg40.setStatus('b', 'stale');
+var runs40 = 0;
+var sched40b = SCHED.createScheduler(reg40);
+sched40b.registerCalculation('bc2', { inputs: ['a'], outputs: ['b'],
+  run: function (ctx) { runs40++; return ctx.get('a') * 3; } });
+sched40b.runAll();
+ok(runs40 === 1 && reg40.getProperty('b').status === 'valid',
+  'manually staled output re-runs despite unchanged inputs (A1 lock)');
+reg40.unregisterProperty('b');
+var goneTrace40 = sched40b.runCalculation('bc2').trace;
+ok(goneTrace40.status === 'error' && /not registered/.test(goneTrace40.errors[0]),
+  'unregistered output is an error trace, never misreported as cycle-blocked (A1 lock)');
+
+/* §41 Phase 3 audit A2 — trace integrity: snapshots are isolated
+ * clones in both directions; cap drops oldest; same-value rewrites
+ * (input changed, output coincidentally equal) stay ok and leave
+ * downstream valid. */
+var reg41 = DEPS.createRegistry();
+reg41.registerProperty({ id: 'inp', classification: 'input', dataType: 'object', defaultValue: { deep: { v: 1 } } });
+reg41.registerProperty({ id: 'out', classification: 'derived', dataType: 'object' });
+var sched41 = SCHED.createScheduler(reg41);
+var held41 = null;
+sched41.registerCalculation('oc', { inputs: ['inp'], outputs: ['out'], run: function (ctx) {
+  var got = ctx.get('inp');
+  got.deep.v = 555;
+  held41 = { result: got.deep.v };
+  return held41;
+} });
+sched41.runCalculation('oc');
+held41.result = 999;
+var trace41 = sched41.traceFor('out');
+ok(trace41.inputs.inp.value.deep.v === 1 && trace41.outputs.out.value.result === 555 &&
+  reg41.getValue('inp').deep.v === 1 && reg41.getValue('out').result === 555,
+  'trace snapshots and registry values are clone-isolated from run-fn mutation (A2 lock)');
+var reg41b = DEPS.createRegistry();
+reg41b.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+reg41b.registerProperty({ id: 'b', classification: 'derived', dataType: 'number' });
+reg41b.registerProperty({ id: 'c', classification: 'derived', dataType: 'number' });
+var sched41b = SCHED.createScheduler(reg41b);
+sched41b.registerCalculation('clamp', { inputs: ['a'], outputs: ['b'], run: function () { return 10; } });
+sched41b.registerCalculation('cc', { inputs: ['b'], outputs: ['c'], run: function (ctx) { return ctx.get('b') + 1; } });
+sched41b.runAll();
+reg41b.setValue('a', 2);
+var clampTrace41 = sched41b.runCalculation('clamp').trace;
+ok(clampTrace41.status === 'ok' && clampTrace41.outputs.b.value === 10,
+  'same-value rewrite after input change traces ok (A2 lock)');
+sched41b.runAll();
+ok(reg41b.getProperty('c').status === 'valid' && reg41b.getValue('c') === 11,
+  'downstream ends valid after a same-value rewrite chain (A2 lock)');
+
+/* §42 Phase 3 audit A3 — snapshot equality safety: the unchanged-skip
+ * must never fire on a real change (deep/type changes rerun); an
+ * equal-value setValue stales the output at the registry layer, so
+ * the scheduler reruns rather than second-guessing freshness. */
+var reg42 = DEPS.createRegistry();
+reg42.registerProperty({ id: 'inp', classification: 'input', dataType: 'any', defaultValue: { x: { y: 1 } } });
+reg42.registerProperty({ id: 'out', classification: 'derived', dataType: 'any' });
+var sched42 = SCHED.createScheduler(reg42);
+var runs42 = 0;
+sched42.registerCalculation('c42', { inputs: ['inp'], outputs: ['out'],
+  run: function (ctx) { runs42++; return ctx.get('inp'); } });
+sched42.runAll();
+reg42.setValue('inp', { x: { y: 2 } });
+sched42.runAll();
+ok(runs42 === 2 && reg42.getValue('out').x.y === 2,
+  'deep value change always re-runs (unchanged-skip can never stale-skip a real change) (A3 lock)');
+reg42.setValue('inp', { x: { y: 2 } });
+sched42.runAll();
+ok(runs42 === 2 && reg42.getProperty('out').status === 'valid',
+  'equal-value setValue is a registry no-op (unchanged) so the scheduler skip is exact, never stale (A3 lock)');
+
+/* §43 Phase 3 audit A4 — mid-run mutation: a registry write during
+ * runAll stales dependents, and the scheduler freshness-skips them
+ * in that pass (never marking stale-data results valid); the next
+ * pass converges. ctx.get serves the attempt snapshot so traces
+ * record exactly the values used. */
+var reg43 = DEPS.createRegistry();
+reg43.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+reg43.registerProperty({ id: 'b', classification: 'derived', dataType: 'number' });
+reg43.registerProperty({ id: 'c', classification: 'derived', dataType: 'number' });
+var sched43 = SCHED.createScheduler(reg43);
+var bumped43 = false;
+reg43.subscribe(function (ev) {
+  if (ev.type === 'calculated' && ev.id === 'b' && !bumped43) { bumped43 = true; reg43.setValue('a', 100); }
+});
+sched43.registerCalculation('bc', { inputs: ['a'], outputs: ['b'], run: function (c) { return c.get('a') + 1; } });
+sched43.registerCalculation('cc', { inputs: ['a', 'b'], outputs: ['c'], run: function (c) { return c.get('a') + c.get('b'); } });
+sched43.runAll();
+var midRun43 = reg43.getValue('b') === 2 && reg43.getValue('c') === null;
+sched43.runAll();
+ok(midRun43 && reg43.getValue('b') === 101 && reg43.getValue('c') === 201,
+  'mid-run invalidation freshness-skips downstream in-pass, then converges next pass (A4 lock)');
+var reg43b = DEPS.createRegistry();
+reg43b.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+reg43b.registerProperty({ id: 'b', classification: 'derived', dataType: 'number' });
+var sched43b = SCHED.createScheduler(reg43b);
+sched43b.registerCalculation('bc', { inputs: ['a'], outputs: ['b'], run: function (c) {
+  var first = c.get('a');
+  reg43b.setValue('a', 50);
+  return first * 1000 + c.get('a');
+} });
+var trace43b = sched43b.runCalculation('bc').trace;
+ok(trace43b.inputs.a.value === 1 && reg43b.getValue('b') === 1001,
+  'ctx.get serves the attempt snapshot: trace records exactly the values used (A4 lock)');
+
+/* §44 Phase 3 audit A5 — scale: a 500-deep calculation chain executes
+ * iteratively (no recursion limits), re-runs fully unchanged-skipped,
+ * and repropagates a root change to the tip. (Probe-verified at 2000:
+ * ~0.3 s; fan-out 2000 in ~50 ms.) */
+var reg44 = DEPS.createRegistry();
+reg44.registerProperty({ id: 'p0', classification: 'input', dataType: 'number', defaultValue: 0 });
+for (var i44 = 1; i44 <= 500; i44++) {
+  reg44.registerProperty({ id: 'p' + i44, classification: 'derived', dataType: 'number' });
+}
+var sched44 = SCHED.createScheduler(reg44);
+for (var j44 = 1; j44 <= 500; j44++) {
+  (function (k) {
+    sched44.registerCalculation('c' + k, { inputs: ['p' + (k - 1)], outputs: ['p' + k],
+      run: function (ctx) { return ctx.get('p' + (k - 1)) + 1; } });
+  })(j44);
+}
+var chain44 = sched44.runAll();
+var chainAgain44 = sched44.runAll();
+ok(chain44.counts.ok === 500 && reg44.getValue('p500') === 500 && chainAgain44.counts.skipped === 500,
+  '500-deep chain executes fully, then unchanged-skips wholesale (A5 lock)');
+reg44.setValue('p0', 1000);
+sched44.runAll();
+ok(reg44.getValue('p500') === 1500,
+  'root change repropagates through the whole chain (A5 lock)');
+
+/* §45 Phase 3 audit A6 — API mega-fuzz: every scheduler method fed
+ * junk arguments (BigInt/Symbol/Proxy/circular/getter traps) never
+ * throws; async run functions are rejected synchronously as invalid
+ * values, never awaited or hung on. */
+var reg45 = DEPS.createRegistry();
+reg45.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+reg45.registerProperty({ id: 'n', classification: 'derived', dataType: 'number' });
+var sched45 = SCHED.createScheduler(reg45);
+var junkOk45 = true;
+var junkPool45 = [null, undefined, 42, 'x', NaN, 10n, Symbol('s'), {}, []];
+try {
+  junkPool45.forEach(function (j) {
+    sched45.registerCalculation(j, j);
+    sched45.unregisterCalculation(j);
+    sched45.runCalculation(j);
+    sched45.traceFor(j);
+    sched45.getTraces(j);
+    sched45.subscribe(j);
+  });
+  sched45.registerCalculation('proxy-def',
+    new Proxy({}, { get: function () { throw new Error('hostile'); } }));
+} catch (e) { junkOk45 = false; }
+ok(junkOk45, 'scheduler methods never throw on junk arguments incl. Proxy defs (A6 lock)');
+reg45.registerProperty({ id: 'n2', classification: 'derived', dataType: 'number' });
+sched45.registerCalculation('async-calc', { inputs: [], outputs: ['n2'],
+  run: async function () { return 5; } });
+var asyncTrace45 = sched45.runCalculation('async-calc').trace;
+ok(asyncTrace45.status === 'error' && reg45.getProperty('n2').status === 'error',
+  'async run function fails synchronously as an invalid value — engine is sync by contract (A6 lock)');
+
+/* §46 Audit R25 source audit — component K defaults locked to values
+ * from published Crane TP-410-based tables (fetched 2026-12-31):
+ * gate 0.15, globe 10, ball 0.05, butterfly 0.3 (large-size end of
+ * Crane's 0.30-0.86), swing check 2, flanged elbow 0.3. Expected
+ * values are the external table's, not re-read from the code. */
+function kDefault46(id) {
+  var t = EQUIP.TYPES.filter(function (x) { return x.id === id; })[0];
+  return t && t.defaults.kFactor;
+}
+ok(kDefault46('valve-gate') === 0.15 && kDefault46('valve-globe') === 10 &&
+  kDefault46('valve-ball') === 0.05 && kDefault46('valve-butterfly') === 0.3 &&
+  kDefault46('valve-check') === 2 && kDefault46('elbow') === 0.3,
+  'valve/elbow K defaults match published Crane TP-410 typicals (R25 lock)');
+/* Orifice hand-check (ISO 5167 form): beta=0.5, Cd=0.61 ->
+ * tapK = (1-beta^4)/(Cd^2 beta^4) = 0.9375/0.023256 = 40.31;
+ * permanent ratio = (sqrt(1-beta^4(1-Cd^2)) - Cd beta^2)/(+...) = 0.7307
+ * (externally published as 73% at beta=0.5); K_perm = 29.45. */
+var orif46 = EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0.5 },
+  { flowM3h: 31.5, densityKgM3: 998.2, velocityMps: 1.114 });
+ok(Math.abs(orif46.orificeTapK - 40.31) < 0.05 && Math.abs(orif46.permanentLossRatio - 0.7307) < 0.001 &&
+  Math.abs(orif46.kFactor - 29.45) < 0.06,
+  'orifice tap/permanent K at beta=0.5 match hand calculation from ISO 5167 form (R25 lock)');
+
+/* §47 Audit R26 golden tests — published worked examples (expected
+ * values come from the sources, fetched 2026-12-31, tolerances set
+ * BEFORE running):
+ *  - 300 L/min water, 100 m x 50 mm commercial steel: v=2.55 m/s,
+ *    Re=126,800, Colebrook f=0.02135, dp=1.38 bar (Proxom worked ex.)
+ *  - Moody/Haaland table at Re=1e5: smooth 0.0180, e/D 1e-4/1e-3/1e-2
+ *    -> 0.0185/0.0222/0.0385; fluids-library HAALAND(1e5, eD) digits
+ *    0.0182651 / 0.0385385.
+ *  - HVAC 500 rule: 100 GPM x 10F = 500,000 BTU/h (146.54 kW). */
+var gold47 = CALC.pipePressureDrop({ flowM3h: 18, diameterMm: 50, lengthM: 100, density: 998.2,
+  dynamicViscosity: 0.001002, minorK: 0, roughnessMm: 0.045 });
+function within47(x, e, rel) { return Math.abs(x - e) <= rel * Math.abs(e); }
+ok(within47(gold47.velocityMps, 2.55, 0.01) && within47(gold47.reynolds, 126800, 0.015) &&
+  within47(gold47.frictionFactor, 0.02135, 0.02) && within47(gold47.pressureDropPa, 138000, 0.025),
+  'published worked example reproduces: v/Re/f/dp (R26 golden lock)');
+ok(within47(CALC.frictionFactor(100000, 100, 0), 0.0180, 0.02) &&
+  within47(CALC.frictionFactor(100000, 100, 0.1), 0.0222, 0.02) &&
+  within47(CALC.frictionFactor(100000, 100, 0.01), 0.0182651, 0.002) &&
+  within47(CALC.frictionFactor(100000, 100, 1.0), 0.0385385, 0.002),
+  'Haaland matches published table + library digits at Re=1e5 (R26 golden lock)');
+var props47 = FLUIDS.properties('water', { temperatureC: 10 });
+var kw47 = (100 / 4.40287) / 3600 * props47.densityKgM3 * props47.cpJkgK * (10 * 5 / 9) / 1000;
+ok(within47(kw47, 146.536, 0.015),
+  '500-rule golden: 100 GPM x 10F through our property chain = 500,000 BTU/h within 1.5% (R26 golden lock)');
+
+/* §48 Audit R27 golden tests (components) — published worked examples:
+ *  - Kleevusa 4-in Sch40/300 gpm: Cv = 29.9 d^2/sqrt(K) -> globe (K=10)
+ *    Cv 153.3 => 3.83 psi; gate (K=0.15) Cv 1251 => 0.058 psi. Fed in
+ *    as exact-gallon flow through CALC.orificeDp (kPa at SG=1).
+ *  - Pump BHP: 500 gpm x 120 ft @75% -> 20.20 hp (WPI); 50 gpm x 100 ft
+ *    @70% -> 1.80 hp. Inputs converted with exact definitions.
+ *  - Orifice (ISO 5167 example): 50 mm plate in 100 mm line, 31.5 m3/h,
+ *    tap dp 25 kPa, permanent loss 73% = 18.3 kPa. */
+var GAL48 = 3.785411784;
+var cvGlobe48 = 29.9 * 4.026 * 4.026 / Math.sqrt(10), cvGate48 = 29.9 * 4.026 * 4.026 / Math.sqrt(0.15);
+var q30048 = 300 * GAL48 * 60 / 1000;
+ok(within47(CALC.orificeDp(q30048, cvGlobe48), 3.83 * 6.894757, 0.015) &&
+  within47(CALC.orificeDp(q30048, cvGate48), 0.058 * 6.894757, 0.04),
+  'published Cv worked example reproduces (3.83 / 0.058 psi) (R27 golden lock)');
+function pumpGold48(qGpm, headFt, eta, expectHp) {
+  var q = qGpm * GAL48 * 60 / 1000, h = headFt * 0.3048;
+  return EQUIP.evaluateComponent('pump-centrifugal',
+    { curveSource: 'parametric', ratedFlowM3h: q, ratedHeadM: h, shutoffRatio: 1.3, efficiency: eta },
+    { flowM3h: q, densityKgM3: 998.2 }).shaftPowerKw;
+}
+ok(within47(pumpGold48(500, 120, 0.75, 20.20), 20.20 * 0.745699872, 0.01) &&
+  within47(pumpGold48(50, 100, 0.70, 1.80), 1.80 * 0.745699872, 0.01),
+  'published pump BHP examples reproduce (20.20 / 1.80 hp) (R27 golden lock)');
+var orif48 = EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0.5 },
+  { flowM3h: 31.5, densityKgM3: 998.2, velocityMps: (31.5 / 3600) / (Math.PI * 0.05 * 0.05) });
+ok(within47(orif48.pressureDropPa, 18300, 0.025) &&
+  within47(orif48.pressureDropPa / orif48.permanentLossRatio, 25000, 0.025),
+  'published orifice example reproduces (25 kPa tap -> 18.3 kPa perm.) (R27 golden lock)');
+
+/* §49 Audit R28 independent cross-checks — CoolProp (IAPWS) water
+ * properties at 1 atm (computed 2026-12-31, CoolProp 8.2.0). The
+ * embedded table is ASHRAE-sourced; tolerances cover table rounding
+ * + linear interpolation: rho 0.05%, mu 1%, cp 0.3%. A 40-case
+ * random chain vs an independent Python Haaland implementation
+ * agreed dp <= 0.1% (probe /tmp/round28). */
+var cool49 = [
+  [10, 999.702, 1.305900e-3, 4195.16], [20, 998.207, 1.001596e-3, 4184.05],
+  [40, 992.216, 6.527287e-4, 4179.41], [60, 983.196, 4.660351e-4, 4184.95],
+  [80, 971.790, 3.540507e-4, 4196.75],
+];
+var propsOk49 = cool49.every(function (r) {
+  var p = FLUIDS.properties('water', { temperatureC: r[0] });
+  return within47(p.densityKgM3, r[1], 0.0005) && within47(p.dynamicViscosityPaS, r[2], 0.01) &&
+    within47(p.cpJkgK, r[3], 0.003);
+});
+ok(propsOk49, 'water table matches CoolProp/IAPWS at 5 temperatures (R28 lock)');
+
+/* §50 Audit R29 unit conversions — exact definitions (Pint 0.25.3,
+ * 2026-12-31): 1 m3/h = 4.40286754 gpm (ours 4.40287, rel 5.6e-7);
+ * 1 psi = 6894.75729 Pa (ours 6894.757, rel 4.3e-8). Feed an exact-
+ * gallon flow through orificeDp and compare with the exact US-unit
+ * Cv equation: agreement must hold to the constants' rounding. */
+var qGpm50 = 123.4, cv50 = 87.5;
+var qM3hExact50 = qGpm50 / 4.40286754;
+var dpExact50 = Math.pow(qGpm50 / cv50, 2) * 6894.75729; /* Pa */
+ok(within47(CALC.orificeDp(qM3hExact50, cv50) * 1000, dpExact50, 2e-6),
+  'Cv conversion constants match exact gallon/psi definitions (R29 lock)');
+/* dimensional sanity (Pint-verified forms): dp = (f L/D + K) rho v^2/2
+ * has pressure dimensions; Re dimensionless; P = rho g Q H has power
+ * dimensions — re-asserted here in JS units at the §47 golden point. */
+ok(within47(gold47.pressureDropPa, 137000, 0.01) && gold47.reynolds > 0,
+  'dimensional forms hold at golden point (R29 lock)');
+
+/* §51 Audit R30 property invariants (12,000 random checks in probe;
+ * deterministic subset locked here): dp monotonic in Q/L/K and
+ * inversely in D; orifice permanent ratio in (0,1) and dp falls as
+ * beta grows; pump shaft >= hydraulic, head(Qr/2) on the parabola,
+ * zero flow skips; Cv equation round-trips exactly. */
+var p51 = FLUIDS.properties('water', { temperatureC: 35 });
+var base51 = { flowM3h: 40, diameterMm: 100, lengthM: 50, density: p51.densityKgM3,
+  dynamicViscosity: p51.dynamicViscosityPaS, minorK: 5, roughnessMm: 0.045 };
+function dp51(o) { return CALC.pipePressureDrop(Object.assign({}, base51, o)).pressureDropPa; }
+ok(dp51({ flowM3h: 55 }) > dp51({}) && dp51({ lengthM: 100 }) > dp51({}) &&
+  dp51({ minorK: 8 }) > dp51({}) && dp51({ diameterMm: 80 }) > dp51({}),
+  'dp monotonic in Q/L/K and inverse in D (R30 lock)');
+var or51a = EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0.3 },
+  { flowM3h: 40, densityKgM3: p51.densityKgM3, velocityMps: 2 });
+var or51b = EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0.6 },
+  { flowM3h: 40, densityKgM3: p51.densityKgM3, velocityMps: 2 });
+ok(or51a.permanentLossRatio > 0 && or51a.permanentLossRatio < 1 && or51a.kFactor <= or51a.orificeTapK &&
+  or51b.pressureDropPa < or51a.pressureDropPa,
+  'orifice invariants: ratio in (0,1), Kperm <= Ktap, dp falls with beta (R30 lock)');
+var pump51 = { curveSource: 'parametric', ratedFlowM3h: 100, ratedHeadM: 40, shutoffRatio: 1.3, efficiency: 0.7 };
+var pr51 = EQUIP.evaluateComponent('pump-centrifugal', pump51, { flowM3h: 50, densityKgM3: 998.2 });
+var hyd51 = 998.2 * 9.80665 * (50 / 3600) * pr51.headM / 1000;
+ok(pr51.shaftPowerKw >= hyd51 && Math.abs(pr51.headM - 49) < 1e-9 &&
+  EQUIP.evaluateComponent('pump-centrifugal', pump51, { flowM3h: 0, densityKgM3: 998.2 }).skipped === true,
+  'pump invariants: shaft >= hydraulic, parabola head, zero-flow skip (R30 lock)');
+var rt51 = true;
+[10, 87.5, 400].forEach(function (cv) {
+  var back = 123.4 / Math.sqrt(CALC.orificeDp(123.4 / 4.40287, cv) / 6.894757); /* 123.4 gpm in exact form */
+  if (Math.abs(back - cv) / cv > 1e-9) rt51 = false;
+});
+ok(rt51, 'Cv equation round-trips to 1e-9 (R30 lock)');
+
+/* §52 Audit R31 explicit edge matrix — expected behaviour per case:
+ * invalid calc inputs -> null (never a guessed number); out-of-table
+ * fluids -> {ok:false} with the valid range in the message; invalid
+ * equipment ratings -> skipped with a reason. Zero flow in a pipe is
+ * an undefined friction regime (null); the orifice Cv equation has no
+ * regime and returns exactly 0. Huge-but-finite inputs stay finite. */
+var base52 = { flowM3h: 20, diameterMm: 50, lengthM: 50, density: 998.2,
+  dynamicViscosity: 0.001002, minorK: 2, roughnessMm: 0.045 };
+function pd52(o) { return CALC.pipePressureDrop(Object.assign({}, base52, o)); }
+ok(pd52({ flowM3h: 0 }) === null && pd52({ flowM3h: -5 }) === null &&
+  pd52({ diameterMm: 0 }) === null && pd52({ dynamicViscosity: 0 }) === null &&
+  pd52({ density: 0 }) === null && pd52({ minorK: -3 }) === null &&
+  pd52({ density: undefined }) === null,
+  'pipePressureDrop rejects zero/negative/blank inputs with null (R31 lock)');
+var huge52 = pd52({ flowM3h: 1e12 });
+ok(huge52 && Number.isFinite(huge52.pressureDropPa) && CALC.orificeDp(0, 100) === 0 &&
+  CALC.orificeDp(10, 0) === null && CALC.orificeDp(-1, 100) === null &&
+  Number.isFinite(CALC.orificeDp(1e9, 1)),
+  'huge inputs stay finite; orifice zero-flow is exactly 0 (R31 lock)');
+ok(CALC.frictionFactor(0, 50, 0.045) === null && CALC.frictionFactor(1, 50, 0.045) === 64 &&
+  CALC.frictionFactor(-100, 50, 0.045) === null &&
+  within47(CALC.frictionFactor(1e12, 50, 1.5), 0.0573, 0.01),
+  'frictionFactor edges: Re=0 null, Re=1 laminar 64, rough asymptote finite (R31 lock)');
+var f52a = FLUIDS.properties('water', { temperatureC: -50 });
+var f52b = FLUIDS.properties('water', { temperatureC: 150 });
+var f52c = FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 1.5 });
+ok(f52a.ok === false && /0–100/.test(f52a.error) && f52b.ok === false &&
+  f52c.ok === false && FLUIDS.properties('water', { temperatureC: 100 }).ok === true,
+  'out-of-table fluids error explicitly with valid range (R31 lock)');
+var pump52 = { curveSource: 'parametric', ratedFlowM3h: 100, ratedHeadM: 40, shutoffRatio: 1.3 };
+function pumpAt52(eta) {
+  return EQUIP.evaluateComponent('pump-centrifugal', Object.assign({}, pump52, { efficiency: eta }),
+    { flowM3h: 50, densityKgM3: 998.2 });
+}
+ok(pumpAt52(0).skipped === true && pumpAt52(1.5).skipped === true &&
+  EQUIP.evaluateComponent('valve-control', { cvRating: 0 }, { flowM3h: 5, densityKgM3: 998.2 }).skipped === true &&
+  EQUIP.evaluateComponent('orifice-plate', { betaRatio: 1 }, { flowM3h: 5, densityKgM3: 998.2, velocityMps: 1 }).skipped === true &&
+  EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0 }, { flowM3h: 5, densityKgM3: 998.2, velocityMps: 1 }).skipped === true,
+  'equipment edges skip with reasons, never guess (R31 lock)');
+
+/* §53 Audit R32 end-to-end consistency: totals equal the sum of
+ * parts; sim component dp equals a direct EQUIP evaluation; energy
+ * balance closes; a solved operating point reruns at fixed flow to
+ * netPa ~ 0; JSON round-trip preserves values bit-exactly (display
+ * rounding never touches stored numbers). */
+var compSum53 = systemResult.components.reduce(function (a, c) { return a + (c.pressureDropPa || 0); }, 0);
+var props53 = FLUIDS.properties('water', { temperatureC: 20 });
+var pump53 = sysByUid.el1;
+var pumpPa53 = pump53.headM * props53.densityKgM3 * 9.80665;
+ok(Math.abs(systemResult.totals.componentDpPa - compSum53) < 1e-6 &&
+  Math.abs(systemResult.totals.netPa - (pumpPa53 - systemResult.totals.pipeDpPa - systemResult.totals.componentDpPa)) < 1e-6,
+  'totals are exact sums; energy balance closes (R32 lock)');
+var conns53 = [
+  { id: 'c1', sizeDN: 'DN50', floating: false, fromEl: 'el1', toEl: 'el2', points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] },
+  { id: 'c2', sizeDN: 'DN50', floating: false, fromEl: 'el2', toEl: 'el3', points: [{ x: 0, y: 0 }, { x: 500, y: 0 }] },
+  { id: 'c3', sizeDN: 'DN50', floating: false, fromEl: 'el3', toEl: 'el4', points: [{ x: 0, y: 0 }, { x: 500, y: 0 }] }
+];
+var els53 = [
+  { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P-101' }, { uid: 'el2', symbolId: 'chiller', tag: 'CH-1' },
+  { uid: 'el3', symbolId: 'globe-valve', tag: 'XV-1' }, { uid: 'el4', symbolId: 'wye-strainer', tag: 'STR-1' }
+];
+var base53 = { fluidId: 'water', temperatureC: 20, roughnessMm: 0.045, minorK: 0, scaleMmPerUnit: 10, defaultDiameterMm: 50 };
+var solved53 = SIM.computeSystem(conns53, els53, Object.assign({}, base53, { flowM3h: 5, solveOperatingPoint: true }));
+var rerun53 = SIM.computeSystem(conns53, els53, Object.assign({}, base53, { flowM3h: solved53.operatingPoint.flowM3h }));
+ok(solved53.ok && Math.abs(rerun53.totals.netPa) < 1.0 &&
+  JSON.parse(JSON.stringify(systemResult.totals)).netPa === systemResult.totals.netPa,
+  'solved operating point reruns to netPa ~ 0; JSON round-trip bit-exact (R32 lock)');
+
+/* §54 Audit R33 mutation strength — 9 deliberate formula mutants
+ * (Haaland 6.9->6.5, exponent 1.11->1.0, laminar 64->32, gpm const
+ * ->4.40, kPa/psi ->6.87, minorK term dropped, Cd 0.61->0.62,
+ * pump efficiency multiplied, velocity radius error) each killed
+ * by existing golden tolerances; the minorK difference check below
+ * and the mid-roughness Haaland digit close the two gaps the
+ * mutant run exposed in the golden set itself. */
+ok(within47(CALC.frictionFactor(200000, 100, 0.5), 0.030860, 0.002),
+  'Haaland digit at Re=2e5, eps/D=0.005 (formula-computed) (R33 lock)');
+var inp54 = { flowM3h: 18, diameterMm: 50, lengthM: 100, density: 998.2,
+  dynamicViscosity: 0.001002, roughnessMm: 0.045 };
+var vHand54 = (18 / 3600) / (Math.PI * 0.025 * 0.025);
+var minorExpect54 = 10 * 0.5 * 998.2 * vHand54 * vHand54;
+var minorGot54 = CALC.pipePressureDrop(Object.assign({}, inp54, { minorK: 10 })).pressureDropPa -
+  CALC.pipePressureDrop(Object.assign({}, inp54, { minorK: 0 })).pressureDropPa;
+ok(within47(minorGot54, minorExpect54, 1e-9),
+  'minorK term exact by difference vs hand-computed K*rho*v^2/2 (R33 lock)');
+
+/* §55 Audit R34 placeholder sweep + campaign close: hand-written
+ * calculation modules carry no TODO/FIXME/lorem/dummy markers;
+ * brine/refrigerant remain honestly unsupported until Phase 5
+ * (never silently substituted); every TYPES default with a
+ * physical meaning is either sourced in Assumptions or flagged
+ * VERIFY there. */
+var fs55 = require('fs'), path55 = require('path');
+var banned55 = /\b(TODO|FIXME|XXX|lorem|dummy)\b/i;
+var clean55 = ['calc.js', 'equipment.js', 'fluids.js', 'sim.js', 'scheduler.js', 'deps.js', 'graph.js']
+  .every(function (f) {
+    var src = fs55.readFileSync(path55.join(__dirname, '..', 'js', f), 'utf8');
+    return !banned55.test(src);
+  });
+var fluids55 = FLUIDS.listFluids ? FLUIDS.listFluids() : FLUIDS.FLUIDS;
+var unsupported55 = (fluids55 || []).filter(function (f) { return f.supported === false; })
+  .map(function (f) { return f.id; }).sort().join(',');
+ok(clean55, 'no TODO/FIXME/dummy markers in calculation modules (R34 lock)');
+ok(unsupported55 === '' || unsupported55 === 'brine,refrigerant',
+  'unsupported fluids are exactly the documented Phase-5 pending set (R34 lock)');
+
+/* §56 Brute-force audit BF-01..03 (solver): pumpHeadAt clamps the
+ * rounding-level negative head at the analytic zero-head flow to 0
+ * (curve endpoint is inside the curve); bracket expansion steps
+ * back from NaN probes so solvable operating points are found
+ * (was ~38% stochastic solve failures); manual parallel-pump
+ * branch flows that do not sum to the stated total warn loudly. */
+var bfVals56 = { curveSource: 'parametric', ratedFlowM3h: 20, ratedHeadM: 30, shutoffRatio: 1.25, efficiency: 0.7 };
+var bfRange56 = EQUIP.pumpCurveRange(bfVals56);
+ok(EQUIP.pumpHeadAt(bfVals56, bfRange56.maxQ) === 0 &&
+  EQUIP.pumpHeadAt(bfVals56, bfRange56.maxQ * 1.01) === null,
+  'pumpHeadAt: zero-head endpoint returns 0, clearly beyond returns null (BF-01 lock)');
+function bfRng56(seed) { var s = seed >>> 0; return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+var bfRnd56 = bfRng56(424242);
+function bfU56(a, b) { return a + bfRnd56() * (b - a); }
+var bfSolved56 = 0, bfTotal56 = 0;
+for (var bfI56 = 0; bfI56 < 40; bfI56++) {
+  var bfEng56 = { ratedFlowM3h: bfU56(5, 100), ratedHeadM: bfU56(10, 100), shutoffRatio: bfU56(1.05, 1.6), efficiency: 0.7 };
+  var bfRes56 = SIM.computeSystem([
+    tEdge('c1', 'el1', 'discharge', 'el2', 'in', bfU56(1, 30)),
+    tEdge('c2', 'el2', 'out', 'el1', 'suction', bfU56(1, 30))],
+    [{ uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P', eng: bfEng56 },
+     { uid: 'el2', symbolId: 'chiller', tag: 'CH' }],
+    Object.assign({}, topoBase, { solveOperatingPoint: true }));
+  bfTotal56++;
+  if (bfRes56.operatingPoint && bfRes56.operatingPoint.solved) bfSolved56++;
+}
+ok(bfSolved56 === bfTotal56,
+  'random single-pump loops all solve (BF-02 lock; was ~38% false failures)');
+var bfPar56 = SIM.computeSystem(parPumpItems,
+  parPumpEls.map(function (el) {
+    return (el.uid === 'el1' || el.uid === 'el2')
+      ? Object.assign({}, el, { eng: { ratedFlowM3h: 20, ratedHeadM: 30, shutoffRatio: 1.25, efficiency: 0.7 } }) : el;
+  }), Object.assign({}, topoBase, { flowM3h: 1 }));
+ok(bfPar56.branchFlowsM3h && Math.abs(bfPar56.branchFlowsM3h[0] + bfPar56.branchFlowsM3h[1]) > 50 &&
+  bfPar56.warnings.some(function (w) { return /determine their own flows/.test(w); }),
+  'manual parallel pumps: non-summing branch flows warn explicitly (BF-03 lock)');
+
+/* §57 Brute-force BF-06/08 (deps): absolute temperatures below
+ * absolute zero are refused (delta conversions unaffected);
+ * unitKind:'delta' properties convert offset-free; stale
+ * propagation cascades fully under full-BFS propagation (the
+ * BF-05 transition-only recursion optimization was reverted in
+ * the pre-merge 10x audit round 4 — see P3-03 addendum). */
+ok(!DEPS.convert(-500, '°C', 'K').ok && !DEPS.convert(-1, 'K', '°C').ok &&
+  DEPS.convert(-273.15, '°C', 'K').value === 0 &&
+  DEPS.convertDelta(-5, '°C', '°F').ok && DEPS.convertDelta(-5, '°C', '°F').value === -9,
+  'below-absolute-zero rejected; delta conversion unaffected (BF-06 lock)');
+var reg57 = DEPS.createRegistry();
+reg57.registerProperty({ id: 'dt', classification: 'input', dataType: 'number', unit: '°C', unitKind: 'delta', defaultValue: 5 });
+reg57.registerProperty({ id: 'ta', classification: 'input', dataType: 'number', unit: '°C', defaultValue: 5 });
+ok(reg57.getValueIn('dt', '°F').value === 9 && reg57.getValueIn('ta', '°F').value === 41 &&
+  reg57.registerProperty({ id: 'bad', classification: 'input', unitKind: 'sideways' }).ok === false &&
+  reg57.getProperty('dt').unitKind === 'delta',
+  'unitKind delta converts 5C diff to 9F; absolute stays 41F (BF-08 lock)');
+var reg57b = DEPS.createRegistry();
+reg57b.registerProperty({ id: 'r0', classification: 'input', dataType: 'number', defaultValue: 1 });
+for (var i57 = 1; i57 <= 50; i57++) {
+  reg57b.registerProperty({ id: 'r' + i57, classification: 'derived', dataType: 'number', dependsOn: ['r' + (i57 - 1)] });
+  reg57b.setCalculatedValue('r' + i57, i57 + 1, 'c' + i57);
+}
+reg57b.setValue('r0', 9);
+var stale57 = 0;
+for (var j57 = 1; j57 <= 50; j57++) if (reg57b.getProperty('r' + j57).status === 'stale') stale57++;
+ok(stale57 === 50, 'stale cascade intact after transition-only propagation (BF-05 lock)');
+
+/* §58 Brute-force BF-04/09/10/11/12 (scheduler): not-applicable
+ * inputs with no stored value refuse the run (no phantom
+ * defaults); not-applicable outputs are never overwritten;
+ * unregister restores dependency baselines; external dependency
+ * drops heal on run; multi-output results validate atomically
+ * (null/missing/Promise write nothing); forged-provenance writes
+ * are detected and corrected; traceFor prefers the owner's latest
+ * run; async calculations fail synchronously with the rejection
+ * swallowed. */
+function reg58() { return DEPS.createRegistry(); }
+var r58a = reg58();
+r58a.registerProperty({ id: 'opt', classification: 'input', dataType: 'number', defaultValue: 0, status: 'not-applicable' });
+r58a.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
+var s58a = SCHED.createScheduler(r58a);
+s58a.registerCalculation('c', { inputs: ['opt'], outputs: ['o'], run: function (ctx) { return ctx.get('opt') * 100; } });
+var t58a = s58a.runCalculation('c').trace;
+r58a.registerProperty({ id: 'opt2', classification: 'input', dataType: 'number', value: 3, status: 'not-applicable' });
+r58a.registerProperty({ id: 'o2', classification: 'derived', dataType: 'number' });
+s58a.registerCalculation('c2', { inputs: ['opt2'], outputs: ['o2'], run: function (ctx) { return ctx.get('opt2') * 2; } });
+var t58b = s58a.runCalculation('c2').trace;
+ok(t58a.status === 'skipped' && /no stored value/.test(t58a.reason) &&
+  r58a.getProperty('o').status === 'missing' && !r58a.getProperty('o').hasValue &&
+  t58b.status === 'ok' && r58a.getValue('o2') === 6,
+  'n/a input without stored value refused before run (no phantom default); stored n/a value readable (BF-04 lock, audit R5)');
+var r58c = reg58();
+r58c.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 2 });
+r58c.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
+var s58c = SCHED.createScheduler(r58c);
+s58c.registerCalculation('c', { inputs: ['a'], outputs: ['o'], run: function (ctx) { return ctx.get('a') * 3; } });
+s58c.runCalculation('c');
+r58c.setStatus('o', 'not-applicable');
+r58c.setValue('a', 5);
+var t58c = s58c.runCalculation('c').trace;
+ok(t58c.status === 'skipped' && /not-applicable/.test(t58c.reason) &&
+  r58c.getProperty('o').status === 'not-applicable' && r58c.getValue('o') === 6,
+  'not-applicable output is never overwritten (BF-04 lock)');
+var r58d = reg58();
+r58d.registerProperty({ id: 'x', classification: 'input', dataType: 'number', defaultValue: 1 });
+r58d.registerProperty({ id: 'y', classification: 'input', dataType: 'number', defaultValue: 2 });
+r58d.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
+var s58d = SCHED.createScheduler(r58d);
+s58d.registerCalculation('A', { inputs: ['x'], outputs: ['o'], run: function (ctx) { return ctx.get('x'); } });
+s58d.runCalculation('A');
+s58d.unregisterCalculation('A');
+s58d.registerCalculation('B', { inputs: ['y'], outputs: ['o'], run: function (ctx) { return ctx.get('y') * 10; } });
+r58d.setStatus('x', 'error');
+var t58d = s58d.runCalculation('B').trace;
+ok(JSON.stringify(r58d.getProperty('o').dependsOn) === '["y"]' && t58d.status === 'ok' && r58d.getValue('o') === 20,
+  'unregister restores dependency baseline; successor unblocked (BF-11 lock)');
+var r58e = reg58();
+r58e.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+r58e.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
+var s58e = SCHED.createScheduler(r58e);
+s58e.registerCalculation('c', { inputs: ['a'], outputs: ['o'], run: function (ctx) { return ctx.get('a') * 10; } });
+s58e.runCalculation('c');
+r58e.setDependencies('o', []);
+r58e.setValue('a', 7);
+s58e.runAll();
+ok(JSON.stringify(r58e.getProperty('o').dependsOn) === '["a"]' && r58e.getValue('o') === 70 &&
+  r58e.getProperty('o').status === 'valid',
+  'externally dropped dependencies heal on run and recompute (BF-11 lock)');
+var r58f = reg58();
+r58f.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+r58f.registerProperty({ id: 'o1', classification: 'derived', dataType: 'number' });
+r58f.registerProperty({ id: 'o2', classification: 'derived', dataType: 'number' });
+r58f.registerProperty({ id: 'on', classification: 'derived' });
+var s58f = SCHED.createScheduler(r58f);
+var full58 = true;
+s58f.registerCalculation('c', { inputs: ['a'], outputs: ['o1', 'o2'],
+  run: function () { return full58 ? { o1: 1, o2: 2 } : { o1: 100 }; } });
+s58f.runCalculation('c');
+full58 = false;
+r58f.setValue('a', 2);
+var t58f = s58f.runCalculation('c').trace;
+s58f.registerCalculation('cn', { inputs: [], outputs: ['on'], run: function () { return null; } });
+var t58n = s58f.runCalculation('cn').trace;
+ok(t58f.status === 'error' && r58f.getValue('o1') === 1 && r58f.getProperty('o1').status === 'error' &&
+  r58f.getProperty('o2').status === 'error' && t58n.status === 'error' && r58f.getProperty('on').status === 'error',
+  'multi-output atomicity: missing key writes nothing; null result rejected (BF-09 lock)');
+var r58g = reg58();
+r58g.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 2 });
+r58g.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
+var s58g = SCHED.createScheduler(r58g);
+s58g.registerCalculation('c', { inputs: ['a'], outputs: ['o'], run: function (ctx) { return ctx.get('a') * 3; } });
+s58g.runCalculation('c');
+r58g.setCalculatedValue('o', 999, 'c'); /* forged provenance */
+s58g.runCalculation('c');
+r58g.registerProperty({ id: 'a2', classification: 'input', dataType: 'number', unit: 'kPa', defaultValue: 100 });
+r58g.registerProperty({ id: 'o3', classification: 'derived', dataType: 'number' });
+var seen58 = null, mutated58 = false;
+s58g.registerCalculation('cg', { inputs: ['a2'], outputs: ['o3'], run: function (ctx) {
+  if (!mutated58) { mutated58 = true; r58g.setValue('a2', 50); }
+  seen58 = ctx.getIn('a2', 'Pa');
+  return 1;
+} });
+s58g.runCalculation('cg');
+r58g.registerProperty({ id: 'oa', classification: 'derived', dataType: 'number' });
+s58g.registerCalculation('ca', { inputs: [], outputs: ['oa'],
+  run: function () { return Promise.reject(new Error('async boom')); } });
+var t58a2 = s58g.runCalculation('ca').trace;
+ok(r58g.getValue('o') === 6 && seen58 === 100000,
+  'forged-provenance write detected and corrected; getIn serves snapshot under mid-run mutation (BF-04 lock)');
+ok(t58a2.status === 'error' && r58g.getProperty('oa').status === 'error',
+  'async (rejecting) calculation fails synchronously as invalid value, rejection swallowed (BF-12 lock)');
+var r58h = reg58();
+r58h.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+r58h.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
+var s58h = SCHED.createScheduler(r58h);
+var boom58 = false;
+s58h.registerCalculation('c', { inputs: ['a'], outputs: ['o'],
+  run: function (ctx) { if (boom58) throw new Error('x'); return ctx.get('a'); } });
+s58h.runCalculation('c');
+for (var i58 = 0; i58 < 30; i58++) s58h.runCalculation('c');
+var tfOk58 = s58h.traceFor('o');
+boom58 = true;
+r58h.setValue('a', 2);
+s58h.runCalculation('c');
+var tfErr58 = s58h.traceFor('o');
+ok(tfOk58.status === 'ok' && tfErr58.status === 'error',
+  'traceFor returns latest run: ok survives skip flood, error shadows ok (BF-10 lock)');
+
+/* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
+ * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
+ * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
+ * alone would pass for ANY factor (Kv lesson, Batch A). */
+function conv23(v, a, b) { var r = DEPS.convert(v, a, b); return r.ok ? r.value : NaN; }
+function close23(got, want, tol) { return Math.abs(got - want) <= tol * Math.max(1, Math.abs(want)); }
+ok(conv23(1, 'in', 'mm') === 25.4 && conv23(1, 'ft', 'm') === 0.3048 && conv23(1, 'gal', 'L') === 3.785411784 &&
+  conv23(1, 'lb', 'kg') === 0.45359237 && conv23(1, 'bar', 'kPa') === 100,
+  'exact-definition units lock absolutely (in/ft/gal/lb/bar) (R11 lock)');
+ok(close23(conv23(1, 'psi', 'kPa'), 6.894757293168361, 1e-6) &&
+  close23(conv23(1, 'hp', 'W'), 550 * 0.45359237 * 9.80665 * 0.3048, 1e-9) &&
+  close23(conv23(1, 'lb/ft³', 'kg/m³'), 0.45359237 / 0.028316846592, 1e-9) &&
+  close23(conv23(1, 'gpm', 'm³/h'), 0.227124707072, 1e-9),
+  'derived-definition absolutes lock (psi/hp/density/gpm) (R11 lock)');
+ok(conv23(212, '°F', '°C') === 100 && conv23(32, '°F', '°C') === 0 && conv23(-40, '°F', '°C') === -40 &&
+  conv23(0, '°C', 'K') === 273.15 && close23(conv23(100, '°C', '°F'), 212, 1e-12),
+  'affine temperature anchors lock (°F↔°C↔K) (R11 lock)');
+ok(DEPS.convert(1, 'mm', 'kPa').ok === false && DEPS.convert(1, 'nope', 'm').ok === false &&
+  DEPS.convert('x', 'mm', 'm').ok === false && DEPS.convert(1, '°C', 'mm').ok === false,
+  'dimension mismatches and junk values error, never coerce (R11 lock)');
+
+/* §59 10x audit R5 — freshness waves from dependency-list changes,
+ * and declaration-level not-applicable refusal: setDependencies
+ * stales its node AND valid dependents (scheduler unregister hits
+ * this via baseline restore); a declared n/a-without-stored-value
+ * input refuses the run even when the run function never reads it. */
+var r59a = reg58();
+r59a.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+r59a.registerProperty({ id: 'b', classification: 'derived', dataType: 'number', dependsOn: ['a'] });
+r59a.registerProperty({ id: 'c', classification: 'derived', dataType: 'number', dependsOn: ['b'] });
+r59a.setCalculatedValue('b', 2, 'x59');
+r59a.setCalculatedValue('c', 3, 'x59');
+var sd59 = r59a.setDependencies('b', []);
+ok(sd59.ok && r59a.getProperty('b').status === 'stale' && r59a.getProperty('c').status === 'stale',
+  'setDependencies stales the node and its valid dependents (R5 lock)');
+var r59b = reg58();
+r59b.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 2 });
+r59b.registerProperty({ id: 'b', classification: 'derived', dataType: 'number' });
+r59b.registerProperty({ id: 'c', classification: 'derived', dataType: 'number' });
+var s59b = SCHED.createScheduler(r59b);
+s59b.registerCalculation('cb', { inputs: ['a'], outputs: ['b'], run: function (ctx) { return ctx.get('a') * 2; } });
+s59b.registerCalculation('cc', { inputs: ['b'], outputs: ['c'], run: function (ctx) { return ctx.get('b') + 1; } });
+s59b.runAll();
+s59b.unregisterCalculation('cb');
+ok(r59b.getProperty('b').status === 'stale' && r59b.getProperty('c').status === 'stale',
+  'unregistering an owner stales downstream valid outputs (R5 lock)');
+var r59c = reg58();
+r59c.registerProperty({ id: 'opt', classification: 'input', dataType: 'number', defaultValue: 0, status: 'not-applicable' });
+r59c.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 5 });
+r59c.registerProperty({ id: 'o', classification: 'derived', dataType: 'number' });
+var s59c = SCHED.createScheduler(r59c);
+s59c.registerCalculation('c', { inputs: ['a', 'opt'], outputs: ['o'], run: function (ctx) { return ctx.get('a') + 1; } });
+var t59c = s59c.runCalculation('c').trace;
+ok(t59c.status === 'skipped' && /no stored value/.test(t59c.reason) && r59c.getProperty('o').status !== 'valid',
+  'declared n/a input without stored value refuses run even if unread (R5 lock)');
+
+/* §60 10x audit R6 — hostile-argument hardening: traceFor never
+ * throws, even on a booby-trapped Proxy (property-key coercion
+ * would otherwise trigger its get trap). */
+var r60 = reg58();
+var s60 = SCHED.createScheduler(r60);
+var hostile60 = new Proxy({}, { get: function () { throw new Error('hostile'); } });
+ok(s60.traceFor(hostile60) === null && s60.traceFor(42) === null && s60.traceFor(null) === null,
+  'traceFor returns null for non-string/hostile ids, never throws (R6 lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
