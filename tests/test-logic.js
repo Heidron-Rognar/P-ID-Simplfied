@@ -12,6 +12,7 @@ var CALC = require('../js/calc.js');
 var FLUIDS = require('../js/fluids.js');
 var SIM = require('../js/sim.js');
 var EQUIP = require('../js/equipment.js');
+var DEPS = require('../js/deps.js');
 
 var fails = 0, pass = 0;
 function ok(cond, msg) { if (cond) { pass++; } else { fails++; console.error('  FAIL: ' + msg); } }
@@ -795,6 +796,78 @@ ok(teeRunEntry && Math.abs(teeRunEntry.kFactor - 0.5) < 1e-9 &&
 var thetaTopo = SIM.detectTopology(thetaItems, thetaEls);
 ok(thetaTopo.kind === 'theta' && thetaTopo.branches.every(function (b) { return b.applyJunctionLoss === true; }),
   'parallel branch paths carry junction-end losses at both junctions');
+
+/* 10. dependency engine Phase 1 — property registry (js/deps.js) */
+var reg = DEPS.createRegistry();
+ok(DEPS.CLASSIFICATIONS.join(',') === 'input,derived,reference,constant' &&
+  DEPS.STATUSES.join(',') === 'valid,stale,missing,calculating,error,not-applicable',
+  'registry exposes the plan classifications and statuses');
+ok(reg.registerProperty({ id: 'demo.alpha', name: 'Alpha', classification: 'input',
+  dataType: 'number', unit: 'm3/h', value: 10, constraints: { min: 0 } }).ok,
+  'register an input property with unit and constraints');
+var alphaRec = reg.getProperty('demo.alpha');
+ok(alphaRec && alphaRec.classification === 'input' && alphaRec.unit === 'm3/h' &&
+  alphaRec.status === 'valid' && alphaRec.value === 10 && alphaRec.hasValue === true,
+  'registered property is retrievable with classification/unit/status/value');
+ok(!reg.registerProperty({ id: 'demo.alpha', classification: 'input' }).ok,
+  'duplicate property id is rejected');
+ok(!reg.registerProperty({ id: 'demo.bad', classification: 'bogus' }).ok,
+  'unknown classification is rejected');
+ok(!reg.registerProperty({ id: '', classification: 'input' }).ok &&
+  !reg.registerProperty({ id: '__proto__', classification: 'input' }).ok,
+  'empty and reserved property ids are rejected');
+var gammaReg = reg.registerProperty({ id: 'demo.gamma', classification: 'derived',
+  dataType: 'number', dependsOn: ['demo.alpha', 'demo.beta'] });
+ok(gammaReg.ok && gammaReg.property.status === 'missing' && gammaReg.property.hasValue === false &&
+  gammaReg.property.dependsOn.join(',') === 'demo.alpha,demo.beta',
+  'derived property without a value starts missing; dependsOn stored (existence is Phase 2)');
+var deltaReg = reg.registerProperty({ id: 'chiller.evaporator.delta_t',
+  name: 'Evaporator Temperature Difference', unit: 'K', classification: 'derived',
+  depends_on: ['chiller.actual.chwr', 'chiller.actual.chws'], calculation_id: 'chiller.evaporator.delta_t' });
+ok(deltaReg.ok && deltaReg.property.dependsOn.length === 2 &&
+  deltaReg.property.calculationId === 'chiller.evaporator.delta_t',
+  'plan §4 example shape registers (depends_on accepted, stored as dependsOn)');
+ok(!reg.registerProperty({ id: 'demo.self', classification: 'derived', dependsOn: ['demo.self'] }).ok,
+  'self-dependency is rejected at registration');
+ok(reg.setValue('demo.alpha', 20).ok && reg.getValue('demo.alpha') === 20 &&
+  reg.getProperty('demo.alpha').status === 'valid',
+  'setValue modifies an input and marks it valid');
+ok(!reg.setValue('demo.alpha', 'twenty').ok && reg.getValue('demo.alpha') === 20,
+  'type validation rejects a non-number and leaves the value unchanged');
+ok(!reg.setValue('demo.alpha', -1).ok && reg.getValue('demo.alpha') === 20,
+  'min constraint rejects an out-of-range value and leaves the value unchanged');
+ok(reg.validateValue('demo.alpha', 5).ok && !reg.validateValue('demo.alpha', -5).ok &&
+  reg.getValue('demo.alpha') === 20,
+  'validateValue checks without mutating');
+ok(reg.registerProperty({ id: 'demo.g', classification: 'constant', dataType: 'number', unit: 'm/s2', value: 9.80665 }).ok &&
+  !reg.setValue('demo.g', 9.81).ok && reg.getValue('demo.g') === 9.80665,
+  'constants are immutable after registration');
+ok(reg.registerProperty({ id: 'demo.beta', classification: 'input', dataType: 'number', defaultValue: 5 }).ok &&
+  reg.getValue('demo.beta') === 5 && reg.getProperty('demo.beta').hasValue === false,
+  'defaultValue supplies the value before any setValue');
+ok(reg.setValue('demo.beta', 7).ok && reg.resetValue('demo.beta').ok && reg.getValue('demo.beta') === 5,
+  'resetValue restores the default');
+ok(reg.registerProperty({ id: 'demo.density', classification: 'reference', dataType: 'number', unit: 'kg/m3', value: 998.2 }).ok &&
+  reg.getProperty('demo.density').classification === 'reference',
+  'reference properties register (property-library values)');
+ok(reg.registerProperty({ id: 'demo.mode', classification: 'input', dataType: 'string',
+  value: 'manual', constraints: { enum: ['manual', 'solve'] } }).ok &&
+  !reg.setValue('demo.mode', 'auto').ok && reg.getValue('demo.mode') === 'manual',
+  'enum constraint restricts string values');
+ok(reg.setStatus('demo.gamma', 'stale').ok && reg.getProperty('demo.gamma').status === 'stale' &&
+  !reg.setStatus('demo.gamma', 'bogus').ok,
+  'statuses are settable within the plan enum only');
+var alphaCopy = reg.getProperty('demo.alpha');
+alphaCopy.value = 999; alphaCopy.dependsOn.push('demo.hack');
+ok(reg.getValue('demo.alpha') === 20 && reg.getProperty('demo.alpha').dependsOn.length === 0,
+  'registry returns copies — mutating a copy does not corrupt stored state');
+ok(reg.unregisterProperty('demo.gamma').ok && reg.getProperty('demo.gamma') === null &&
+  !reg.setValue('demo.gamma', 1).ok && !reg.getValue('demo.unknown'),
+  'unregistered/unknown properties cannot be read or written');
+var reg2 = DEPS.createRegistry();
+ok(!reg2.hasProperty('demo.alpha') && reg2.listProperties().length === 0 &&
+  reg.listProperties('input').length === 3,
+  'registries are independent instances; listProperties filters by classification');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

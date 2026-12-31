@@ -312,3 +312,40 @@ Phase 4, no canvas changes beyond status display in Phase 4.
    commit `022c9fb`; line references may drift. The `duplicate()`
    `eng`-loss wart (§4) and DOM-resident scenario inputs (§3) are
    documented, not fixed, in Phase 0.
+
+---
+
+## Addendum — Phase 1 gate review and implementation (2026-12-30)
+
+Before coding Phase 1, the §6–§7 proposals were re-reviewed against
+`DEPENDENCY_ENGINE_PLAN.md` and repo idioms. Seven modifications were
+adopted and built in (`js/deps.js`, Phase 1):
+
+1. **Error style**: mutations return `{ok:true,…}` / `{ok:false,error}`
+   (repo idiom, cf. `PID_FLUIDS.properties`) instead of throwing.
+2. **Registry factory**: `PID_DEPS.createRegistry()` returns an
+   independent registry (tests, and later one per drawing) rather
+   than a module singleton.
+3. **Plan §4 spelling**: registration accepts `depends_on` /
+   `calculation_id`, stored canonically as `dependsOn`/`calculationId`.
+4. **Opaque IDs**: the core validates non-empty unique strings
+   (prototype-polluting ids rejected) but hardcodes no uid scheme —
+   instance namespacing is the Phase 4 adapter's decision (§6.3).
+5. **Constants immutable**: `setValue` on a `constant` is rejected;
+   constants are fixed at registration (plan §2).
+6. **Initial status**: a derived property without a value/default
+   starts `missing`; `stale` is reserved for invalidation of a
+   previously valid value (Phase 2/3), never an initial state.
+7. **Self-dependency rejected** at registration; dependency
+   *existence* is not enforced until the Phase 2 graph.
+
+The §9 naming question is resolved: `js/deps.js` (`PID_DEPS`).
+Phase 1 implements the registry only — register/get/set/validate/
+reset/unregister/list, classifications, units, constraints
+(min/max/enum), statuses, `dependsOn` metadata. No graph traversal,
+no scheduler, no app wiring and no HVAC logic (plan §9). Tests:
+Section 10 of `tests/test-logic.js` (22 checks; suite 128 → 150).
+No engineering formulas or defaults were introduced, so
+`Formula.md`/`Assumptions.md` are unchanged; `Research.md`
+classifications are unchanged (the registry now enforces them in
+code). Next: Phase 2 (dependency graph).

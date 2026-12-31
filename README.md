@@ -387,6 +387,7 @@ js/calc.js         engineering-calc helpers (PID_CALC: velocity, Reynolds, Haala
 js/fluids.js       working-fluid properties (PID_FLUIDS: water table today; glycol etc. await CoolProp)
 js/sim.js          live-sim demonstrator core (PID_SIM: single-circuit parametric pipe hydraulics)
 js/equipment.js    engineering component data + evaluation (PID_EQUIPMENT: chiller/pumps/tower/FCU/AHU/ACU/valves/strainer/accessories)
+js/deps.js         dependency engine Phase 1 — property registry (PID_DEPS: classified, validated, statused properties; graph/scheduler/app wiring in later phases)
 Formula.md         living register of every calculation formula (update with any calc change — AGENTS.md §4)
 Assumptions.md     living register of every calculation assumption and default value (update with any calc change)
 Research.md  every property classified User Input / Affected / Constant with dependencies + stale-risk map (Room→…→Tower)
