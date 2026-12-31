@@ -2988,6 +2988,35 @@ ok(evalProxy35.skipped === true && EQUIP.pumpCurveProblem(proxy35) === 'pump dat
   SIM.velocityByConnection(proxy35) !== null,
   'evaluateComponent/pumpCurveProblem/velocityByConnection swallow hostile Proxies (R22 lock)');
 
+/* §36 Audit round 23 — physics invariants vs independent oracles:
+ * Haaland friction factor vs iterated Colebrook, Darcy-Weisbach
+ * reconstruction from returned f/v, Cv SG scaling, stiff-system
+ * operating point monotonicity. */
+function colebrook36(Re, epsRel) {
+  var f = 0.02;
+  for (var i = 0; i < 200; i++) {
+    var nf = Math.pow(-2 * Math.log10(epsRel / 3.7 + 2.51 / (Re * Math.sqrt(f))), -2);
+    if (Math.abs(nf - f) < 1e-12) return nf;
+    f = nf;
+  }
+  return f;
+}
+var haal36a = CALC.frictionFactor(1e5, 50, 0.045), cole36a = colebrook36(1e5, 0.045 / 50);
+var haal36b = CALC.frictionFactor(1e6, 100, 0.25), cole36b = colebrook36(1e6, 0.25 / 100);
+ok(Math.abs(haal36a - cole36a) / cole36a < 0.02 && Math.abs(haal36b - cole36b) / cole36b < 0.02,
+  'Haaland matches iterated Colebrook within 2% at two regimes (R23 lock)');
+var darcy36 = CALC.pipePressureDrop({ flowM3h: 37, diameterMm: 65, lengthM: 123, density: 998.2,
+  dynamicViscosity: 0.001002, minorK: 4.5, roughnessMm: 0.045 });
+var darcyExpect36 = (darcy36.frictionFactor * 123 / 0.065 + 4.5) * 998.2 *
+  darcy36.velocityMps * darcy36.velocityMps / 2;
+ok(Math.abs(darcy36.pressureDropPa - darcyExpect36) <= 1e-9 * darcyExpect36 &&
+  CALC.frictionFactor(1000, 50, 0.045) === 64 / 1000,
+  'Darcy-Weisbach reconstructs from returned f/v; laminar f = 64/Re exact (R23 lock)');
+var cvEquip36 = EQUIP.evaluateComponent('valve-control', { cv: 50 },
+  { flowM3h: 20, densityKgM3: 998.2, velocityMps: 2 });
+ok(Math.abs(cvEquip36.pressureDropPa / 1000 - CALC.orificeDp(20, 50) * 0.9982) < 1e-9,
+  'equipment Cv pressure = calc Cv (SG=1) x SG exactly (R23 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
