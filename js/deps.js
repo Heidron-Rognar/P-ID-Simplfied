@@ -9,8 +9,9 @@
  *     data type, engineering unit and classification
  *     (input / derived / reference / constant — plan §2; a stored
  *     default is a user-editable Input, never automatically Constant)
- *   - values + defaults, per-property validation (data type and
- *     min/max/enum constraints)
+ *   - values + defaults, per-property validation (data type, deep
+ *     plain-data shape, and min/max/enum constraints; constants
+ *     cannot be changed, reset, or unregistered)
  *   - statuses (valid / stale / missing / calculating / error /
  *     not-applicable); a derived property registered without a value
  *     starts 'missing' — 'stale' is reserved for invalidation of a
@@ -54,9 +55,20 @@
     return 'unknown data type';
   }
 
+  function enumHas(enumArr, value) {
+    if (enumArr.indexOf(value) >= 0) return true;
+    if (value !== null && typeof value === 'object') {
+      var sv = JSON.stringify(value);
+      return enumArr.some(function (e) {
+        return e !== null && typeof e === 'object' && JSON.stringify(e) === sv;
+      });
+    }
+    return false;
+  }
+
   function constraintProblem(value, constraints) {
     if (!constraints) return null;
-    if (Array.isArray(constraints.enum) && constraints.enum.indexOf(value) < 0) {
+    if (Array.isArray(constraints.enum) && !enumHas(constraints.enum, value)) {
       return 'value is not one of the allowed enum values';
     }
     if (typeof value === 'number') {
@@ -66,11 +78,44 @@
     return null;
   }
 
+  /* Deep plain-data shape: the registry stores values by JSON-cloning,
+   * so anything JSON cannot represent faithfully (non-finite numbers,
+   * undefined/function/symbol/bigint members, class instances such as
+   * Date, circular structures, sparse holes) is rejected here instead
+   * of being silently mangled into nulls, dropped keys, or strings. */
+  function plainDataProblem(value, seen) {
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') return null;
+    if (typeof value === 'number') return Number.isFinite(value) ? null : 'numbers must be finite';
+    if (Array.isArray(value)) {
+      if (seen.indexOf(value) >= 0) return 'circular references are not allowed';
+      seen.push(value);
+      for (var i = 0; i < value.length; i++) {
+        var ap = plainDataProblem(value[i], seen);
+        if (ap) { seen.pop(); return ap; }
+      }
+      seen.pop();
+      return null;
+    }
+    if (typeof value === 'object') {
+      var proto = Object.getPrototypeOf(value);
+      if (proto !== Object.prototype && proto !== null) return 'objects must be plain data';
+      if (seen.indexOf(value) >= 0) return 'circular references are not allowed';
+      seen.push(value);
+      var keys = Object.keys(value);
+      for (var j = 0; j < keys.length; j++) {
+        var op = plainDataProblem(value[keys[j]], seen);
+        if (op) { seen.pop(); return op; }
+      }
+      seen.pop();
+      return null;
+    }
+    return 'unsupported value type: ' + typeof value;
+  }
+
   function valueProblem(value, dataType, constraints) {
     if (value === undefined) return 'value must not be undefined (omit it instead)';
-    if (value !== null && typeof value === 'object') {
-      try { JSON.stringify(value); } catch (e) { return 'value must be plain data (no circular references)'; }
-    }
+    var plainProblem = plainDataProblem(value, []);
+    if (plainProblem) return plainProblem;
     return typeProblem(value, dataType) || constraintProblem(value, constraints);
   }
 
@@ -243,6 +288,9 @@
 
     function unregisterProperty(id) {
       if (!props[id]) return { ok: false, error: 'unknown property "' + id + '"' };
+      if (props[id].classification === 'constant') {
+        return { ok: false, error: 'property "' + id + '" is a constant and cannot be unregistered' };
+      }
       delete props[id];
       order.splice(order.indexOf(id), 1);
       return { ok: true };

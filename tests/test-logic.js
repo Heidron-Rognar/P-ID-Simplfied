@@ -954,5 +954,27 @@ ok(reg.registerProperty({ id: 'demo.emptystr', classification: 'input', dataType
   reg.setValue('demo.emptystr', '').ok && reg.getValue('demo.emptystr') === '',
   'empty string round-trips as a valid value');
 
+/* 10f. Phase 1 brutally-honest audit locks (2026-12-30): silent-corruption class */
+var regDeep = DEPS.createRegistry();
+ok(regDeep.registerProperty({ id: 'deep.o', classification: 'input', dataType: 'object', value: { a: 1 } }).ok,
+  'plain nested object registers');
+ok(!regDeep.setValue('deep.o', { a: NaN }).ok && regDeep.getValue('deep.o').a === 1,
+  'nested NaN is rejected — never silently stored as null');
+ok(!regDeep.setValue('deep.o', { a: undefined }).ok &&
+  !regDeep.setValue('deep.o', { f: function () { return 1; } }).ok,
+  'nested undefined/function members are rejected, not silently dropped');
+ok(!regDeep.setValue('deep.o', new Date()).ok,
+  'non-plain objects (Date) are rejected instead of being mangled to strings');
+ok(!regDeep.registerProperty({ id: 'deep.arr', classification: 'input', dataType: 'array', value: [1, Infinity] }).ok,
+  'non-finite numbers inside arrays are rejected at registration');
+ok(regDeep.registerProperty({ id: 'deep.enum', classification: 'input', dataType: 'object', value: { mode: 'a' },
+  constraints: { enum: [{ mode: 'a' }] } }).ok &&
+  regDeep.validateValue('deep.enum', { mode: 'a' }).ok &&
+  !regDeep.validateValue('deep.enum', { mode: 'b' }).ok,
+  'object enum entries match by deep equality, not reference');
+ok(regDeep.registerProperty({ id: 'deep.g', classification: 'constant', dataType: 'number', value: 9.80665 }).ok &&
+  !regDeep.unregisterProperty('deep.g').ok && regDeep.hasProperty('deep.g'),
+  'constants cannot be unregistered');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
