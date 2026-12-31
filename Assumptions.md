@@ -554,6 +554,21 @@ tightened (all failures explicit, never silent substitution):
 
 ## A44. Phase 4 slice 1 — drawing adapter and port-property scheme (2026-12-31)
 
+*Addendum (He-Lite review, PR #38):* port role/label tables are
+null-prototype (ids like `constructor`/`toString` stay plain labels);
+id parsing is canonical (re-encoding must reproduce the segment —
+hand-written `%u0041`-style ids parse to null). The editor mints a
+drawing-generation id (`drawing-N`) on `loadJSON`/`clearAll` and
+carries it in undo snapshots; `refresh()` clears + re-registers when
+the identity changes, so undo across a load cannot leak the other
+drawing's values through recycled port ids. Accepted residual:
+registry values do not survive drawing replacement or
+element-deletion-then-undo (ports re-register empty) — structural
+presence resyncs only until the inspector-sync slice defines value
+snapshot semantics. Refresh cost is O(ports) per `onChange`
+(~4.5 ms at 1,000 elements measured) with zero registry churn when
+topology is unchanged. Locks §64.
+
 - **One registry + scheduler per drawing**, owned by
   `js/adapter.js` (`PID_ADAPTER.createAdapter`, duck-typed editor
   `{elements, portsFor}`). The canvas/sim contain no engine logic;

@@ -45,5 +45,16 @@ iteration, signature verified against registry state and
 invalidated on any partial failure. Locks §63. H10 (hostile
 `editor.elements` getter) already degraded to `{ok:false}` by design.
 
+**He-Lite review (Gemini, PR #38):** verdict OK-to-merge as slice 1
+after fixing: prototype-key port labels (`constructor`/`toString`
+hit `Object.prototype` in the role tables — null-prototype now);
+cross-drawing value leak (load A → load B → set value → Undo put
+B's value on A's port — drawing-generation id + clear-on-refresh-
+identity-change now); accepted residuals (values lost on
+delete-then-undo / drawing replacement; ~4.5 ms/refresh at 1,000
+elements; non-canonical hand-written ids now parse to null).
+Locks §64. Gemini reported no user-visible breakage; file load,
+autosave restore, Clear and Undo port counts verified in Chromium.
+
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

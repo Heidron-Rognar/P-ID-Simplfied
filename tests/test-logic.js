@@ -4182,5 +4182,48 @@ ok(load63g.ok === false && ref63g.ok && ref63g.unchanged === false &&
   ad63g.getPortProperty('elA', 'out') !== null && ad63g.getPortProperty('elB', 'out') === null,
   'mid-apply loadDrawing failure invalidates the signature; next refresh repairs the attached drawing (He-1 H8 lock)');
 
+/* §64 He-Lite review of PR #38 (Gemini): prototype-key port labels,
+ * non-canonical id parsing, and cross-drawing value leak through
+ * undo. Fix: null-prototype role tables, canonical re-encode check
+ * in parse, and a drawing-generation id ('drawing-N') minted by
+ * loadJSON/clearAll, carried by undo snapshots; refresh() clears
+ * when the identity changes. Accepted residual: values do NOT
+ * survive element deletion-then-undo or drawing replacement
+ * (ports re-register empty) — structural resync only, until the
+ * inspector-sync slice gives registry values snapshot semantics. */
+ok(ADAPTER.portRole('constructor') === 'port' && ADAPTER.portRole('toString') === 'port' &&
+  ADAPTER.portRole('__proto__') === 'port' &&
+  ADAPTER.portLabel('chiller', 'constructor').label === 'constructor' &&
+  ADAPTER.portLabel('chiller', 'toString').role === 'port' &&
+  ADAPTER.portLabel('constructor', 'out').label === 'out',
+  'prototype-key port ids yield plain labels/roles, never function code (He-Lite finding 1 lock)');
+ok(ADAPTER.parsePortPropertyId('port:%u0041:in') === null &&
+  ADAPTER.parsePortPropertyId('port:%41:in') === null &&
+  ADAPTER.parsePortPropertyId(ADAPTER.portPropertyId('el\ud800x', 'in')) !== null &&
+  ADAPTER.parsePortPropertyId(ADAPTER.portPropertyId('el1', 'a:b')) !== null,
+  'non-canonical hand-written ids parse to null; generator-produced ids (incl. %u fallback) still parse (He-Lite nit lock)');
+var ed64 = makeEditorHarness();
+ed64.loadJSON({ elements: [{ uid: 'el1', symbolId: 'chiller', x: 0, y: 0 }], connections: [], texts: [], dimensions: [] });
+var drawingA64 = ed64.drawingId;
+var ad64 = ADAPTER.createAdapter();
+ad64.attach(ed64);
+ad64.registry.setValue(ADAPTER.portPropertyId('el1', 'out'), 7); /* drawing A value (console-style; UI writes land in a later slice) */
+ed64.loadJSON({ elements: [{ uid: 'el1', symbolId: 'chiller', x: 5, y: 5 }], connections: [], texts: [], dimensions: [] });
+ad64.loadDrawing(ed64); /* app load path */
+var clearedOnLoad64 = !ad64.getPortProperty('el1', 'out').hasValue;
+ad64.registry.setValue(ADAPTER.portPropertyId('el1', 'out'), 9); /* drawing B value under the recycled id */
+ed64.undo(); /* restores drawing A model + identity; harness onChange is a stub, app would refresh via onChange */
+var ref64 = ad64.refresh();
+ok(typeof drawingA64 === 'string' && ed64.drawingId === drawingA64 && clearedOnLoad64 &&
+  ref64.ok && ref64.cleared === true &&
+  ad64.getPortProperty('el1', 'out') !== null && ad64.getPortProperty('el1', 'out').hasValue === false,
+  'undo across a load does not leak drawing B values into drawing A (drawing-generation clear, He-Lite finding 2 lock)');
+ad64.registry.setValue(ADAPTER.portPropertyId('el1', 'out'), 3);
+ed64.elements.push({ uid: 'el2', symbolId: 'tee', x: 0, y: 0, w: 80, h: 80 });
+var ref64b = ad64.refresh();
+ok(ref64b.ok && ref64b.cleared !== true && ad64.registry.getValue(ADAPTER.portPropertyId('el1', 'out')) === 3 &&
+  ad64.getPortProperty('el2', 'branch') !== null,
+  'same-drawing refresh keeps values (drawing identity unchanged, diff path)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

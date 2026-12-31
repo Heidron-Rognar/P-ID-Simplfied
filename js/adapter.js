@@ -105,6 +105,10 @@
     for (var i = 1; i < parts.length; i++) {
       var d = decSeg(parts[i]);
       if (d === null) return null;
+      /* Canonical form only (He-Lite nit): 'port:%u0041:x' decodes to
+       * uid 'A' but is not an id encSeg would ever produce — junk
+       * hand-written ids parse to null, generated ids always pass. */
+      if (encSeg(d) !== parts[i]) return null;
       segs.push(d);
     }
     return segs;
@@ -129,14 +133,17 @@
   /* Port role/label conventions (Research §5/§11). Generic names map
    * to a role; the chiller evaporator-side ports carry the CHWS/CHWR
    * labels (out = supply leaving the evaporator, in = return). */
-  var PORT_ROLES = {
+  /* Null-prototype tables (He-Lite finding 1): with plain object
+   * literals, port ids like 'constructor'/'toString' resolve through
+   * Object.prototype and produce function-code roles/labels. */
+  var PORT_ROLES = Object.assign(Object.create(null), {
     suction: 'suction', discharge: 'discharge', supply: 'supply', return: 'return',
     inlet: 'inlet', outlet: 'outlet', in: 'inlet', out: 'outlet'
-  };
-  var CHILLER_PORT_PRESETS = {
+  });
+  var CHILLER_PORT_PRESETS = Object.assign(Object.create(null), {
     in: { label: 'CHWR', role: 'return' },
     out: { label: 'CHWS', role: 'supply' }
-  };
+  });
   function portRole(portId) { return PORT_ROLES[portId] || 'port'; }
   function portLabel(symbolId, portId) {
     if (symbolId === 'chiller' && CHILLER_PORT_PRESETS[portId]) {
@@ -169,6 +176,22 @@
 
     var attachedEditor = null;
     var lastSignature = null;
+    var lastDrawingId = null;
+
+    /* Editor drawing-generation id ('drawing-N', Phase 4 A44
+     * addendum): changes on loadJSON/clearAll and is carried by
+     * undo snapshots, so refresh() can tell "same drawing edited"
+     * from "a different drawing restored" even when port ids and
+     * meta are identical — the latter must CLEAR, or values set
+     * under drawing B leak into drawing A through the undo stack
+     * (He-Lite finding 2). Editors without the field (tests, old
+     * shells) simply never trigger the clear path. */
+    function editorDrawingId(ed) {
+      try {
+        var v = ed ? ed.drawingId : null;
+        return (typeof v === 'string' && v) ? v : null;
+      } catch (e) { return null; }
+    }
 
     function fail(error) { return { ok: false, error: error }; }
 
@@ -322,23 +345,35 @@
          * H5/H8): after a partial failure the signature must not
          * suppress the next refresh's repair pass. */
         lastSignature = failures ? null : desired.signature;
+        lastDrawingId = editorDrawingId(drawing);
         return { ok: true, cleared: true, registered: Object.keys(desired.defs),
           skipped: skipped };
       } catch (e) {
         lastSignature = null;
+        lastDrawingId = null;
         return fail('adapter loadDrawing failed: ' + (e && e.message ? e.message : e));
       }
     }
 
     /* Same-drawing resync (edits, undo/redo snapshot restores):
-     * diff-based, signature-guarded so drag-time onChange bursts
-     * with unchanged topology cost one stringify. */
+     * diff-based and signature-guarded: the desired set and its
+     * sorted signature are recomputed on every refresh, so a drag
+     * burst costs O(ports) work per onChange (measured ~4.5 ms at
+     * 1,000 elements, He-Lite) but produces zero registry churn
+     * when topology is unchanged. */
     function refresh() {
       if (!usable) return fail('adapter has no usable registry');
       if (!attachedEditor) return fail('adapter is not attached to an editor');
       /* Runs inside the editor's onChange chain — must never throw
        * into an editor mutation (QA-hardening rule for shell hooks). */
       try {
+        var did = editorDrawingId(attachedEditor);
+        if (did && lastDrawingId && did !== lastDrawingId) {
+          /* Drawing identity changed under us (load or undo/redo
+           * across a load): clear-then-register, never diff. */
+          return loadDrawing(attachedEditor);
+        }
+        if (did && !lastDrawingId) lastDrawingId = did;
         var desired = desiredPorts(attachedEditor.elements, portsForOf(attachedEditor, null));
         if (desired.signature === lastSignature && signatureMatchesRegistry(desired)) {
           return { ok: true, unchanged: true, registered: Object.keys(desired.defs), skipped: desired.skipped };
@@ -346,9 +381,11 @@
         var skipped = desired.skipped.slice();
         var failures = applyDefs(desired, false, skipped);
         lastSignature = failures ? null : desired.signature;
+        if (did) lastDrawingId = did;
         return { ok: true, unchanged: false, registered: Object.keys(desired.defs), skipped: skipped };
       } catch (e) {
         lastSignature = null;
+        lastDrawingId = null;
         return fail('adapter refresh failed: ' + (e && e.message ? e.message : e));
       }
     }
@@ -358,7 +395,7 @@
       attachedEditor = editor;
       return loadDrawing(editor);
     }
-    function detach() { attachedEditor = null; lastSignature = null; }
+    function detach() { attachedEditor = null; lastSignature = null; lastDrawingId = null; }
 
     function portProperties() {
       if (!usable) return [];
