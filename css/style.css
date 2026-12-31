@@ -3,7 +3,7 @@
   --panel: #f4f1e7;
   --panel-2: #ebe7da;
   --ink: #38362f;
-  --muted: #777164;
+  --muted: #6a6455; /* darkened for AA contrast on --panel (Sonnet Low) */
   --line: #c9c2b0;
   --accent: #d9951e;
   --accent-weak: #f6e4ad;
@@ -314,4 +314,8 @@ body.has-selection .inspector-panel { display: flex; }
   .inspector-panel { display: none !important; }
   .topbar { gap: 8px; padding: 0 8px; }
   .view-opts { gap: 7px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

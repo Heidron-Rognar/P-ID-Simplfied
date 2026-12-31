@@ -151,3 +151,50 @@ each was fixed. Read before touching editor duplicate/undo/load paths.
   silently. Fix: dashed '?' placeholder, still selectable. Load
   side (80×80 + warning) locked in §13B; render path is DOM-only.
   Inspector guard: batch C.
+
+## Sonnet tertiary audit batch C (2026-12-31, §13C) — shell: exports, animation, keyboard, type reset
+
+- **F02 Type change inherited previous type's values.** Symptom:
+  switching a component type kept old `eng` numerics (seeded only
+  when absent); `valuesFor` overlaid them onto the new type's
+  defaults. Fix: handler resets `el.eng` via
+  `EQUIP.defaultValues(newType)` (deep copy, batch A); auto/none
+  delete `el.eng`. Lock: §13C (mechanism; handler is DOM-only).
+  Commit: this commit.
+- **F08 Exports were viewport-only.** Symptom: SVG export forced
+  1200×800 with the live pan/zoom transform baked in; PNG stretched
+  to a fixed 1600×1067 canvas; print showed the current view.
+  Fix: `exportSVG` drops the viewport transform and spans content
+  bounds (rotation-aware; width 1600, height by aspect); PNG
+  rasterises at natural size with `onerror` + object-URL revoke;
+  `beforeprint` fits the drawing, `afterprint` restores the view.
+  Lock: §13C. Commit: this commit.
+- **Animation direction used drawing order (F11).** `simTick` used
+  velocity magnitude + `conn.reversed`. Fix: solved
+  `flowSignsByConnection` (batch A, A39) drives direction; manual
+  reverse-arrow is fallback only. DOM-only, no headless lock.
+- **Per-pointermove full recompute (Medium).** `updateStatus` →
+  `refreshLiveSim` ran `computeSystem` on every drag move event.
+  Fix: rAF coalescing wrapper (`refreshLiveSimNow` body
+  unchanged). DOM-only.
+- **Keyboard guards (Lows).** Ctrl+Shift+Z triggered undo (key
+  lowercased); Ctrl+R/+/-/arrows fired alongside browser
+  shortcuts; Escape nulled `_drag`, stranding mid-drag state.
+  Fix: Shift+Z = redo; ctrl/meta guards on r/±/arrows; Escape
+  calls `cancelDrag()` (batch B). Arrow nudges and Ctrl+D /
+  toolbar duplicate now act on the whole selection
+  (`duplicateSelection`, one undo step, via new `_insertElement`
+  core — `addElement` semantics unchanged). Lock: §13C.
+- **Unknown-symbol inspector crash (F20, app half).** Inspector
+  dereferenced `sym.name`/`sym.desc` unguarded. Fix: guarded with
+  placeholder text + `escapeHtml`. DOM-only.
+- **Symbol scripts unversioned (F25, Low).** symbols/legacy/
+  equinor/iso scripts had no `?v=` while CSS/JS cache 1h+SWR.
+  Fix: `?v=20261231-tertiary-v2` on all edited scripts + symbols.
+- **Flow slider max 50 m³/h (Low).** Raised to 200.
+- **Contrast + reduced motion (Lows).** `--muted` darkened
+  (#777164 → #6a6455); `prefers-reduced-motion` CSS added and
+  `simTick` no longer advances dash offsets under it.
+- **README deploy wording (Hydrogen OPEN-09).** Root-deploy
+  instructions were stale vs `public-assets/`. Both paragraphs
+  updated; the suite sync test guards drift. Commit: this commit.

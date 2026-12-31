@@ -2075,5 +2075,55 @@ ok(unkEd13.elements.length === 1 && unkEd13.elements[0].w === 80 && /unknown sym
   Array.isArray(unkPorts13) && unkPorts13.length === 0,
   'unknown-symbol elements load as placeholders with a warning; portsFor stays safe (Sonnet F20)');
 
+
+/* 13C. Sonnet tertiary audit batch C — whole-selection duplicate, whole-drawing export, type-reset mechanism. */
+function editorStub13C() {
+  var ed = Object.create(Editor.prototype);
+  ed.elements = []; ed.connections = []; ed.texts = []; ed.dimensions = [];
+  ed._uid = 1; ed._connUid = 1; ed._textUid = 1; ed._dimensionUid = 1;
+  ed.selectedId = null; ed.selectedIds = [];
+  ed.snap = false; ed.gridSize = 10; ed._undo = []; ed._redo = [];
+  ed.view = { x: 0, y: 0, zoom: 1 }; ed.sheetScale = 50; ed.scaleMmPerUnit = null;
+  ed.render = function () {}; ed.onChange = function () {}; ed.onSelect = function () {}; ed.onStatus = function () {};
+  ed.select = function () {}; ed.fit = function () {};
+  return ed;
+}
+var dupSelEd13 = editorStub13C();
+dupSelEd13.elements = [{ uid: 'a', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0, tag: 'A', label: 'A' },
+                       { uid: 'b', symbolId: 'globe-valve', x: 100, y: 0, w: 80, h: 80, rotation: 0, tag: 'B', label: 'B' }];
+dupSelEd13.selectedIds = ['a', 'b'];
+dupSelEd13.duplicateSelection();
+ok(dupSelEd13.elements.length === 4 && dupSelEd13.selectedIds.length === 2 &&
+  dupSelEd13._undo.length === 1 &&
+  dupSelEd13.elements[2].x === 20 && dupSelEd13.elements[3].x === 120 &&
+  dupSelEd13.elements[2].uid !== 'a' && dupSelEd13.elements[3].uid !== 'b',
+  'duplicateSelection copies every selected element in one undo step (Sonnet E9)');
+var expAttrs13 = {}, expVpRemoved13 = false;
+var expClone13 = {
+  setAttribute: function (k, v) { expAttrs13[k] = v; },
+  querySelector: function (sel) {
+    return sel === '#pid-viewport'
+      ? { removeAttribute: function (n) { if (n === 'transform') expVpRemoved13 = true; } }
+      : { remove: function () {} };
+  },
+  querySelectorAll: function () { return []; }
+};
+var expEd13 = editorStub13C();
+expEd13.svg = { cloneNode: function () { return expClone13; } };
+expEd13.elements = [{ uid: 'a', symbolId: 'gate-valve', x: 100, y: 100, w: 200, h: 100, rotation: 90, tag: '', label: '' }];
+var savedXml13 = global.XMLSerializer;
+global.XMLSerializer = function () { this.serializeToString = function () { return '<svg/>'; }; };
+expEd13.exportSVG();
+if (savedXml13 === undefined) delete global.XMLSerializer; else global.XMLSerializer = savedXml13;
+var vbParts13 = String(expAttrs13.viewBox || '').split(/\s+/).map(Number);
+ok(expVpRemoved13 && vbParts13.length === 4 &&
+  Math.abs(vbParts13[0] - 110) < 0.5 && Math.abs(vbParts13[1] - 10) < 0.5 &&
+  Math.abs(vbParts13[2] - 180) < 0.5 && Math.abs(vbParts13[3] - 280) < 0.5 &&
+  expAttrs13.width === '1600' && Math.abs(+expAttrs13.height - 2489) < 2,
+  'SVG export spans rotated content bounds with the viewport transform removed (Sonnet F08)');
+var resetVals13 = EQUIP.valuesFor({ symbolId: 'strainer', engType: 'strainer', eng: EQUIP.defaultValues('strainer') });
+ok(resetVals13.values.kFactor === 3,
+  'type change seeds the new type defaults via defaultValues (handler mechanism, Sonnet F02)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

@@ -141,7 +141,7 @@
   $('btn-undo').onclick = function () { editor.undo(); };
   $('btn-redo').onclick = function () { editor.redo(); };
   $('btn-rotate').onclick = function () { editor.rotateSelected(); };
-  $('btn-duplicate').onclick = function () { editor.duplicate(editor.selectedId); };
+  $('btn-duplicate').onclick = function () { editor.duplicateSelection(); };
   $('btn-delete').onclick = deleteSelection;
   $('btn-text').onclick = function () {
     editor._placement = null; editor._dimensionPlacement = null; editor._dimensionHoverConnId = null; editor._dnPlacement = false;
@@ -171,13 +171,20 @@
     closeSettingsMenu();
     var svgText = editor.exportSVG();
     var img = new Image();
+    img.onerror = function () { setStatus('PNG export failed — the rasteriser rejected the SVG. Try SVG export instead.'); };
     img.onload = function () {
+      /* Rasterise at the SVG's own size (content bounds, F08) —
+       * never stretch to a fixed 1600x1067 canvas. */
+      var w = img.naturalWidth || 1600, h = img.naturalHeight || 1067;
       var c = document.createElement('canvas');
-      c.width = 1600; c.height = 1067;
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
       c.toBlob(function (b) {
+        if (!b) { setStatus('PNG export failed.'); return; }
+        var url = URL.createObjectURL(b);
         var a = document.createElement('a');
-        a.href = URL.createObjectURL(b); a.download = 'pid-drawing.png'; a.click();
+        a.href = url; a.download = 'pid-drawing.png'; a.click();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
       });
     };
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText);
@@ -187,6 +194,19 @@
     setStatus('In the print dialog, choose “Save as PDF” to export the sheet.');
     window.print();
   };
+  /* Print the whole drawing, not the current pan/zoom (F08):
+   * fit before printing, restore the user's view afterwards. */
+  var viewBeforePrint = null;
+  window.addEventListener('beforeprint', function () {
+    viewBeforePrint = { x: editor.view.x, y: editor.view.y, zoom: editor.view.zoom };
+    editor.fit();
+  });
+  window.addEventListener('afterprint', function () {
+    if (!viewBeforePrint) return;
+    editor.view.x = viewBeforePrint.x; editor.view.y = viewBeforePrint.y; editor.view.zoom = viewBeforePrint.zoom;
+    viewBeforePrint = null;
+    editor._applyView();
+  });
   $('btn-save').onclick = function () { closeSettingsMenu(); download('pid-drawing.json', JSON.stringify(editor.toJSON(), null, 2), 'application/json'); };
   $('btn-load').onclick = function () { closeSettingsMenu(); $('file-load').click(); };
   $('file-load').addEventListener('change', function (e) {
@@ -206,10 +226,19 @@
   $('arrow-size').addEventListener('input', function (e) { editor.setFlowArrowSize(e.target.value); });
 
   /* ---------- live simulation demonstrator (Phase 1-2 slice) ---------- */
-  var simLive = false, simRaf = null, simLastTs = 0, simOffsets = {}, simVelocities = {}, lastSystem = null;
+  var simLive = false, simRaf = null, simLastTs = 0, simOffsets = {}, simVelocities = {}, simFlowSigns = {}, lastSystem = null;
+  var reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   var SIM_IDLE_TEXT = $('sim-readout').textContent;
   function simFmt(n, digits) { return Number(n).toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits }); }
+  /* Coalesce bursts (drag pointermove fires onChange per move)
+   * into one compute per animation frame instead of per event. */
+  var simRefreshQueued = false;
   function refreshLiveSim() {
+    if (!simLive || simRefreshQueued) return;
+    simRefreshQueued = true;
+    requestAnimationFrame(function () { simRefreshQueued = false; refreshLiveSimNow(); });
+  }
+  function refreshLiveSimNow() {
     if (!simLive) return;
     var scaleDefault = !(Number.isFinite(+editor.scaleMmPerUnit) && +editor.scaleMmPerUnit > 0);
     var items = editor.connections.map(function (c) {
@@ -233,7 +262,7 @@
     var result = system.pipe;
     var readout = $('sim-readout');
     if (!system.ok) {
-      simVelocities = {};
+      simVelocities = {}; simFlowSigns = {};
       editor.setSimFlow(true, simVelocities);
       readout.textContent = result.error;
       readout.classList.add('sim-error');
@@ -241,6 +270,7 @@
     }
     readout.classList.remove('sim-error');
     simVelocities = window.PID_SIM.velocityByConnection(result);
+    simFlowSigns = system.flowSignsByConnection || {};
     editor.setSimFlow(true, simVelocities);
     var velocities = result.results.filter(function (r) { return !r.skipped; }).map(function (r) { return r.velocityMps; });
     var skipped = result.results.filter(function (r) { return r.skipped; }).length;
@@ -290,9 +320,11 @@
       var id = path.getAttribute('data-conn');
       var conn = editor.getConnection(id);
       var v = simVelocities[id] || 0;
-      var dir = conn && conn.reversed ? -1 : 1;
-      simOffsets[id] = (simOffsets[id] || 0) - dir * v * dt * 48; /* 48 px per (m/s·s): visual scale only */
-      path.style.strokeDashoffset = simOffsets[id];
+      /* Solved direction (topology traversal, A39) beats drawing
+       * order; the manual reverse-arrow is only the fallback. */
+      var dir = simFlowSigns[id] != null ? simFlowSigns[id] : (conn && conn.reversed ? -1 : 1);
+      if (!reducedMotion) simOffsets[id] = (simOffsets[id] || 0) - dir * v * dt * 48; /* 48 px per (m/s·s): visual scale only */
+      path.style.strokeDashoffset = simOffsets[id] || 0;
     });
     simRaf = requestAnimationFrame(simTick);
   }
@@ -525,7 +557,7 @@
       (editor.addPortMode ? '<p class="hint connector-prompt">Click the symbol to place the new connector.</p>' : '') +
       '<div class="connector-list">' + (portRows || '<p class="hint">No connectors on this symbol.</p>') + '</div>' + portControls + '</section>';
     box.innerHTML =
-      '<h3>' + sym.name + '</h3><p class="hint">' + sym.desc + '</p>' +
+      '<h3>' + (sym ? escapeHtml(sym.name) : 'Unknown symbol') + '</h3><p class="hint">' + (sym ? escapeHtml(sym.desc) : 'Symbol "' + escapeHtml(el.symbolId) + '" is not in the loaded libraries — shown as a placeholder.') + '</p>' +
       systemSelectMarkup('insp-system', el.system) +
       '<label>Tag <input id="insp-tag" value="' + escapeHtml(el.tag) + '" placeholder="e.g. P-101"></label>' +
       '<label>Label <input id="insp-label" value="' + escapeHtml(el.label) + '"></label>' +
@@ -542,11 +574,14 @@
     $('insp-system').addEventListener('change', function (e) { editor.setElementsSystem([el.uid], e.target.value); });
     $('insp-eng-type').addEventListener('change', function (e) {
       editor.pushUndo();
-      if (e.target.value === 'auto') delete el.engType; else el.engType = e.target.value;
-      if (e.target.value !== 'auto' && e.target.value !== 'none' && !el.eng) {
-        el.eng = {};
-        var engDefs = window.PID_EQUIPMENT.byId(e.target.value).defaults;
-        Object.keys(engDefs).forEach(function (k) { el.eng[k] = JSON.parse(JSON.stringify(engDefs[k])); });
+      var typeId = e.target.value;
+      if (typeId === 'auto') { delete el.engType; delete el.eng; }
+      else if (typeId === 'none') { el.engType = 'none'; delete el.eng; }
+      else {
+        el.engType = typeId;
+        /* A new type starts from ITS defaults: never inherit the
+         * previous type's stored values (Sonnet F02). */
+        el.eng = window.PID_EQUIPMENT.defaultValues(typeId) || {};
       }
       editor.render(); editor.onChange(); refreshLiveSim(); renderInspector();
     });
@@ -739,23 +774,27 @@
     if (e.key === 'Escape' && !settingsMenu.hidden) { closeSettingsMenu(); e.preventDefault(); return; }
     var tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
-    if (e.key === 'Escape') { editor._placement = null; editor._textPlacement = false; editor._dimensionPlacement = null; editor._dimensionHoverConnId = null; editor._dnPlacement = false; editor._wireDraw = null; editor._drag = null; editor.tempG.innerHTML = ''; editor.clearSelection(); document.querySelectorAll('.palette-item').forEach(function (n) { n.classList.remove('placing'); }); setStatus('Action cancelled.'); }
+    if (e.key === 'Escape') { editor._placement = null; editor._textPlacement = false; editor._dimensionPlacement = null; editor._dimensionHoverConnId = null; editor._dnPlacement = false; editor._wireDraw = null; editor.cancelDrag(); editor.clearSelection(); document.querySelectorAll('.palette-item').forEach(function (n) { n.classList.remove('placing'); }); setStatus('Action cancelled.'); }
     else if ((e.key === 'Delete' || e.key === 'Backspace')) deleteSelection();
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); editor.undo(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) editor.redo(); else editor.undo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); editor.redo(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); editor.duplicate(editor.selectedId); }
-    else if (e.key.toLowerCase() === 'r') editor.rotateSelected();
-    else if (e.key === '+' || e.key === '=') editor.zoomBy(1.2);
-    else if (e.key === '-') editor.zoomBy(0.8);
-    else if (e.key.startsWith('Arrow')) {
-      var el = editor.getElement(editor.selectedId); if (!el) return;
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); editor.duplicateSelection(); }
+    else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'r') editor.rotateSelected();
+    else if (!e.ctrlKey && !e.metaKey && (e.key === '+' || e.key === '=')) editor.zoomBy(1.2);
+    else if (!e.ctrlKey && !e.metaKey && e.key === '-') editor.zoomBy(0.8);
+    else if (!e.ctrlKey && !e.metaKey && e.key.startsWith('Arrow')) {
+      var uids = editor.selectedIds && editor.selectedIds.length ? editor.selectedIds : (editor.selectedId ? [editor.selectedId] : []);
+      if (!uids.length) return;
       e.preventDefault();
       var step = e.shiftKey ? 1 : 10;
       editor.pushUndo();
-      if (e.key === 'ArrowLeft') el.x -= step;
-      if (e.key === 'ArrowRight') el.x += step;
-      if (e.key === 'ArrowUp') el.y -= step;
-      if (e.key === 'ArrowDown') el.y += step;
+      uids.forEach(function (uid) {
+        var el = editor.getElement(uid); if (!el) return;
+        if (e.key === 'ArrowLeft') el.x -= step;
+        if (e.key === 'ArrowRight') el.x += step;
+        if (e.key === 'ArrowUp') el.y -= step;
+        if (e.key === 'ArrowDown') el.y += step;
+      });
       editor.render(); editor.onChange();
     }
   });

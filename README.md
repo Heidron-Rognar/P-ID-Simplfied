@@ -252,14 +252,14 @@ python3 -m http.server 8000 --bind 0.0.0.0
 
 Or just open `index.html` in a modern browser (Chrome/Edge/Firefox/Safari).
 
-For Cloudflare Workers Builds, `wrangler.jsonc` serves the repository root as static assets and enables Wrangler Preview deployments.
+For Cloudflare Workers Builds, `wrangler.jsonc` serves `public-assets/` — the deployable copy of `index.html`, `css/`, and `js/` — as static assets and enables Wrangler Preview deployments. After editing any of those files, re-copy them into `public-assets/`; `node tests/test-logic.js` fails if the copies drift (see `docs/phase-0-deploy.md`).
 
 ## Publish on Cloudflare Pages
 
 This is a static site, so it can be hosted directly on Cloudflare Pages with no build tool or server:
 
 1. Push this repository to GitHub, then in the Cloudflare dashboard open **Workers & Pages → Create application → Pages → Connect to Git** and select the repository.
-2. Set **Framework preset** to **None**, leave **Build command** blank, and set **Build output directory** to `.` (the repository root). Leave the root directory blank.
+2. Set **Framework preset** to **None**, leave **Build command** blank, and set **Build output directory** to `public-assets`. Leave the root directory blank. `public-assets/` holds byte-identical copies of the served files plus `_headers`; keep it in sync after edits (the test suite checks this).
 3. Deploy. Cloudflare provides a public `*.pages.dev` URL. Pushes to the configured production branch update that URL; other branches can get preview URLs if branch previews are enabled.
 4. To use a custom domain, open the Pages project’s **Custom domains** tab and add a domain managed by Cloudflare.
 
