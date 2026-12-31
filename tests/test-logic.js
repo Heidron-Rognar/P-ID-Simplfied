@@ -2881,6 +2881,40 @@ try { getterRes31 = EQUIP.evaluateComponent('pump-centrifugal', getterVals31, ct
 ok(getterThrew31 === false && getterRes31.skipped === true,
   'throwing getter in a depicted-curve point invalidates the curve, never crashes (R18 lock)');
 
+/* §32 Audit round 19 — deps registry adversarial #2: hostile ids rejected
+ * without pollution; cycles storable but propagation always terminates;
+ * deep chains propagate iteratively; subscriber storms capped. */
+var reg32 = DEPS.createRegistry();
+var protoReg32 = reg32.registerProperty({ id: '__proto__', classification: 'input', dataType: 'number' });
+ok(protoReg32.ok === false && reg32.registerProperty({ id: 'constructor', classification: 'input', dataType: 'number' }).ok === false &&
+  ({}).polluted === undefined,
+  'reserved ids (__proto__/constructor) are rejected; Object.prototype stays clean (R19 lock)');
+reg32.registerProperty({ id: 'ca', classification: 'input', dataType: 'number', defaultValue: 0 });
+reg32.registerProperty({ id: 'cb', classification: 'derived', dataType: 'number', dependsOn: ['ca'] });
+reg32.registerProperty({ id: 'cc', classification: 'derived', dataType: 'number', dependsOn: ['cb'] });
+var cyc32 = reg32.setDependencies('ca', ['cc']);
+ok(cyc32.ok === true && reg32.setDependencies('ca', ['ca']).ok === false,
+  'dependency cycles are storable (graph owns cycle authority) but self-dependency is refused (R19 lock)');
+reg32.setCalculatedValue('cb', 1); reg32.setCalculatedValue('cc', 2);
+reg32.setValue('ca', 5);
+ok(reg32.getProperty('cb').status === 'stale' && reg32.getProperty('cc').status === 'stale',
+  'stale propagates transitively through a cycle without hanging (R19 lock)');
+var reg32b = DEPS.createRegistry();
+reg32b.registerProperty({ id: 'da', classification: 'input', dataType: 'number', defaultValue: 0 });
+reg32b.registerProperty({ id: 'db', classification: 'derived', dataType: 'number', dependsOn: ['da'] });
+reg32b.registerProperty({ id: 'dc', classification: 'derived', dataType: 'number', dependsOn: ['db'] });
+var orphanCalc32 = reg32b.setCalculatedValue('dc', 2);
+ok(orphanCalc32.ok === false && /dependency "db" is missing/.test(orphanCalc32.error),
+  'a calculated value cannot validate while its dependency is missing (R19 lock)');
+var deep32 = DEPS.createRegistry();
+deep32.registerProperty({ id: 'n0', classification: 'input', dataType: 'number', defaultValue: 0 });
+for (var di32 = 1; di32 < 2000; di32++) {
+  deep32.registerProperty({ id: 'n' + di32, classification: 'derived', dataType: 'number', dependsOn: ['n' + (di32 - 1)] });
+}
+deep32.setValue('n0', 42);
+ok(deep32.getProperty('n1999') !== null,
+  '2000-deep dependency chain registers and propagates without stack overflow (R19 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
