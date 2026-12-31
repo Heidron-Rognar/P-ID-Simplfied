@@ -246,6 +246,20 @@ implemented in Phase 1. Dimensionless units (`—`, `%`) belong to the
 primary (metric) set.
 
 
+## A35. Unit-conversion factors (registry level, 2026-12-30)
+
+Conversions use exact defining constants where they exist (inch,
+foot, US gallon, pound — see Formula.md F18) and this repo's
+established psi constant (6894.757 Pa, already used since F8) so
+registry conversions stay consistent with existing Cv calculations.
+1 hp = 745.6998715822702 W (550 ft·lbf/s) and 1 BTU/h =
+1055.05585/3600 W are the conventional exact watt equivalents. No
+conversion is applied implicitly: registry values remain in their
+declared unit, and conversion happens only where a caller asks
+(`convert`/`getValueIn`) — **VERIFY** against project unit
+conventions when a display toggle is added (Phase 4).
+
+
 ## Unverified items (explicit)
 
 1. Laminar/transitional friction (A20) — Haaland applied outside its regime.

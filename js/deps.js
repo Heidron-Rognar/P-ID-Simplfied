@@ -18,9 +18,23 @@
  *     the table. Values are stored in the declared unit — conversion
  *     and display-system handling belong to later phases.
  *   - statuses (valid / stale / missing / calculating / error /
- *     not-applicable); a derived property registered without a value
- *     starts 'missing' — 'stale' is reserved for invalidation of a
- *     previously valid value (Phase 2/3)
+ *     not-applicable) with policed transitions (STATUS_TRANSITIONS;
+ *     same-status is a no-op): a derived property starts 'missing',
+ *     'stale' is reserved for invalidation of a previously valid
+ *     value; writes (setValue / setCalculatedValue) are the
+ *     legitimate paths back to 'valid'
+ *   - write protection: derived properties reject direct setValue
+ *     and cannot be seeded with a value/default at registration —
+ *     only setCalculatedValue (the scheduler's write path, Phase 3)
+ *     may write them, recording provenance in lastCalculationId
+ *   - change events + propagation: subscribe(listener) receives
+ *     value/calculated/status/stale events synchronously, and a
+ *     value write marks transitive derived dependents (via
+ *     dependsOn) stale — graph ordering/scheduling remain Phases 2/3
+ *   - unit conversion: convert(value, fromUnit, toUnit) via
+ *     per-dimension base-unit factors (temperature affine); values
+ *     stay stored in their declared unit, conversion is on demand
+ *     (Formula.md F18, Assumptions.md A35)
  *   - upstream dependency declarations (dependsOn; the plan §4 JSON
  *     spelling depends_on is accepted on registration) stored as
  *     metadata — graph traversal/cycles are Phase 2, scheduling and
@@ -95,6 +109,66 @@
   }
 
   function unitSystemOf(unit) { return isKnownUnit(unit) ? UNITS[unit].system : null; }
+
+  /* Allowed setStatus transitions (same-status is a no-op). Writes via
+   * setValue/setCalculatedValue set 'valid' directly and are not
+   * policed by this table. */
+  var STATUS_TRANSITIONS = {
+    'missing': ['calculating', 'error', 'not-applicable'],
+    'calculating': ['valid', 'stale', 'error', 'missing'],
+    'valid': ['stale', 'calculating', 'error', 'not-applicable'],
+    'stale': ['calculating', 'error', 'missing', 'not-applicable'],
+    'error': ['calculating', 'missing', 'not-applicable'],
+    'not-applicable': ['missing']
+  };
+
+  /* Unit conversion via per-dimension base-unit factors: converted =
+   * value * factor[from] / factor[to]; temperature is affine via
+   * Celsius (no factor). Exact defining constants: 1 in = 25.4 mm,
+   * 1 ft = 0.3048 m, 1 gal (US liquid) = 3.785411784 L, 1 lb =
+   * 0.45359237 kg; psi uses this repo's established 6894.757 Pa
+   * (cf. js/equipment.js); hp and BTU/h use their conventional
+   * exact watt equivalents. See Formula.md F18 / Assumptions.md A35. */
+  var UNIT_FACTORS = {
+    'length': { 'mm': 0.001, 'cm': 0.01, 'm': 1, 'in': 0.0254, 'ft': 0.3048 },
+    'area': { 'm²': 1, 'm2': 1 },
+    'volume': { 'm³': 1, 'm3': 1, 'L': 0.001, 'ft³': 0.028316846592, 'ft3': 0.028316846592, 'gal': 0.003785411784 },
+    'flow': { 'm³/s': 1, 'm³/h': 1 / 3600, 'm3/h': 1 / 3600, 'L/s': 0.001, 'L/min': 0.001 / 60, 'gpm': 0.003785411784 / 60, 'ft³/min': 0.028316846592 / 60, 'CFM': 0.028316846592 / 60 },
+    'velocity': { 'm/s': 1, 'ft/s': 0.3048 },
+    'pressure': { 'Pa': 1, 'kPa': 1000, 'MPa': 1e6, 'bar': 100000, 'mbar': 100, 'psi': 6894.757 },
+    'power': { 'W': 1, 'kW': 1000, 'MW': 1e6, 'hp': 745.6998715822702, 'BTU/h': 1055.05585 / 3600 },
+    'energy': { 'kJ': 1000, 'MJ': 1e6 },
+    'mass': { 'kg': 1, 'lb': 0.45359237 },
+    'density': { 'kg/m³': 1, 'kg/m3': 1, 'lb/ft³': 0.45359237 / 0.028316846592 },
+    'viscosity-dynamic': { 'Pa·s': 1, 'mPa·s': 0.001, 'cP': 0.001 },
+    'viscosity-kinematic': { 'm²/s': 1, 'm2/s': 1 },
+    'acceleration': { 'm/s²': 1, 'm/s2': 1 },
+    'angle': { '°': 1 },
+    'dimensionless': { '—': 1, '%': 0.01 },
+    'flow-coefficient': { 'gpm/√psi': 1 }
+  };
+
+  function convert(value, fromUnit, toUnit) {
+    var v = +value;
+    if (!Number.isFinite(v)) return { ok: false, error: 'convert: value must be a finite number' };
+    if (!isKnownUnit(fromUnit)) return { ok: false, error: 'convert: unknown from-unit "' + fromUnit + '"' };
+    if (!isKnownUnit(toUnit)) return { ok: false, error: 'convert: unknown to-unit "' + toUnit + '"' };
+    if (fromUnit === toUnit) return { ok: true, value: v, fromUnit: fromUnit, toUnit: toUnit };
+    var dim = UNITS[fromUnit].dimension;
+    if (UNITS[toUnit].dimension !== dim) {
+      return { ok: false, error: 'convert: dimension mismatch (' + fromUnit + ' is ' + dim + ', ' + toUnit + ' is ' + UNITS[toUnit].dimension + ')' };
+    }
+    if (dim === 'temperature') {
+      var c = fromUnit === '°C' ? v : (fromUnit === 'K' ? v - 273.15 : (v - 32) * 5 / 9);
+      var out = toUnit === '°C' ? c : (toUnit === 'K' ? c + 273.15 : c * 9 / 5 + 32);
+      return { ok: true, value: out, fromUnit: fromUnit, toUnit: toUnit };
+    }
+    var factors = UNIT_FACTORS[dim];
+    if (!factors || factors[fromUnit] == null || factors[toUnit] == null) {
+      return { ok: false, error: 'convert: no factor for dimension "' + dim + '"' };
+    }
+    return { ok: true, value: v * factors[fromUnit] / factors[toUnit], fromUnit: fromUnit, toUnit: toUnit };
+  }
   var RESERVED_IDS = { '__proto__': 1, 'constructor': 1, 'prototype': 1 };
 
   function isNonEmptyString(v) { return typeof v === 'string' && v.length > 0; }
@@ -186,6 +260,7 @@
   function createRegistry() {
     var props = Object.create(null);
     var order = [];
+    var listeners = [];
 
     function copyOf(rec) {
       if (!rec) return null;
@@ -195,8 +270,47 @@
         value: clone(rec.value), defaultValue: clone(rec.defaultValue),
         hasValue: rec.hasValue, hasDefault: rec.hasDefault,
         constraints: clone(rec.constraints), dependsOn: rec.dependsOn.slice(),
-        calculationId: clone(rec.calculationId), assumptions: clone(rec.assumptions),
+        calculationId: clone(rec.calculationId), lastCalculationId: clone(rec.lastCalculationId),
+        assumptions: clone(rec.assumptions),
         references: clone(rec.references), status: rec.status
+      };
+    }
+
+    function emit(event) {
+      listeners.slice().forEach(function (fn) {
+        try { fn(event); } catch (e) { /* listener faults never break registry operations */ }
+      });
+    }
+
+    /* Mark transitive derived dependents (reverse dependsOn, BFS with
+     * a visited set so declared cycles cannot loop) stale when they
+     * currently hold a valid/calculating value. Ordering and cycle
+     * detection proper are Phase 2; scheduling is Phase 3. */
+    function propagateStale(changedId) {
+      var visited = {}, queue = [changedId];
+      while (queue.length) {
+        var cur = queue.shift();
+        if (visited[cur]) continue;
+        visited[cur] = true;
+        order.forEach(function (id) {
+          if (id === changedId) return;
+          var rec = props[id];
+          if (rec.dependsOn.indexOf(cur) < 0) return;
+          queue.push(id);
+          if (rec.classification === 'derived' && (rec.status === 'valid' || rec.status === 'calculating')) {
+            rec.status = 'stale';
+            emit({ type: 'stale', id: id, cause: changedId, status: rec.status });
+          }
+        });
+      }
+    }
+
+    function subscribe(listener) {
+      if (typeof listener !== 'function') return function () {};
+      listeners.push(listener);
+      return function () {
+        var i = listeners.indexOf(listener);
+        if (i >= 0) listeners.splice(i, 1);
       };
     }
 
@@ -263,6 +377,9 @@
       if (status === 'valid' && !hasValue && !hasDefault) {
         return { ok: false, error: 'status "valid" requires a value or a defaultValue' };
       }
+      if (def.classification === 'derived' && (hasValue || hasDefault)) {
+        return { ok: false, error: 'derived properties cannot be seeded with a value/defaultValue at registration — they are produced by calculations (setCalculatedValue)' };
+      }
       if (hasValue) {
         var vp = valueProblem(def.value, dataType, constraints);
         if (vp) return { ok: false, error: 'invalid value for "' + id + '": ' + vp };
@@ -288,12 +405,14 @@
         dependsOn: deps,
         calculationId: def.calculationId != null ? def.calculationId
           : (def.calculation_id != null ? def.calculation_id : null),
+        lastCalculationId: null,
         assumptions: def.assumptions != null ? clone(def.assumptions) : null,
         references: def.references != null ? clone(def.references) : null,
         status: status || ((hasValue || hasDefault) ? 'valid' : 'missing')
       };
       props[id] = rec;
       order.push(id);
+      emit({ type: 'register', id: id, status: rec.status });
       return { ok: true, property: copyOf(rec) };
     }
 
@@ -310,6 +429,19 @@
       return rec.hasDefault ? clone(rec.defaultValue) : null;
     }
 
+    /* Current effective value of a property converted into targetUnit
+     * (on-demand; stored values are never rewritten). */
+    function getValueIn(id, targetUnit) {
+      var rec = props[id];
+      if (!rec) return { ok: false, error: 'unknown property "' + id + '"' };
+      if (!rec.hasValue && !rec.hasDefault) return { ok: false, error: 'property "' + id + '" has no value to convert' };
+      if (!rec.unit) return { ok: false, error: 'property "' + id + '" declares no unit to convert from' };
+      var v = rec.hasValue ? rec.value : rec.defaultValue;
+      var conv = convert(v, rec.unit, targetUnit);
+      if (!conv.ok) return { ok: false, error: 'cannot convert "' + id + '" from ' + rec.unit + ': ' + conv.error };
+      return { ok: true, value: conv.value, unit: targetUnit, fromUnit: rec.unit };
+    }
+
     function validateValue(id, value) {
       var rec = props[id];
       if (!rec) return { ok: false, error: 'unknown property "' + id + '"' };
@@ -323,11 +455,37 @@
       if (rec.classification === 'constant') {
         return { ok: false, error: 'property "' + id + '" is a constant and cannot be changed' };
       }
+      if (rec.classification === 'derived') {
+        return { ok: false, error: 'property "' + id + '" is derived — write it with setCalculatedValue (direct setValue is reserved for inputs/references)' };
+      }
       var check = validateValue(id, value);
       if (!check.ok) return check;
       rec.value = clone(value);
       rec.hasValue = true;
       rec.status = 'valid';
+      emit({ type: 'value', id: id, value: clone(rec.value), status: rec.status });
+      propagateStale(id);
+      return { ok: true, property: copyOf(rec) };
+    }
+
+    /* Privileged write path for calculation outputs (the Phase 3
+     * scheduler calls this). Only derived properties may be written
+     * this way; provenance is recorded in lastCalculationId and
+     * staleness propagates to dependents. */
+    function setCalculatedValue(id, value, calculationId) {
+      var rec = props[id];
+      if (!rec) return { ok: false, error: 'unknown property "' + id + '"' };
+      if (rec.classification !== 'derived') {
+        return { ok: false, error: 'property "' + id + '" is ' + rec.classification + ' — setCalculatedValue writes derived properties only' };
+      }
+      var check = validateValue(id, value);
+      if (!check.ok) return check;
+      rec.value = clone(value);
+      rec.hasValue = true;
+      rec.status = 'valid';
+      rec.lastCalculationId = calculationId != null ? clone(calculationId) : rec.lastCalculationId;
+      emit({ type: 'calculated', id: id, value: clone(rec.value), status: rec.status, calculationId: clone(rec.lastCalculationId) });
+      propagateStale(id);
       return { ok: true, property: copyOf(rec) };
     }
 
@@ -337,7 +495,11 @@
       if (STATUSES.indexOf(status) < 0) {
         return { ok: false, error: 'status must be one of ' + STATUSES.join(', ') };
       }
+      if (status !== rec.status && STATUS_TRANSITIONS[rec.status].indexOf(status) < 0) {
+        return { ok: false, error: 'invalid status transition for "' + id + '": ' + rec.status + ' -> ' + status + ' (allowed: ' + STATUS_TRANSITIONS[rec.status].join(', ') + '; writes via setValue/setCalculatedValue may set valid directly)' };
+      }
       rec.status = status;
+      emit({ type: 'status', id: id, status: rec.status });
       return { ok: true, property: copyOf(rec) };
     }
 
@@ -350,6 +512,8 @@
       rec.value = rec.hasDefault ? clone(rec.defaultValue) : null;
       rec.hasValue = rec.hasDefault;
       rec.status = rec.hasDefault ? 'valid' : 'missing';
+      emit({ type: 'reset', id: id, value: clone(rec.value), status: rec.status });
+      propagateStale(id);
       return { ok: true, property: copyOf(rec) };
     }
 
@@ -360,6 +524,7 @@
       }
       delete props[id];
       order.splice(order.indexOf(id), 1);
+      emit({ type: 'unregister', id: id });
       return { ok: true };
     }
 
@@ -377,6 +542,9 @@
       setValue: setValue,
       setStatus: setStatus,
       validateValue: validateValue,
+      setCalculatedValue: setCalculatedValue,
+      getValueIn: getValueIn,
+      subscribe: subscribe,
       resetValue: resetValue,
       unregisterProperty: unregisterProperty,
       listProperties: listProperties
@@ -392,7 +560,10 @@
     UNIT_SYSTEMS: UNIT_SYSTEMS,
     UNITS: UNITS,
     isKnownUnit: isKnownUnit,
-    unitSystemOf: unitSystemOf
+    unitSystemOf: unitSystemOf,
+    STATUS_TRANSITIONS: STATUS_TRANSITIONS,
+    UNIT_FACTORS: UNIT_FACTORS,
+    convert: convert
   };
   global.PID_DEPS = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

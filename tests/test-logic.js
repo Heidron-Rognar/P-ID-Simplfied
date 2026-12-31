@@ -854,9 +854,10 @@ ok(reg.registerProperty({ id: 'demo.mode', classification: 'input', dataType: 's
   value: 'manual', constraints: { enum: ['manual', 'solve'] } }).ok &&
   !reg.setValue('demo.mode', 'auto').ok && reg.getValue('demo.mode') === 'manual',
   'enum constraint restricts string values');
-ok(reg.setStatus('demo.gamma', 'stale').ok && reg.getProperty('demo.gamma').status === 'stale' &&
+ok(reg.setStatus('demo.gamma', 'calculating').ok && reg.setStatus('demo.gamma', 'stale').ok &&
+  reg.getProperty('demo.gamma').status === 'stale' && !reg.setStatus('demo.gamma', 'valid').ok &&
   !reg.setStatus('demo.gamma', 'bogus').ok,
-  'statuses are settable within the plan enum only');
+  'status transitions are policed (missing->calculating->stale ok; stale->valid and bogus rejected)');
 var alphaCopy = reg.getProperty('demo.alpha');
 alphaCopy.value = 999; alphaCopy.dependsOn.push('demo.hack');
 ok(reg.getValue('demo.alpha') === 20 && reg.getProperty('demo.alpha').dependsOn.length === 0,
@@ -996,6 +997,46 @@ ok(regUnits.registerProperty({ id: 'u.dimless', classification: 'input', dataTyp
 ok(regUnits.registerProperty({ id: 'u.none', classification: 'input', dataType: 'number', value: 1 }).ok &&
   regUnits.getProperty('u.none').unit === null && regUnits.getProperty('u.none').unitSystem === null,
   'unit is optional (null unit, null unitSystem)');
+
+/* 10h. Remaining-debts fixes (2026-12-30): transitions, write protection, events/propagation, conversion */
+var regT = DEPS.createRegistry();
+regT.registerProperty({ id: 't.in', classification: 'input', dataType: 'number', unit: 'kPa', value: 100 });
+regT.registerProperty({ id: 't.mid', classification: 'derived', dataType: 'number', unit: 'kPa', dependsOn: ['t.in'] });
+regT.registerProperty({ id: 't.out', classification: 'derived', dataType: 'number', unit: 'psi', dependsOn: ['t.mid'] });
+ok(!regT.setValue('t.mid', 5).ok,
+  'derived properties reject direct setValue (hand-written dials blocked)');
+ok(!regT.registerProperty({ id: 't.seeded', classification: 'derived', dataType: 'number', value: 1 }).ok,
+  'derived properties cannot be seeded with a value at registration');
+ok(regT.setCalculatedValue('t.mid', 90, 'calc.mid').ok && regT.getProperty('t.mid').status === 'valid' &&
+  regT.getProperty('t.mid').lastCalculationId === 'calc.mid' && regT.setCalculatedValue('t.out', 13, 'calc.out').ok,
+  'setCalculatedValue writes derived values with provenance and marks them valid');
+ok(!regT.setCalculatedValue('t.in', 1).ok,
+  'setCalculatedValue rejects non-derived properties');
+var tEvents = [];
+var unsubT = regT.subscribe(function (ev) { tEvents.push(ev.type + ':' + ev.id); });
+ok(regT.setValue('t.in', 120).ok && regT.getProperty('t.mid').status === 'stale' &&
+  regT.getProperty('t.out').status === 'stale',
+  'changing an input marks transitive derived dependents stale');
+ok(tEvents.indexOf('value:t.in') >= 0 && tEvents.indexOf('stale:t.mid') >= 0 && tEvents.indexOf('stale:t.out') >= 0,
+  'subscribers receive value and stale events');
+unsubT();
+regT.setValue('t.in', 130);
+ok(tEvents.length === 3,
+  'unsubscribe stops events (exactly value+2 stale were delivered)');
+ok(!regT.setStatus('t.in', 'missing').ok && regT.setStatus('t.in', 'valid').ok,
+  'status transitions are policed (valid->missing denied; same-status is a no-op)');
+var convCF = DEPS.convert(100, '°C', '°F');
+ok(convCF.ok && Math.abs(convCF.value - 212) < 1e-9,
+  'temperature conversion is affine (100 °C = 212 °F)');
+ok(Math.abs(DEPS.convert(0, '°C', 'K').value - 273.15) < 1e-9 &&
+  Math.abs(DEPS.convert(1, 'm', 'ft').value - 3.280839895) < 1e-6 &&
+  Math.abs(DEPS.convert(100, 'kPa', 'psi').value - 14.503774) < 1e-5,
+  'metric<->imperial factors (K offset, exact ft, repo psi constant)');
+ok(!DEPS.convert(1, 'm', 'kPa').ok && !DEPS.convert(1, 'furlong', 'm').ok && !DEPS.convert(NaN, 'm', 'ft').ok,
+  'conversion rejects dimension mismatch, unknown units, and non-finite values');
+ok(regT.getValueIn('t.in', 'psi').ok && Math.abs(regT.getValueIn('t.in', 'psi').value - 130 / 6.894757) < 1e-6 &&
+  !regT.getValueIn('t.in', 'm').ok,
+  'getValueIn converts a stored property value on demand (130 kPa in psi); stored value untouched');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
