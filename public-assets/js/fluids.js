@@ -87,6 +87,12 @@
       cpJkgK: w.cp, source: fluid.source + ', linear interpolation in temperature' };
   }
 
+  /* Frozen reference data (audit R7): byId hands out live entries. */
+  FLUIDS.forEach(function (f) { Object.freeze(f); });
+  Object.freeze(FLUIDS);
+  WATER_TABLE.forEach(function (r) { Object.freeze(r); });
+  Object.freeze(WATER_TABLE);
+
   var api = { FLUIDS: FLUIDS, byId: byId, properties: properties, WATER_TABLE: WATER_TABLE };
   global.PID_FLUIDS = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

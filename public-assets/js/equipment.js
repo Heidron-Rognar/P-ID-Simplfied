@@ -431,6 +431,14 @@
     return issues;
   }
 
+  /* Reference tables are frozen: valuesFor hands out live type objects and
+   * FIELD_RANGES was shared mutable state — one stray write polluted every
+   * later resolution (audit R7). Nothing legitimately writes post-init. */
+  TYPES.forEach(function (t) { Object.freeze(t.defaults); Object.freeze(t); });
+  Object.freeze(TYPES);
+  Object.keys(FIELD_RANGES).forEach(function (k) { Object.freeze(FIELD_RANGES[k]); });
+  Object.freeze(FIELD_RANGES);
+
   var api = { TYPES: TYPES, byId: byId, resolveTypeId: resolveTypeId, valuesFor: valuesFor, systemIssues: systemIssues,
     valueInRange: valueInRange, defaultValues: defaultValues, FIELD_RANGES: FIELD_RANGES,
     evaluateComponent: evaluateComponent, cleanPumpCurvePoints: cleanPumpCurvePoints,

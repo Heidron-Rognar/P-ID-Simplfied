@@ -2552,6 +2552,29 @@ ok(EQUIP.systemIssues([{ uid: '__proto__', symbolId: 'chiller' }, { uid: 'p1', s
   ({}).polluted === undefined && Object.prototype.polluted === undefined,
   'systemIssues counts a connected __proto__-uid chiller; Object.prototype stays clean (R6 lock)');
 
+/* §19 Audit round 7 — aliasing: reference tables are frozen, registry
+ * getters hand out copies, and structural mutation during emit is queued. */
+var chillerType19 = EQUIP.TYPES.find(function (t) { return t.id === 'chiller'; });
+var ratedBefore19 = chillerType19.defaults.ratedFlowM3h;
+try { chillerType19.defaults.ratedFlowM3h = 424242; } catch (e) { /* frozen in strict contexts */ }
+ok(Object.isFrozen(EQUIP.TYPES) && Object.isFrozen(chillerType19) && Object.isFrozen(chillerType19.defaults) &&
+  EQUIP.valuesFor({ symbolId: 'chiller' }).values.ratedFlowM3h === ratedBefore19,
+  'equipment reference tables frozen — stray writes cannot pollute valuesFor defaults (R7 lock)');
+ok(Object.isFrozen(FLUIDS.FLUIDS) && Object.isFrozen(FLUIDS.byId('water')) && Object.isFrozen(FLUIDS.WATER_TABLE) &&
+  FLUIDS.properties('water', { temperatureC: 20 }).ok === true,
+  'fluids reference tables frozen and still resolve (R7 lock)');
+var reg19 = DEPS.createRegistry();
+reg19.registerProperty({ id: 'x', name: 'X', classification: 'input' });
+reg19.registerProperty({ id: 'y', name: 'Y', classification: 'derived', dependsOn: ['x'] });
+var leaked19 = reg19.getProperty('y');
+leaked19.dependsOn.push('evil'); leaked19.name = 'HACKED';
+var copySafe19 = reg19.getProperty('y').name === 'Y' && reg19.getProperty('y').dependsOn.length === 1;
+var emits19 = 0;
+reg19.subscribe(function () { emits19++; reg19.unregisterProperty('y'); });
+reg19.setValue('x', 3);
+ok(copySafe19 && reg19.getProperty('y') === null && reg19.listenerErrors.length === 0 && emits19 >= 1,
+  'getProperty returns copies; unregistering during emit is safe (R7 lock)');
+
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
