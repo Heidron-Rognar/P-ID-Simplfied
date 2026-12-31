@@ -16,10 +16,12 @@ calculation execution (Phase 3), no app wiring (Phase 4).
 
 - `build(properties)` → graph or `{ok:false,error}` (never throws):
   - `order` — topological, dependencies first, deterministic
-    (input-order tie-break); cyclic nodes and everything downstream
-    of a cycle are excluded.
-  - `cycles` — one entry per circular group, as a loop path following
-    `dependsOn` edges (self-dependency = one-node cycle).
+    (stable FIFO: ready set seeded in input order); cyclic nodes and
+    everything downstream of a cycle are excluded.
+  - `cycles` — one entry per circular group: a true loop following
+    `dependsOn` edges through the group's earliest-input member
+    (self-dependency = one-node cycle). `cyclic` lists every member —
+    a figure-eight group may contain loops the path doesn't trace.
   - `cyclic` — every node inside a cycle.
   - `dangling` — `[{id, missing}]` for forward-referenced deps not in
     the set; dangling deps do not block ordering.
@@ -32,11 +34,15 @@ calculation execution (Phase 3), no app wiring (Phase 4).
 
 ## Verification
 
-Test-logic §11 (11 checks): plan §8 demo shape, independent branches,
-diamond convergence, cycle + self-loop reporting, dangling handling,
-garbage rejection, determinism, registry snapshot semantics, and
-seeded random-graph invariants (order validity, traversals vs brute
-force, order/cyclic/downstream partitioning) over 60 random graphs.
+Test-logic §11 (18 checks incl. §11b audit locks): plan §8 demo
+shape, independent branches, diamond convergence, cycle + self-loop
+reporting, dangling handling, garbage rejection, determinism,
+registry snapshot semantics, seeded random-graph invariants (order
+validity, traversals vs brute force, order/cyclic/downstream
+partitioning) over 60 random graphs — plus the Phase 2 audit round
+(B2-1…B2-5): throwing getters/proxies never escape as exceptions,
+reported cycle paths verified edge-by-edge as true loops, hostile
+ids without pollution, frozen input and frozen returns.
 
 ## Watch-outs
 
@@ -46,8 +52,13 @@ force, order/cyclic/downstream partitioning) over 60 random graphs.
   itself `cyclic` — check both fields.
 - Coupled/iterative systems (pump operating point) remain Phase 3
   calculation blocks, not graph edges.
+- Returned arrays (`order`, `cycles`, `cyclic`, `dangling`, `ids`)
+  are frozen — rebuild a fresh graph instead of editing one.
 
 ## Bugs
 
-None found in the first brick. Registry in `bugs.md` — add entries
-(symptom → cause → fix → test lock) in the same commit as any fix.
+Five entries from the first full audit (B2-1 never-throws breach,
+B2-2 false cycle paths, B2-3 quadratic hot spots, B2-4 mutable
+returns, B2-5 tie-break wording) — see `bugs.md`. Registry rule:
+add entries (symptom → cause → fix → test lock) in the same commit
+as any fix.

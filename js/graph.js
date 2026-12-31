@@ -10,7 +10,8 @@
  * what is missing"). Calculation execution is Phase 3.
  *
  * Conventions:
- * - Input order is the deterministic tie-break everywhere.
+ * - Deterministic: ready sets are seeded in input order (stable FIFO);
+ *   traversals and cycle reports follow input/declared order.
  * - `order` lists acyclic nodes dependencies-first; nodes in cycles —
  *   and everything downstream of a cycle — are excluded and reported
  *   via `cycles` / `cyclic`.
@@ -25,6 +26,17 @@
   function isNonEmptyString(v) { return typeof v === 'string' && v.length > 0; }
 
   function build(properties) {
+    try {
+      return buildGraph(properties);
+    } catch (e) {
+      var msg;
+      try { msg = String(e && e.message ? e.message : e); }
+      catch (e2) { msg = 'unprintable error'; }
+      return { ok: false, error: 'build: invalid input (' + msg + ')' };
+    }
+  }
+
+  function buildGraph(properties) {
     if (!Array.isArray(properties)) {
       return { ok: false, error: 'build: properties must be an array of {id, dependsOn}' };
     }
@@ -49,11 +61,12 @@
         return { ok: false, error: 'build: dependsOn of "' + p.id + '" must be an array of property ids' };
       }
       var deps = [];
+      var seenDep = Object.create(null);
       for (j = 0; j < declared.length; j++) {
         if (!isNonEmptyString(declared[j])) {
           return { ok: false, error: 'build: dependsOn of "' + p.id + '" entry ' + j + ' must be a non-empty string' };
         }
-        if (deps.indexOf(declared[j]) < 0) deps.push(declared[j]);
+        if (!seenDep[declared[j]]) { seenDep[declared[j]] = true; deps.push(declared[j]); }
       }
       indexOf[p.id] = ids.length;
       ids.push(p.id);
@@ -77,14 +90,16 @@
     var finish = [];
     ids.forEach(function (root) {
       if (visited[root]) return;
-      var stack = [{ id: root, childIdx: 0 }];
+      var stack = [{ id: root, deps: registeredDeps(root), childIdx: 0 }];
       visited[root] = true;
       while (stack.length) {
         var frame = stack[stack.length - 1];
-        var next = registeredDeps(frame.id);
-        if (frame.childIdx < next.length) {
-          var nb = next[frame.childIdx++];
-          if (!visited[nb]) { visited[nb] = true; stack.push({ id: nb, childIdx: 0 }); }
+        if (frame.childIdx < frame.deps.length) {
+          var nb = frame.deps[frame.childIdx++];
+          if (!visited[nb]) {
+            visited[nb] = true;
+            stack.push({ id: nb, deps: registeredDeps(nb), childIdx: 0 });
+          }
         } else {
           finish.push(frame.id);
           stack.pop();
@@ -123,21 +138,45 @@
       comp.forEach(function (id) { inComp[id] = true; });
       comp.sort(function (a, b) { return indexOf[a] - indexOf[b]; });
       if (comp.length === 1) return comp.slice();
-      var path = [comp[0]];
-      var seen = Object.create(null);
-      seen[comp[0]] = true;
-      var cur = comp[0];
-      for (var step = 0; step <= comp.length; step++) {
-        var nexts = registeredDeps(cur).filter(function (d) { return inComp[d]; });
-        if (!nexts.length) return comp.slice();
-        var nx = nexts[0];
-        if (nx === comp[0]) return path;
-        if (seen[nx]) return comp.slice();
-        seen[nx] = true;
-        path.push(nx);
-        cur = nx;
+      /* True-loop extraction: DFS from the earliest member along
+       * in-component dependsOn edges (declared order); the first node
+       * (in DFS preorder) holding an edge back to the start closes a
+       * real loop via its DFS-tree path. Guaranteed to exist in an SCC. */
+      function inCompDeps(id) {
+        return registeredDeps(id).filter(function (d) { return inComp[d]; });
       }
-      return comp.slice();
+      var start = comp[0];
+      var parent = Object.create(null);
+      var seenC = Object.create(null);
+      var preorder = [start];
+      seenC[start] = true;
+      var stack3 = [{ id: start, deps: inCompDeps(start), idx: 0 }];
+      while (stack3.length) {
+        var fr = stack3[stack3.length - 1];
+        if (fr.idx >= fr.deps.length) { stack3.pop(); continue; }
+        var nx = fr.deps[fr.idx++];
+        if (!seenC[nx]) {
+          seenC[nx] = true;
+          parent[nx] = fr.id;
+          preorder.push(nx);
+          stack3.push({ id: nx, deps: inCompDeps(nx), idx: 0 });
+        }
+      }
+      for (var pi = 0; pi < preorder.length; pi++) {
+        var cand = preorder[pi];
+        if (registeredDeps(cand).indexOf(start) >= 0) {
+          var rev = [];
+          var walk = cand;
+          while (walk !== undefined) {
+            rev.push(walk);
+            if (walk === start) break;
+            walk = parent[walk];
+          }
+          rev.reverse();
+          return rev;
+        }
+      }
+      return comp.slice(); /* unreachable for a true SCC; safe fallback */
     }
 
     /* ---- Topological order: Kahn, input-order tie-break ---- */
@@ -174,11 +213,11 @@
 
     return {
       ok: true,
-      ids: ids.slice(),
-      order: order,
-      cycles: cycles,
-      cyclic: cyclic,
-      dangling: dangling,
+      ids: Object.freeze(ids.slice()),
+      order: Object.freeze(order),
+      cycles: Object.freeze(cycles.map(function (c) { return Object.freeze(c); })),
+      cyclic: Object.freeze(cyclic),
+      dangling: Object.freeze(dangling.map(function (d) { return Object.freeze(d); })),
       has: function (id) { return typeof id === 'string' && dependentsOf[id] !== undefined; },
       dependenciesOf: function (id) {
         return (typeof id === 'string' && depsOf[id]) ? depsOf[id].slice() : [];
@@ -198,12 +237,17 @@
    * registry changes (cheap at current scales; Phase 4 may subscribe
    * to registry events to invalidate instead). */
   function fromRegistry(registry) {
-    if (!registry || typeof registry.listProperties !== 'function') {
-      return { ok: false, error: 'fromRegistry: expected a registry with listProperties()' };
-    }
     var props;
-    try { props = registry.listProperties(); } catch (e) {
-      return { ok: false, error: 'fromRegistry: listProperties() threw: ' + String(e && e.message ? e.message : e) };
+    try {
+      if (!registry || typeof registry.listProperties !== 'function') {
+        return { ok: false, error: 'fromRegistry: expected a registry with listProperties()' };
+      }
+      props = registry.listProperties();
+    } catch (e) {
+      var msg;
+      try { msg = String(e && e.message ? e.message : e); }
+      catch (e2) { msg = 'unprintable error'; }
+      return { ok: false, error: 'fromRegistry: listProperties() threw: ' + msg };
     }
     return build(props);
   }

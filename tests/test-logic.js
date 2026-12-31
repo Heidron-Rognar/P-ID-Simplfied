@@ -1630,6 +1630,65 @@ for (var trial = 0; trial < 60 && randomOk; trial++) {
   }
 }
 ok(randomOk, 'random graphs: order is dependencies-first, traversals match brute force, cyclic remainder partitions cleanly');
+/* 11b. Phase 2 audit locks: never-throws vs evil input, true-loop
+ * cycle paths, frozen returns, hostile ids, frozen input. */
+function loopIsTrue(props, path) {
+  var edges = Object.create(null);
+  props.forEach(function (p) { (p.dependsOn || []).forEach(function (d) { edges[p.id + '->' + d] = true; }); });
+  for (var li = 0; li < path.length; li++) {
+    if (!edges[path[li] + '->' + path[(li + 1) % path.length]]) return false;
+  }
+  return true;
+}
+var multiProps2 = [
+  { id: 'A', dependsOn: ['C'] }, { id: 'B', dependsOn: ['C', 'D'] },
+  { id: 'C', dependsOn: ['B'] }, { id: 'D', dependsOn: ['A'] }];
+var multiGraph = GRAPH.build(multiProps2);
+ok(multiGraph.ok && multiGraph.cycles.length === 1 && multiGraph.cycles[0][0] === 'A' &&
+  loopIsTrue(multiProps2, multiGraph.cycles[0]),
+  'multi-loop SCC reports a true loop path from its earliest member (every step a real edge, closing back)');
+var shareProps2 = [
+  { id: 'A', dependsOn: ['B'] }, { id: 'B', dependsOn: ['A', 'C'] }, { id: 'C', dependsOn: ['B'] }];
+var shareGraph = GRAPH.build(shareProps2);
+ok(shareGraph.ok && sortedEq(shareGraph.cyclic, ['A', 'B', 'C']) &&
+  loopIsTrue(shareProps2, shareGraph.cycles[0]),
+  'shared-node SCC: cyclic set is complete and the reported path is a true loop');
+var evilRejected = true;
+function noThrowRejected(buildFn) {
+  try { return buildFn().ok === false; } catch (e) { return false; }
+}
+var evilIdEntry = {};
+Object.defineProperty(evilIdEntry, 'id', { get: function () { throw new Error('boom'); } });
+var evilDepEntry = { id: 'a' };
+Object.defineProperty(evilDepEntry, 'dependsOn', { get: function () { throw new Error('boom'); } });
+if (!noThrowRejected(function () { return GRAPH.build([evilIdEntry]); })) evilRejected = false;
+if (!noThrowRejected(function () { return GRAPH.build([evilDepEntry]); })) evilRejected = false;
+if (!noThrowRejected(function () {
+  return GRAPH.build(new Proxy([], { get: function (t, p) { if (p === 'length') throw new Error('boom'); return t[p]; } }));
+})) evilRejected = false;
+var evilRegistry = {};
+Object.defineProperty(evilRegistry, 'listProperties', { get: function () { throw new Error('boom'); } });
+if (!noThrowRejected(function () { return GRAPH.fromRegistry(evilRegistry); })) evilRejected = false;
+ok(evilRejected, 'throwing getters/proxies never escape build/fromRegistry as exceptions');
+var frozenInputGraph = GRAPH.build([
+  Object.freeze({ id: 'fa' }), Object.freeze({ id: 'fb', dependsOn: Object.freeze(['fa']) })]);
+ok(frozenInputGraph.ok && frozenInputGraph.order.join(',') === 'fa,fb',
+  'deep-frozen input builds correctly (read-only consumption)');
+ok(GRAPH.build([]).ok && GRAPH.build([]).order.length === 0,
+  'empty property list builds an empty graph');
+var hostileGraph = GRAPH.build([
+  { id: '__proto__' }, { id: 'constructor', dependsOn: ['__proto__'] },
+  { id: 'toString', dependsOn: ['constructor'] }]);
+ok(hostileGraph.ok && hostileGraph.order.join(',') === '__proto__,constructor,toString' &&
+  hostileGraph.downstreamOf('__proto__').join(',') === 'constructor,toString' &&
+  ({}).polluted === undefined,
+  'hostile ids (__proto__/constructor/toString) work without prototype pollution');
+var frozenReturns = GRAPH.build([{ id: 'a' }, { id: 'b', dependsOn: ['a'] }]);
+var orderLenBefore = frozenReturns.order.length;
+try { frozenReturns.order.push('evil'); } catch (e) { /* a throw is also acceptable */ }
+ok(frozenReturns.order.length === orderLenBefore && !frozenReturns.has('evil') &&
+  frozenReturns.downstreamOf('a').join(',') === 'b',
+  'returned arrays are frozen — caller mutation cannot stick or corrupt the graph');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

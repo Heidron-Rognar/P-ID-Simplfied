@@ -11,7 +11,8 @@ item needs a test lock in `tests/test-logic.js` §11.
   registry; the graph consumes it via `listProperties()` copies /
   `fromRegistry()`.) Lock: §11 `fromRegistry` snapshot test.
 - [x] **Calculation ordering** — dependencies always precede their
-  dependents; deterministic (input-order tie-break). Lock: §11 demo
+  dependents; deterministic (stable FIFO, seeded in input order).
+  Lock: §11 demo
   order `A,B,C,D,E` + determinism test + random-graph invariants.
 - [x] **Upstream traversal** — everything a value is built from,
   transitively. Lock: §11 `upstreamOf('E')` on the demo graph +
