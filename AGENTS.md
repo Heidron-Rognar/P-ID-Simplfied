@@ -120,3 +120,33 @@ and the register records which properties can currently go stale.
 This file covers stage 1 only. Build in stages: deliver and validate each
 stage before expanding scope into later stages, which will be specified
 separately.
+
+## Multi-agent collaboration — Arena (coder) + Gemini (QA)
+
+Two AI agents share this repository: Arena implements, Gemini does
+QA. Branch discipline keeps them from overwriting each other:
+
+- **Branches are lanes.** Arena works on
+  `arena/f32a92c9-p-id-simplfied`; Gemini works on its own branch
+  (e.g. `gemini/qa`). **Never push directly to `main`** — land every
+  change through a pull request so the other agent can review it.
+  (Direct-to-main pushes on 2026-12-31 caused the wrangler and
+  package.json surprises during the 10x audit.)
+- **Sync before starting.** At the start of every session:
+  `git fetch origin` and merge/rebase `origin/main`. Assume the
+  other agent moved `main` while you were away.
+- **Roles.** Arena: implementation (features/fixes plus tests).
+  Gemini: QA — reviews pull requests, runs the suite and fuzzers,
+  files findings on the PR. Fixes are applied by the branch owner
+  (or via the owner's own PR), never by silently editing the other
+  agent's branch. One implementer per change; no simultaneous edits
+  to the same files.
+- **Handoffs are PRs.** A PR description states what changed, how it
+  was tested, and a QA checklist. Merge only when the `logic` CI
+  check is green and QA has signed off in review.
+- **No force-pushes to shared branches** (`main` or the other
+  agent's branch). Force-with-lease is acceptable only on your own
+  unmerged branch, announced in the PR.
+- **No secrets in git** (API keys live in the Cloudflare
+  dashboard/env only), and `public-assets/` mirrors stay
+  byte-identical to the served sources (suite lock SMALL-07).
