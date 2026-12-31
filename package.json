@@ -1,0 +1,16 @@
+{
+  "name": "p-id-simplfied",
+  "version": "1.0.0",
+  "private": true,
+  "description": "P&ID Simplified — Piping & Instrumentation Diagram Editor",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node -e \"console.log('Static site ready')\"",
+    "lint": "node tests/test-logic.js",
+    "test": "node tests/test-logic.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
