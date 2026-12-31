@@ -38,7 +38,7 @@ thermal calculations, or solver/simulation behaviour — update
   confirm typical/default data).
 
 The goal is that the user can verify all engineering from those two files
-alone. Keep `PropertyRegister.md` in sync in the same commit whenever a
+alone. Keep `Research.md` in sync in the same commit whenever a
 property is added, removed, reclassified (User Input / Affected /
 Constant), or its dependencies/status change — it is the anti-staleness
 map: an Affected property whose upstream input changed must recalculate,

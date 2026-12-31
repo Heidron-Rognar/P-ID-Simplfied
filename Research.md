@@ -1,4 +1,4 @@
-# PropertyRegister.md — User-input / Affected / Constant property map
+# Research.md — User-input / Affected / Constant property map
 
 Single register of **every engineering property in the HVAC chain** —
 Room → FCU → AHU → VAV → Chiller → Pumps → Cooling Tower → pipes/valves —
@@ -257,7 +257,7 @@ left silently disconnected.
    COP at conditions, Q_rej to condenser side.
 5. **Tower model**: wet bulb + approach/range (§7).
 6. **VAV type + control**: airflow as Affected property of zone error.
-7. Each step: Formula.md + Assumptions.md entries, PropertyRegister
+7. Each step: Formula.md + Assumptions.md entries, Research.md
    status flips 🔭/💾 → ✅, and an **anti-stale test** — perturb the
    furthest-upstream input, assert every downstream Affected property
    in the chain moved. Dependency-triggered recalculation (not poll-
