@@ -3264,6 +3264,31 @@ var trace43b = sched43b.runCalculation('bc').trace;
 ok(trace43b.inputs.a.value === 1 && reg43b.getValue('b') === 1001,
   'ctx.get serves the attempt snapshot: trace records exactly the values used (A4 lock)');
 
+/* §44 Phase 3 audit A5 — scale: a 500-deep calculation chain executes
+ * iteratively (no recursion limits), re-runs fully unchanged-skipped,
+ * and repropagates a root change to the tip. (Probe-verified at 2000:
+ * ~0.3 s; fan-out 2000 in ~50 ms.) */
+var reg44 = DEPS.createRegistry();
+reg44.registerProperty({ id: 'p0', classification: 'input', dataType: 'number', defaultValue: 0 });
+for (var i44 = 1; i44 <= 500; i44++) {
+  reg44.registerProperty({ id: 'p' + i44, classification: 'derived', dataType: 'number' });
+}
+var sched44 = SCHED.createScheduler(reg44);
+for (var j44 = 1; j44 <= 500; j44++) {
+  (function (k) {
+    sched44.registerCalculation('c' + k, { inputs: ['p' + (k - 1)], outputs: ['p' + k],
+      run: function (ctx) { return ctx.get('p' + (k - 1)) + 1; } });
+  })(j44);
+}
+var chain44 = sched44.runAll();
+var chainAgain44 = sched44.runAll();
+ok(chain44.counts.ok === 500 && reg44.getValue('p500') === 500 && chainAgain44.counts.skipped === 500,
+  '500-deep chain executes fully, then unchanged-skips wholesale (A5 lock)');
+reg44.setValue('p0', 1000);
+sched44.runAll();
+ok(reg44.getValue('p500') === 1500,
+  'root change repropagates through the whole chain (A5 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
