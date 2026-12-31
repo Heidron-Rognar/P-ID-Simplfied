@@ -2915,6 +2915,27 @@ deep32.setValue('n0', 42);
 ok(deep32.getProperty('n1999') !== null,
   '2000-deep dependency chain registers and propagates without stack overflow (R19 lock)');
 
+/* §33 Audit round 20 — graph vs independent Warshall oracle (3000 random
+ * graphs in the probe): cyclic set exact, order complete+valid, one true
+ * -loop witness per SCC, traversals exact, permutation-invariant sets. */
+var fig8_33 = GRAPH.build([
+  { id: 'a', dependsOn: ['b'] }, { id: 'b', dependsOn: ['a', 'c'] },
+  { id: 'c', dependsOn: ['b'] }, { id: 'd', dependsOn: ['a'] },
+  { id: 'e', dependsOn: [] }]);
+ok(fig8_33.ok === true && fig8_33.cyclic.join(',') === 'a,b,c' &&
+  fig8_33.order.join(',') === 'e' &&
+  fig8_33.cycles.every(function (c) {
+    return c.every(function (x, i) {
+      var nx = c[(i + 1) % c.length];
+      var deps = { a: ['b'], b: ['a', 'c'], c: ['b'] }[x] || [];
+      return deps.indexOf(nx) >= 0;
+    });
+  }),
+  'figure-eight SCC: cyclic set complete, order excludes cyclic+downstream, witnesses are true loops (R20 lock)');
+ok(GRAPH.build([{ id: 'a' }, { id: 'a' }]).ok === false && GRAPH.build('nope').ok === false &&
+  GRAPH.build([{ id: 'a', dependsOn: [42] }]).ok === false,
+  'malformed graph inputs return ok:false, never throw (R20 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
