@@ -26,6 +26,37 @@ HTML/CSS/JS with no build step stays that way unless the user
 explicitly agrees otherwise. If two approaches work, take the simpler
 one — and if a design needs a long explanation, simplify the design.
 
+## Engineering principles
+
+These sharpen judgment; they do not replace it. When principles
+conflict, rank them: (1) safety/correctness of the engineering
+result, (2) honesty/explicitness, (3) simplicity/speed. If a
+principle does not apply to a change, note why in one line (commit or
+PR description) instead of ignoring it silently.
+
+- No naked numbers: every quantity states its unit, and temperature
+  is not a temperature difference. Conversions are explicit, never
+  silent.
+- Missing is not zero: unknown or missing input fails loudly with a
+  reason. Never substitute a plausible value — and never silently
+  swap in water for an unsupported fluid.
+- Every result is explainable: traceable to its inputs, formula, and
+  assumptions ("how was this number obtained?" must have an answer).
+- Sanity-check like an engineer: dimensions, limiting cases (zero
+  flow, shutoff head), order of magnitude. A test is a claim — treat
+  it as evidence, not decoration.
+- One source of truth per value: exactly one authoritative home;
+  everything else derives from it.
+- Prove each brick first: small verified steps before stacking; no
+  next-phase work on an unverified base.
+- Layers stay separate: canvas draws, registry remembers, graph
+  orders, solver calculates, modules hold engineering relationships.
+  Physics comes from structured data, never from artwork.
+- Name things honestly: a typical default is labelled as such, never
+  dressed up as certified data.
+- Reversible beats clever: prefer boring, undoable solutions and
+  keep future options open.
+
 ## Repo facts
 
 - Plain HTML/CSS/JS. No build step, no dependencies.
