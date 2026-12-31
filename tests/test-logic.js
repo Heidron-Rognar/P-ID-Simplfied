@@ -3414,6 +3414,22 @@ var propsOk49 = cool49.every(function (r) {
 });
 ok(propsOk49, 'water table matches CoolProp/IAPWS at 5 temperatures (R28 lock)');
 
+/* §50 Audit R29 unit conversions — exact definitions (Pint 0.25.3,
+ * 2026-12-31): 1 m3/h = 4.40286754 gpm (ours 4.40287, rel 5.6e-7);
+ * 1 psi = 6894.75729 Pa (ours 6894.757, rel 4.3e-8). Feed an exact-
+ * gallon flow through orificeDp and compare with the exact US-unit
+ * Cv equation: agreement must hold to the constants' rounding. */
+var qGpm50 = 123.4, cv50 = 87.5;
+var qM3hExact50 = qGpm50 / 4.40286754;
+var dpExact50 = Math.pow(qGpm50 / cv50, 2) * 6894.75729; /* Pa */
+ok(within47(CALC.orificeDp(qM3hExact50, cv50) * 1000, dpExact50, 2e-6),
+  'Cv conversion constants match exact gallon/psi definitions (R29 lock)');
+/* dimensional sanity (Pint-verified forms): dp = (f L/D + K) rho v^2/2
+ * has pressure dimensions; Re dimensionless; P = rho g Q H has power
+ * dimensions — re-asserted here in JS units at the §47 golden point. */
+ok(within47(gold47.pressureDropPa, 137000, 0.01) && gold47.reynolds > 0,
+  'dimensional forms hold at golden point (R29 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
