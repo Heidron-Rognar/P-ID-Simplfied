@@ -208,6 +208,8 @@ P_shaft = P_hydraulic / η               [W → kW in UI]
 Reference: standard parabolic pump-curve representation
 $H = H_0 - kQ^2$ fitted through shutoff and the rated point; hydraulic
 power $P=\rho gQH$ (Cengel & Cimbala, Turbomachinery). See Assumptions.md A13.
+This is the pump's **parametric curve source** — the fallback for pumps
+without their own datasheet curve. User-depicted curves are F14.
 
 ## F11. Positive-displacement pump — Implemented
 
@@ -231,6 +233,73 @@ flowRatio = Q / Q_rated                 [-]
 
 Interpretation thresholds (< 0.70 / > 1.30 flagged in prose only) are an
 assumption aid, not a physical limit — see Assumptions.md A18.
+
+## F14. User-depicted pump curve (piecewise-linear interpolation) — Implemented
+
+Implemented in `js/equipment.js` (`cleanPumpCurvePoints`,
+`sanitizePumpCurve`, `pumpCurveProblem`, `pumpCurveRange`, `pumpHeadAt`).
+The user plots/types points $(Q_i, H_i)$ — canonical units m³/h and m,
+stored per placed pump as `eng.pumpCurvePoints` — in the inspector curve
+editor (chart + synced table); `eng.curveSource = 'points'` selects this
+source instead of the parametric F10 fallback. Points are sorted by flow;
+calculation requires ≥ 2 points with distinct flows, $Q_i \ge 0$,
+$H_i \ge 0$ (partial point sets are preserved for editing but cannot be
+evaluated). Between points, linear interpolation:
+
+```
+H(Q) = H_i + (H_{i+1} − H_i) · (Q − Q_i)/(Q_{i+1} − Q_i)    for Q_i ≤ Q ≤ Q_{i+1}
+H(Q) = undefined    for Q outside [Q_1, Q_n]  (NO extrapolation)
+```
+
+Head is then used exactly as in F10 ($\Delta p = \rho g H$,
+$P_{shaft} = Q\Delta p/\eta$ with the constant per-instance efficiency).
+`flowRatio` (F12) is reported as `null` for depicted curves in v1: no
+rated flow is defined by the points. Invalid/conflicting points (same
+flow, two heads) fail explicitly via `pumpCurveProblem`.
+
+Reference: piecewise-linear interpolation (standard numerical method);
+the points themselves are user/manufacturer data — provenance (speed,
+impeller trim) is the free-text `eng.curveLabel`, stored but unused in
+v1 (Assumptions.md A25/A26). Datasheet-image digitising is stage v2.
+
+## F15. Pump operating point (pump curve ∩ system curve) — Implemented (v1: single centrifugal pump)
+
+Implemented in `js/sim.js` `computeSystem` (`params.solveOperatingPoint`,
+bisection search; manual stated flow remains the fallback). The system
+head a single-circuit loop demands at flow $Q$ is the sum of all losses
+already modelled (F4 pipes + F6–F9/F7 component losses) expressed as a
+head; the operating point is where pump head equals system head:
+
+```
+H_sys(Q) = [ Σ_pipes Δp(Q) + Σ_loss-components Δp(Q) ] / (ρ·g)   [m]
+R(Q)     = H_pump(Q) − H_sys(Q)      (H_pump from F10 or F14)
+Solve R(Q_op) = 0  for Q_op in the pump curve range [Q_min, Q_max]
+```
+
+| Symbol | Meaning | Unit |
+| --- | --- | --- |
+| H_sys(Q) | System (required) head at flow Q | m of fluid |
+| H_pump(Q) | Pump head at flow Q (curve source per pump) | m |
+| R(Q) | Residual solved to zero | m |
+| Q_op, H_op | Solved operating flow/head | m³/h, m |
+
+Method: bisection on $R$ over the curve range (100 iterations max,
+$|ΔQ| \le \max(10^{-9}, 10^{-10}Q)$). Failure is explicit, never
+extrapolated: $R(Q_{min}) < 0$ → operating point below the curve range;
+$R(Q_{max}) > 0$ → beyond the curve range (depicted or parametric);
+curve source `none`/invalid → stated reason. In all failure cases
+simulator behaviour falls back to the manual stated flow and the reason
+is shown. Scope v1: exactly one centrifugal (`pump-curve`) pump; zero
+pumps or multiple pumps (series/parallel) report unsupported explicitly.
+Components whose loss is skipped at the trial flow (e.g. no adjacent
+pipe velocity, Assumptions.md A21) are excluded from $H_{sys}$ and
+warned. Validation: independent Python intersection for the
+pump→chiller→globe→strainer test circuit — parametric Q=31.005 m³/h,
+H=22.72 m; depicted points Q=30.939 m³/h, H=22.63 m (tests §7).
+
+Reference: pump/system-curve operating point intersection (Cengel &
+Cimbala, Turbomachinery); bisection root-finding (standard numerical
+method — bracketed, guaranteed convergence for continuous $R$).
 
 ## F13. Legacy helpers (pre-existing `PID_CALC` seam) — Legacy helper
 

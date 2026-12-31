@@ -153,6 +153,37 @@ for any valve credited in a calculation.
   reversed connections animate backwards. No transient/physical time
   exists in this demonstrator.
 
+- **A25 — User-depicted pump curves.** A centrifugal pump's curve source
+  is per-instance: `parametric` (F10 fallback), `points` (user-depicted),
+  or `none`. Depicted points are stored canonically (m³/h, m), sorted by
+  flow, piecewise-linearly interpolated, and **never extrapolated**
+  (F14). Calculation needs ≥ 2 valid points with distinct flows;
+  partial sets (0–1 points, mid-edit) are preserved on the element but
+  evaluate as "needs ≥ 2 valid points". **The depicted points are the
+  user's engineering data: their accuracy/provenance is user
+  responsibility and is not verified by the application.** VERIFY points
+  against the manufacturer's curve for the actual duty/speed/trim.
+- **A26 — Depicted-curve provenance is not applied.** `eng.curveLabel`
+  (free text, e.g. speed/trim as depicted) is stored for documentation
+  only. No affinity-law scaling ($Q\propto N$, $H\propto N^2$) is applied
+  in v1: a curve depicted at one speed is used as-is at any operating
+  setting. **VERIFY** the depicted speed matches the intended duty.
+- **A27 — Operating-point solver scope (v1).** The F15 solve supports
+  exactly **one** centrifugal pump in the single-flow demonstrator model
+  (A2): the same trial flow Q is applied to every pipe/component when
+  building $H_{sys}(Q)$. Zero pumps, multiple centrifugal pumps
+  (series/parallel), and PD pumps are outside v1 and fail the solve
+  explicitly with the manual flow as fallback. The result therefore
+  inherits A2's topology limitation until the Phase 3 network solver.
+  Losses of components skipped at a trial flow are excluded from
+  $H_{sys}$ (with the standing ⚠ warnings) — a solve with skipped
+  losses is an approximation, flagged by those warnings.
+- **A28 — Efficiency for depicted curves.** Shaft power for a depicted
+  H–Q curve uses the same constant per-instance efficiency η as the
+  parametric model (A13); an H–Q curve alone determines hydraulic power
+  $P=\rho gQH$ but not shaft power. Depicted efficiency/power curves
+  are not supported in v1.
+
 ## Unverified items (explicit)
 
 1. Laminar/transitional friction (A20) — Haaland applied outside its regime.
@@ -163,6 +194,10 @@ for any valve credited in a calculation.
 5. No uncertainty/sensitivity analysis is performed on any result.
 6. Water-table interpolation error between rows is unquantified (linear;
    rows are ≤10 °C apart in the used range).
+7. User-depicted pump-curve points (A25) — accuracy and speed/trim
+   provenance are the user's data, unverified by the application;
+   operating points inherit the single-stated-flow topology assumption
+   (A2/A27) until series/parallel network solving exists.
 
 ---
 

@@ -554,5 +554,93 @@ ok(engLoader.elements[0].engType === 'ahu' && engLoader.elements[0].eng.capacity
   EQUIP.valuesFor(engLoader.elements[0]).values.capacityKw === 75,
   'assigned component type and per-instance data survive JSON load');
 
+/* 7. User-depicted pump curves (v1) + operating-point solver. Expected
+ * values precomputed independently (Python, same circuit as section 6:
+ * 20 m DN50 + chiller + globe K=10 + strainer K=3, water 20 °C):
+ * parametric defaults -> Qop=31.0049 m³/h, Hop=22.7215 m; depicted
+ * points sampled from that parabola at Q=0/10/20/30/40 (piecewise-linear
+ * between) -> Qop=30.9386, Hop=22.6253 m, shaft=2.928 kW. Interpolation
+ * at Q=5/15 on those points: 42.65625 / 38.28125 m. */
+var depictedPts = [{ qM3h: 40, hM: 8.75 }, { qM3h: 0, hM: 43.75 }, { qM3h: 20, hM: 35 },
+  { qM3h: 10, hM: 41.5625 }, { qM3h: 30, hM: 24.0625 }];
+var depictedSorted = EQUIP.sanitizePumpCurve(depictedPts);
+ok(depictedSorted && depictedSorted.length === 5 && depictedSorted[0].qM3h === 0 && depictedSorted[4].qM3h === 40,
+  'depicted pump curve points are sorted by flow on sanitisation');
+ok(Math.abs(EQUIP.pumpHeadAt({ curveSource: 'points', pumpCurvePoints: depictedPts }, 5) - 42.65625) < 1e-9 &&
+  Math.abs(EQUIP.pumpHeadAt({ curveSource: 'points', pumpCurvePoints: depictedPts }, 15) - 38.28125) < 1e-9 &&
+  EQUIP.pumpHeadAt({ curveSource: 'points', pumpCurvePoints: depictedPts }, 41) === null,
+  'depicted curve interpolates piecewise-linearly and does not extrapolate beyond its range');
+ok(EQUIP.cleanPumpCurvePoints([{ qM3h: 0, hM: 10 }, { qM3h: 0, hM: 11 }]) === null &&
+  EQUIP.cleanPumpCurvePoints([{ qM3h: -1, hM: 10 }, { qM3h: 5, hM: 9 }]) === null,
+  'depicted curve rejects conflicting duplicate flows and negative values');
+var depictedEval = EQUIP.evaluateComponent('pump-centrifugal',
+  { curveSource: 'points', pumpCurvePoints: depictedPts, efficiency: 0.65 },
+  { flowM3h: 5, densityKgM3: 998.2, velocityMps: null });
+ok(!depictedEval.skipped && Math.abs(depictedEval.headM - 42.65625) < 1e-9 &&
+  depictedEval.curveSource === 'points' && depictedEval.flowRatio === null && depictedEval.shaftPowerKw > 0,
+  'depicted-curve pump evaluates head/power with constant efficiency and no rated flow ratio');
+var noneEval = EQUIP.evaluateComponent('pump-centrifugal',
+  { curveSource: 'none', efficiency: 0.65 }, { flowM3h: 5, densityKgM3: 998.2, velocityMps: null });
+ok(noneEval.skipped === true && /no pump curve/.test(noneEval.skipReason),
+  'pump with curve source none is skipped explicitly instead of inventing a curve');
+var partialPts = EQUIP.valuesFor({ symbolId: 'centrifugal-pump',
+  eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 5, hM: 40 }] } });
+ok(partialPts.values.pumpCurvePoints.length === 1 && EQUIP.pumpCurveProblem(partialPts.values) != null,
+  'a single depicted point is preserved for editing but cannot yet form a curve');
+var solveItems = [
+  { id: 'c1', sizeDN: 'DN50', floating: false, fromEl: 'el1', toEl: 'el2', points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] },
+  { id: 'c2', sizeDN: 'DN50', floating: false, fromEl: 'el2', toEl: 'el3', points: [{ x: 0, y: 0 }, { x: 500, y: 0 }] },
+  { id: 'c3', sizeDN: 'DN50', floating: false, fromEl: 'el3', toEl: 'el4', points: [{ x: 0, y: 0 }, { x: 500, y: 0 }] }
+];
+function solveElements(pumpEng) {
+  return [
+    { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P-101', eng: pumpEng },
+    { uid: 'el2', symbolId: 'chiller', tag: 'CH-1' },
+    { uid: 'el3', symbolId: 'globe-valve', tag: 'XV-1' },
+    { uid: 'el4', symbolId: 'wye-strainer', tag: 'STR-1' }
+  ];
+}
+var solveBase = { fluidId: 'water', temperatureC: 20, flowM3h: 5, roughnessMm: 0.045, minorK: 0,
+  scaleMmPerUnit: 10, defaultDiameterMm: 50, solveOperatingPoint: true };
+var paraSolved = SIM.computeSystem(solveItems, solveElements(undefined), solveBase);
+ok(paraSolved.ok && paraSolved.operatingPoint.solved &&
+  Math.abs(paraSolved.operatingPoint.flowM3h - 31.0049) < 0.02 &&
+  Math.abs(paraSolved.operatingPoint.headM - 22.7215) < 0.02 &&
+  Math.abs(paraSolved.pipe.flowM3h - paraSolved.operatingPoint.flowM3h) < 1e-9 &&
+  Math.abs(paraSolved.totals.netPa) < 5,
+  'parametric pump operating point matches independent pump/system intersection');
+var depSolved = SIM.computeSystem(solveItems,
+  solveElements({ curveSource: 'points', pumpCurvePoints: depictedPts }), solveBase);
+var depPumpEntry = (depSolved.components || []).filter(function (c) { return c.uid === 'el1'; })[0];
+ok(depSolved.ok && depSolved.operatingPoint.solved && depSolved.operatingPoint.source === 'points' &&
+  Math.abs(depSolved.operatingPoint.flowM3h - 30.9386) < 0.02 &&
+  Math.abs(depSolved.operatingPoint.headM - 22.6253) < 0.02 &&
+  depPumpEntry && Math.abs(depPumpEntry.shaftPowerKw - 2.928) < 0.01,
+  'depicted-curve operating point matches independent piecewise-linear intersection');
+var beyondSolved = SIM.computeSystem(solveItems,
+  solveElements({ curveSource: 'points', pumpCurvePoints: depictedSorted.slice(0, 3) }), solveBase);
+ok(beyondSolved.ok && !beyondSolved.operatingPoint.solved &&
+  /beyond the depicted pump curve/.test(beyondSolved.operatingPoint.reason) &&
+  Math.abs(beyondSolved.pipe.flowM3h - 5) < 1e-9,
+  'operating point beyond the depicted range is not extrapolated; manual flow is the fallback');
+var belowSolved = SIM.computeSystem(solveItems,
+  solveElements({ curveSource: 'points', pumpCurvePoints: [{ qM3h: 10, hM: 0.8 }, { qM3h: 20, hM: 0.5 }] }), solveBase);
+ok(belowSolved.ok && !belowSolved.operatingPoint.solved && /below the pump curve/.test(belowSolved.operatingPoint.reason),
+  'undersized depicted curve reports no operating point within its range');
+var multiSolved = SIM.computeSystem(solveItems,
+  solveElements(undefined).concat([{ uid: 'el5', symbolId: 'centrifugal-pump', tag: 'P-102' }]), solveBase);
+ok(multiSolved.ok && !multiSolved.operatingPoint.solved && /multiple centrifugal pumps/.test(multiSolved.operatingPoint.reason),
+  'multiple pumps fail the v1 single-pump solve explicitly (series/parallel later)');
+var noneSolved = SIM.computeSystem(solveItems, solveElements({ curveSource: 'none' }), solveBase);
+ok(noneSolved.ok && !noneSolved.operatingPoint.solved && /no pump curve/.test(noneSolved.operatingPoint.reason),
+  'solve mode with curve source none falls back to manual flow with a stated reason');
+engLoader.loadJSON({ elements: [{ uid: 'el10', symbolId: 'centrifugal-pump', x: 0, y: 0, w: 90, h: 60,
+  eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 20, hM: 35 }, { qM3h: 0, hM: 43.75 }] } }],
+  connections: [], texts: [], dimensions: [] });
+var loadedPumpValues = EQUIP.valuesFor(engLoader.elements[0]);
+ok(loadedPumpValues.values.curveSource === 'points' &&
+  Math.abs(EQUIP.pumpHeadAt(loadedPumpValues.values, 10) - 39.375) < 1e-9,
+  'depicted pump curve points survive JSON load and interpolate after reload');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

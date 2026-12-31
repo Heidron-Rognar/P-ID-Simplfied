@@ -34,7 +34,8 @@
       matchSymbols: ['centrifugal-pump'],
       fields: [F('ratedFlowM3h', 'Rated flow', 'm³/h'), F('ratedHeadM', 'Rated head', 'm'),
                F('shutoffRatio', 'Shutoff / rated head', '—'), F('efficiency', 'Efficiency at duty (assumed const.)', '—')],
-      defaults: { ratedFlowM3h: 20, ratedHeadM: 35, shutoffRatio: 1.25, efficiency: 0.65 } },
+      defaults: { ratedFlowM3h: 20, ratedHeadM: 35, shutoffRatio: 1.25, efficiency: 0.65,
+        curveSource: 'parametric', pumpCurvePoints: [], curveLabel: '' } },
     { id: 'pump-pd', label: 'Pump (positive displacement)', kind: 'pump-pd',
       matchSymbols: ['pd-pump', 'gear-pump', 'screw-pump', 'diaphragm-pump', 'reciprocating-pump'],
       fields: [F('ratedFlowM3h', 'Rated flow', 'm³/h'), F('ratedPressureRiseKpa', 'Rated pressure rise', 'kPa'),
@@ -125,6 +126,95 @@
     return null;
   }
 
+  /* User-depicted pump curves (v1): a centrifugal pump's head curve can
+   * come from (a) the parametric rated-point model ('parametric', the
+   * fallback for pumps without their own datasheet curve), (b) points the
+   * user plots/types themselves ('points', stored per instance as
+   * eng.pumpCurvePoints = [{qM3h, hM}, ...] in canonical m³/h and m), or
+   * (c) 'none' (no curve — manual-flow mode only). Depicted curves are
+   * piecewise-linearly interpolated and NEVER extrapolated (Formula.md
+   * F14; Assumptions.md A25–A28). eng.curveLabel is free-text provenance
+   * (speed/trim as depicted), stored but not used in calculations in v1. */
+  function cleanPumpCurvePoints(raw) {
+    if (!Array.isArray(raw)) return null;
+    var pts = [];
+    for (var i = 0; i < raw.length; i++) {
+      var p = raw[i];
+      if (!p || typeof p !== 'object') return null;
+      var q = num(p.qM3h != null ? p.qM3h : p.q), h = num(p.hM != null ? p.hM : p.h);
+      if (q == null || h == null || q < 0 || h < 0) return null;
+      pts.push({ qM3h: q, hM: h });
+    }
+    pts.sort(function (a, b) { return a.qM3h - b.qM3h; });
+    var out = [];
+    for (var j = 0; j < pts.length; j++) {
+      var last = out[out.length - 1];
+      if (last && last.qM3h === pts[j].qM3h) {
+        if (last.hM !== pts[j].hM) return null; /* same flow, two heads: ambiguous */
+        continue;
+      }
+      out.push(pts[j]);
+    }
+    return out;
+  }
+
+  /* Strict form for calculation: at least 2 points with distinct flows. */
+  function sanitizePumpCurve(raw) {
+    var pts = cleanPumpCurvePoints(raw);
+    return pts && pts.length >= 2 ? pts : null;
+  }
+
+  function pumpCurveProblem(values) {
+    if (!values) return 'pump data not set';
+    var src = values.curveSource || 'parametric';
+    if (src === 'none') return 'no pump curve set (curve source: none)';
+    if (src === 'points') {
+      return sanitizePumpCurve(values.pumpCurvePoints) ? null
+        : 'depicted pump curve needs at least 2 valid points with distinct flows (Q ≥ 0, H ≥ 0)';
+    }
+    if (src !== 'parametric') return 'unknown pump curve source "' + src + '"';
+    var rQ = num(values.ratedFlowM3h), rH = num(values.ratedHeadM), ratio = num(values.shutoffRatio);
+    if (!(rQ > 0) || !(rH > 0) || !(ratio >= 1)) {
+      return 'parametric pump curve needs rated flow > 0, rated head > 0 and shutoff ratio ≥ 1';
+    }
+    return null;
+  }
+
+  function pumpCurveRange(values) {
+    if (pumpCurveProblem(values)) return null;
+    var src = values.curveSource || 'parametric';
+    if (src === 'points') {
+      var pts = sanitizePumpCurve(values.pumpCurvePoints);
+      return { minQ: pts[0].qM3h, maxQ: pts[pts.length - 1].qM3h, source: src };
+    }
+    var ratio = num(values.shutoffRatio);
+    return { minQ: 0, source: src,
+      maxQ: ratio > 1 ? num(values.ratedFlowM3h) * Math.sqrt(ratio / (ratio - 1)) : Infinity };
+  }
+
+  /* Head [m] at flow Q [m³/h] from the selected curve source, or null
+   * when outside the available/depicted range (no extrapolation). */
+  function pumpHeadAt(values, Q) {
+    Q = num(Q);
+    if (Q == null || Q < 0 || pumpCurveProblem(values)) return null;
+    var src = values.curveSource || 'parametric';
+    if (src === 'points') {
+      var pts = sanitizePumpCurve(values.pumpCurvePoints);
+      if (Q < pts[0].qM3h || Q > pts[pts.length - 1].qM3h) return null;
+      for (var i = 0; i < pts.length - 1; i++) {
+        if (Q <= pts[i + 1].qM3h) {
+          var a = pts[i], b = pts[i + 1];
+          return a.hM + (b.hM - a.hM) * (Q - a.qM3h) / (b.qM3h - a.qM3h);
+        }
+      }
+      return pts[pts.length - 1].hM;
+    }
+    var rH = num(values.ratedHeadM), ratio = num(values.shutoffRatio), rQ = num(values.ratedFlowM3h);
+    var h0 = ratio * rH, curveK = (h0 - rH) / (rQ * rQ);
+    var head = h0 - curveK * Q * Q;
+    return head >= 0 ? head : null;
+  }
+
   function valuesFor(el) {
     var type = byId(resolveTypeId(el));
     if (!type) return null;
@@ -134,6 +224,13 @@
       var v = +el.eng[k];
       if (Object.prototype.hasOwnProperty.call(type.defaults, k) && Number.isFinite(v)) values[k] = v;
     });
+    if (type.id === 'pump-centrifugal') {
+      var src = el.eng && el.eng.curveSource;
+      values.curveSource = (src === 'points' || src === 'none' || src === 'parametric') ? src : 'parametric';
+      var pts = cleanPumpCurvePoints(el.eng && el.eng.pumpCurvePoints);
+      values.pumpCurvePoints = pts ? pts.map(function (p) { return { qM3h: p.qM3h, hM: p.hM }; }) : [];
+      values.curveLabel = el.eng && typeof el.eng.curveLabel === 'string' ? el.eng.curveLabel.slice(0, 80) : '';
+    }
     return { type: type, values: values };
   }
 
@@ -180,17 +277,21 @@
       return { kind: type.kind, pressureDropPa: dpPa, kFactor: equivK };
     }
     if (type.kind === 'pump-curve') {
-      var rQ = num(values.ratedFlowM3h), rH = num(values.ratedHeadM);
-      var ratio = num(values.shutoffRatio), eta = num(values.efficiency);
-      if (!(rQ > 0) || !(rH > 0) || !(ratio >= 1) || !(eta > 0 && eta <= 1)) {
-        return skipped('pump rated flow/head, shutoff ratio (≥1), efficiency (0–1] required');
+      var eta = num(values.efficiency);
+      if (!(eta > 0 && eta <= 1)) return skipped('pump efficiency (0–1] required');
+      var problem = pumpCurveProblem(values);
+      if (problem) return skipped(problem);
+      var src = values.curveSource || 'parametric';
+      var headM = pumpHeadAt(values, Q);
+      if (headM == null || !(headM > 0)) {
+        return skipped(src === 'points'
+          ? 'operating flow is outside the depicted pump curve range — no extrapolation (see Formula.md F14)'
+          : 'operating flow is outside the pump curve (head ≤ 0)');
       }
-      var h0 = ratio * rH, curveK = (h0 - rH) / (rQ * rQ);
-      var headM = h0 - curveK * Q * Q;
-      if (!(headM > 0)) return skipped('operating flow is outside the pump curve (head ≤ 0)');
       var risePa = rho * G * headM;
-      return { kind: type.kind, headM: headM, pressureRisePa: risePa,
-        shaftPowerKw: (Q / 3600) * risePa / eta / 1000, flowRatio: Q / rQ };
+      return { kind: type.kind, curveSource: src, headM: headM, pressureRisePa: risePa,
+        shaftPowerKw: (Q / 3600) * risePa / eta / 1000,
+        flowRatio: src === 'parametric' ? Q / num(values.ratedFlowM3h) : null };
     }
     if (type.kind === 'pump-pd') {
       var pdRise = num(values.ratedPressureRiseKpa), pdEta = num(values.efficiency);
@@ -204,7 +305,10 @@
   }
 
   var api = { TYPES: TYPES, byId: byId, resolveTypeId: resolveTypeId, valuesFor: valuesFor,
-    evaluateComponent: evaluateComponent, ORIFICE_CD: ORIFICE_CD, G: G };
+    evaluateComponent: evaluateComponent, cleanPumpCurvePoints: cleanPumpCurvePoints,
+    sanitizePumpCurve: sanitizePumpCurve, pumpCurveProblem: pumpCurveProblem,
+    pumpCurveRange: pumpCurveRange, pumpHeadAt: pumpHeadAt,
+    ORIFICE_CD: ORIFICE_CD, G: G };
   global.PID_EQUIPMENT = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
