@@ -8,6 +8,9 @@ var equinorSymbols = require('../js/equinor-symbols.js');
 var iso10628Symbols = require('../js/iso10628-symbols.js');
 var RT = require('../js/routing.js');
 var Editor = require('../js/editor.js');
+var CALC = require('../js/calc.js');
+var FLUIDS = require('../js/fluids.js');
+var SIM = require('../js/sim.js');
 
 var fails = 0, pass = 0;
 function ok(cond, msg) { if (cond) { pass++; } else { fails++; console.error('  FAIL: ' + msg); } }
@@ -428,6 +431,45 @@ ok(ecfPoints && ecfPoints.length >= 2 && ecfPoints[0].x === 80 && ecfPoints[0].y
   'connectionPoints exposes the derived route polyline from port to port without detached endpoints');
 ok(ecfLoader.connectionPoints({ fromEl: 'el1', fromPort: 'no-such-port', toEl: 'el3', toPort: 'in' }) === null,
   'connectionPoints returns null for an unresolvable port instead of a detached route');
+
+/* 5. Live-simulation demonstrator: fluid properties, Darcy-Weisbach pipe
+ * hydraulics, and single-circuit parametric simulation. Expected values
+ * below were computed independently (Python) from the stated formulas:
+ * water 20 °C (ρ=998.2 kg/m³, μ=1.002e-3 Pa·s), ε=0.045 mm, K=0. */
+var water20 = FLUIDS.properties('water', { temperatureC: 20 });
+ok(water20.ok && Math.abs(water20.densityKgM3 - 998.2) < 1.5 &&
+  Math.abs(water20.dynamicViscosityPaS - 1.002e-3) < 3e-5 && Math.abs(water20.cpJkgK - 4182) < 15,
+  'water properties at 20 °C match the standard saturated-liquid table');
+var glycolProps = FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 0.4 });
+ok(!glycolProps.ok && /CoolProp/.test(glycolProps.error),
+  'glycol properties fail explicitly pending CoolProp instead of substituting water values');
+ok(Math.abs(CALC.frictionFactor(100000, 50, 0) - 0.01779) < 0.0008,
+  'smooth-pipe Haaland friction factor at Re=1e5 matches Blasius (0.01779)');
+var caseA = CALC.pipePressureDrop({ flowM3h: 5, diameterMm: 50, lengthM: 10, roughnessMm: 0.045,
+  density: 998.2, dynamicViscosity: 1.002e-3, minorK: 0 });
+ok(caseA && Math.abs(caseA.velocityMps - 0.7074) < 0.002 && Math.abs(caseA.reynolds - 35234) < 60 &&
+  Math.abs(caseA.frictionFactor - 0.02473) < 0.0004 && Math.abs(caseA.pressureDropPa - 1235.1) < 25,
+  'Darcy-Weisbach case A (5 m³/h, DN50, 10 m) matches independent calculation');
+ok(CALC.pipePressureDrop({ flowM3h: 0, diameterMm: 50, lengthM: 10, density: 998, dynamicViscosity: 1e-3 }) === null,
+  'pipe pressure drop rejects zero flow instead of inventing a result');
+var simResult = SIM.computeConnections([
+  { id: 'c1', sizeDN: 'DN50', floating: false, points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] },
+  { id: 'c2', sizeDN: 'DN100', floating: false, points: [{ x: 0, y: 0 }, { x: 500, y: 0 }] },
+  { id: 'c3', floating: true, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] },
+  { id: 'c4', floating: false, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }
+], { fluidId: 'water', temperatureC: 20, flowM3h: 5, roughnessMm: 0.045, minorK: 0,
+  scaleMmPerUnit: 10, defaultDiameterMm: 50 });
+ok(simResult.ok && simResult.computedCount === 3 && Math.abs(simResult.results[0].pressureDropPa - 1235.1) < 25 &&
+  Math.abs(simResult.results[1].velocityMps - 0.1768) < 0.001 && Math.abs(simResult.results[1].pressureDropPa - 21.34) < 1 &&
+  simResult.results[2].skipped === true && simResult.results[3].estimatedDiameter === true &&
+  simResult.warnings.length === 1,
+  'simulator computes per-pipe hydraulics, skips floating pipes, and flags estimated diameters');
+var simMap = SIM.velocityByConnection(simResult);
+ok(Math.abs(simMap.c1 - 0.7074) < 0.002 && simMap.c3 === undefined,
+  'velocity map for the animation loop contains computed pipes only');
+var simGlycol = SIM.computeConnections([], { fluidId: 'ethylene-glycol', temperatureC: 20, flowM3h: 5 });
+ok(simGlycol.ok === false && /CoolProp/.test(simGlycol.error),
+  'simulator fails explicitly for fluids without a property source');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

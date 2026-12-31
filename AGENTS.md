@@ -65,8 +65,11 @@ saved-format identity (`"app": "P-ID-Simplfied"`) casually.
 6. **Never claim unimplemented capabilities.** Do not state or imply that
    engineering calculations, hydraulic solving, psychrometrics, or dynamic
    simulation exist unless verified in source. Today the only calculation
-   code is the three-helper `PID_CALC` seam in `js/calc.js` (pipe velocity,
-   Reynolds number, orifice Δp), loaded but not wired into the UI.
+   code is `PID_CALC` in `js/calc.js` (pipe velocity, Reynolds number,
+   orifice Δp, Haaland friction factor, Darcy–Weisbach pipe Δp), water
+   properties in `js/fluids.js`, and the single-circuit live-sim
+   *demonstrator* in `js/sim.js` — no network solver, psychrometrics, or
+   dynamic simulation exists yet.
 7. **Documentation-only tasks change documentation only.** When asked for
    a docs/governance update, do not modify application source code.
 
@@ -190,7 +193,9 @@ for Node tests. Match the surrounding style in each file.
 | `js/symbols.js` | 60 curated symbol definitions `{id,name,category,tagPrefix,w,h,standard,desc,ports[{id,x,y,dir}],svg}` (`svg` is a markup string) | Visual/domain |
 | `js/legacy-symbols.js`, `js/equinor-symbols.js`, `js/iso10628-symbols.js` | Generated imports pushed into `PID_SYMBOLS.SYMBOLS` (87 + 55 + 295 = 497 total). **Do not hand-edit** — regenerate via `tools/convert_*.py` | Visual/domain |
 | `js/routing.js` | Pure, DOM-free: `portWorld`, `routePoints`, `routePointsAtAngle`, `pointsToPath`. Route geometry is derived from endpoints + stored overrides (`angle`, `routeOffset`, `routeShiftX/Y`), never stored as points | Visual (presentation geometry) |
-| `js/calc.js` | Pure, DOM-free `PID_CALC` seam: `pipeVelocity`, `reynolds`, `orificeDp`. Seed for the calculation engine — not HVAC engineering yet | Calculation (future) |
+| `js/calc.js` | Pure, DOM-free `PID_CALC`: `pipeVelocity`, `reynolds`, `orificeDp`, `frictionFactor` (Haaland), `pipePressureDrop` (Darcy–Weisbach + minorK) | Calculation |
+| `js/fluids.js` | Pure `PID_FLUIDS`: water saturated-liquid property table (interpolated); glycol/brine/refrigerant explicitly unsupported until CoolProp (Phase 1) — never substitute water values | Calculation/Properties |
+| `js/sim.js` | Pure `PID_SIM`: single-circuit parametric pipe hydraulics over drawing connections (route length × scale, DN diameter, explicit skips/warnings). Live-sim *demonstrator* — not the network solver | Calculation/Simulation |
 | `tests/test-logic.js` | Headless Node tests for symbols/ports/routing/editor model. Run: `node tests/test-logic.js` | Tests |
 | `docs/ecf-compatibility-audit.md` | Verified audit of the internal model (symbols, ports, routes, JSON fidelity, canvas separation). Read before touching the data model | Reference |
 

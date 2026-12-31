@@ -42,7 +42,8 @@ replacement drawing engine (see "Platform direction").
 | JSON save/load, SVG/PNG export, print-to-PDF | ✅ Implemented |
 | Engineering extension fields on elements/ports/connections survive save/load round-trips | ✅ Implemented (see `docs/ecf-compatibility-audit.md`) |
 | **Edit mode** — construct networks visually, add/remove equipment, connect components, configure drawing parameters | ✅ Drawing editor today; engineering configuration is Phase 1–2 |
-| `PID_CALC` — pipe velocity, Reynolds number, orifice Δp (3 helpers, not yet wired into the UI) | ⚠️ Seam only (`js/calc.js`) |
+| `PID_CALC` — pipe velocity, Reynolds number, orifice Δp, Haaland friction factor, Darcy–Weisbach pipe Δp | ⚠️ Pure helpers (`js/calc.js`), used by the live-sim demonstrator |
+| **Live simulation demonstrator** — single-circuit parametric hydraulics: set fluid (water today)/temperature/flow/roughness and watch animated flow (dash speed ∝ velocity) plus per-pipe v/Re/Δp readouts update live. Explicitly *not* a network solver (no branch splits, pump curves, or fitting database) | ⚠️ Demonstrator (`js/fluids.js`, `js/sim.js`, sim bar in the shell) |
 | Typed quantities/units, fluid definitions, CoolProp / PsychroLib integration | 🔭 Planned — Phase 1 |
 | Engineering component model on the existing graph: typed connections, dependency graph, automatic recalculation, live values; first equipment models (coil, pump, chiller, pipe/duct…) | 🔭 Planned — Phase 2 |
 | Hydraulic/thermal network solver with convergence diagnostics | 🔭 Planned — Phase 3 |
@@ -299,10 +300,17 @@ tested claim.
 - **System color coding** for equipment and connections (Process, Steam, Cooling water, Instrument air, Fuel gas, Electrical, Drain/Waste); set a system in the inspector and matching equipment/lines use its color. Connections inherit a shared system from their equipment endpoints unless explicitly assigned another system. (Visual tag only — not yet a fluid-circuit model; see "Multiple fluid circuits" above.)
 - **UI shell** — palette with search, standard filter, and component-type filter (pumps, measuring devices, valves, vessels, exchangers, and piping), plus toolbar, inspector, status bar, file I/O, and PNG/SVG export (`index.html`, `css/style.css`, `js/app.js`).
 - **Calculations seam** — `js/calc.js` exposes `PID_CALC` (pipe velocity, Reynolds number,
-  orifice Δp) as a framework‑agnostic module. It is loaded by the page but not yet
-  wired into the UI; it is the seed for the Phase 1–2 calculation engine, not an
-  HVAC calculation feature. Anything engineering must follow the accountability
-  requirements in `AGENTS.md`.
+  orifice Δp, Haaland friction factor, Darcy–Weisbach pipe pressure drop) as a
+  framework‑agnostic module.
+- **Live simulation demonstrator** — the sim bar under the canvas applies one stated
+  flow to every completed pipe (route length from the derived polyline × drawing
+  scale; diameter from the pipe's DN tag, defaulting explicitly to DN50 with a
+  warning), animates flow dashes at speed ∝ velocity, and reads out ΣΔp and the
+  selected pipe's v/Re/Δp live as sliders move. Water properties come from a
+  saturated-liquid table (`js/fluids.js`); glycol/brine/refrigerant selections fail
+  explicitly pending CoolProp (Phase 1). This is a Phase 1–2 demonstrator of the
+  edit→solve→display loop, **not** the Phase 3 network solver. Anything engineering
+  must follow the accountability requirements in `AGENTS.md`.
 
 Older P&ID-era wishlist items (multi-sheet drawings, legend sheet, PDF
 export refinements, richer symbol variants) remain possible improvements to
@@ -370,7 +378,9 @@ tools/convert_equinor_symbols.py regenerates the Equinor import
 tools/convert_pfdstudio_iso.py regenerates the ISO symbol import
 js/routing.js      orthogonal pipe routing (PID_ROUTING)
 js/editor.js       SVG canvas editor (PID_EDITOR)
-js/calc.js         engineering-calc seam for future features (PID_CALC)
+js/calc.js         engineering-calc helpers (PID_CALC: velocity, Reynolds, Haaland, Darcy-Weisbach)
+js/fluids.js       working-fluid properties (PID_FLUIDS: water table today; glycol etc. await CoolProp)
+js/sim.js          live-sim demonstrator core (PID_SIM: single-circuit parametric pipe hydraulics)
 js/app.js          palette / toolbar / inspector wiring (browser shell)
 tests/test-logic.js  headless data/routing/standards tests
 docs/ecf-compatibility-audit.md  internal data-model audit (symbols, ports, routes, JSON, canvas separation)

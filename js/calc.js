@@ -32,7 +32,40 @@
     return (q / cv) * (q / cv) / 36.13;                    // kPa (simplified liquid)
   }
 
-  var api = { pipeVelocity: pipeVelocity, reynolds: reynolds, orificeDp: orificeDp };
+  /* Darcy friction factor (Haaland 1983 approximation to Colebrook):
+   *   1/sqrt(f) = -1.8 · log10[ (ε/D / 3.7)^1.11 + 6.9/Re ]
+   * Re: Reynolds number [-], diameterMm/roughnessMm in mm.
+   * Returns null for invalid input (non-positive Re or diameter). */
+  function frictionFactor(reynoldsNumber, diameterMm, roughnessMm) {
+    var Re = +reynoldsNumber, D = +diameterMm, eps = Math.max(0, +roughnessMm || 0);
+    if (!Number.isFinite(Re) || !Number.isFinite(D) || Re <= 0 || D <= 0) return null;
+    var term = Math.pow((eps / D) / 3.7, 1.11) + 6.9 / Re;
+    return Math.pow(-1.8 * Math.log(term) / Math.LN10, -2);
+  }
+
+  /* Straight-pipe pressure drop (Darcy–Weisbach + optional minor losses):
+   *   Δp = ( f·L/D + ΣK ) · ρ·v²/2
+   * Inputs: flowM3h [m3/h], diameterMm [mm] (treated as internal diameter),
+   * lengthM [m], roughnessMm [mm], density [kg/m3],
+   * dynamicViscosity [Pa·s], minorK [-] (sum of minor-loss coefficients,
+   * default 0 = straight pipe only). Returns null on invalid input. */
+  function pipePressureDrop(input) {
+    if (!input) return null;
+    var flowM3h = +input.flowM3h, diaMm = +input.diameterMm, lengthM = +input.lengthM;
+    var rho = +input.density, mu = +input.dynamicViscosity, minorK = +input.minorK || 0;
+    if (!(flowM3h > 0) || !(diaMm > 0) || !(lengthM >= 0) || !(rho > 0) || !(mu > 0)) return null;
+    var velocity = pipeVelocity(flowM3h, diaMm);
+    var D = diaMm / 1000;
+    var Re = rho * velocity * D / mu;
+    var f = frictionFactor(Re, diaMm, input.roughnessMm);
+    if (f == null) return null;
+    var pressureDropPa = (f * lengthM / D + minorK) * rho * velocity * velocity / 2;
+    return { velocityMps: velocity, reynolds: Re, frictionFactor: f,
+      pressureDropPa: pressureDropPa, pressureDropKpa: pressureDropPa / 1000 };
+  }
+
+  var api = { pipeVelocity: pipeVelocity, reynolds: reynolds, orificeDp: orificeDp,
+    frictionFactor: frictionFactor, pipePressureDrop: pipePressureDrop };
   global.PID_CALC = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

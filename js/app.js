@@ -205,6 +205,92 @@
   });
   $('arrow-size').addEventListener('input', function (e) { editor.setFlowArrowSize(e.target.value); });
 
+  /* ---------- live simulation demonstrator (Phase 1-2 slice) ---------- */
+  var simLive = false, simRaf = null, simLastTs = 0, simOffsets = {}, simVelocities = {};
+  var SIM_IDLE_TEXT = $('sim-readout').textContent;
+  function simFmt(n, digits) { return Number(n).toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits }); }
+  function refreshLiveSim() {
+    if (!simLive) return;
+    var scaleDefault = !(Number.isFinite(+editor.scaleMmPerUnit) && +editor.scaleMmPerUnit > 0);
+    var items = editor.connections.map(function (c) {
+      return { id: c.id, sizeDN: c.sizeDN, floating: !c.toEl, points: editor.connectionPoints(c) };
+    });
+    var result = window.PID_SIM.computeConnections(items, {
+      fluidId: $('sim-fluid').value, temperatureC: +$('sim-temp').value,
+      flowM3h: +$('sim-flow').value, roughnessMm: +$('sim-rough').value, minorK: 0,
+      scaleMmPerUnit: scaleDefault ? window.PID_SIM.DEFAULT_SCALE_MM_PER_UNIT : editor.scaleMmPerUnit,
+      defaultDiameterMm: window.PID_SIM.DEFAULT_DIAMETER_MM
+    });
+    var readout = $('sim-readout');
+    if (!result.ok) {
+      simVelocities = {};
+      editor.setSimFlow(true, simVelocities);
+      readout.textContent = result.error;
+      readout.classList.add('sim-error');
+      return;
+    }
+    readout.classList.remove('sim-error');
+    simVelocities = window.PID_SIM.velocityByConnection(result);
+    editor.setSimFlow(true, simVelocities);
+    var velocities = result.results.filter(function (r) { return !r.skipped; }).map(function (r) { return r.velocityMps; });
+    var skipped = result.results.filter(function (r) { return r.skipped; }).length;
+    var text = simFmt(result.flowM3h, 1) + ' m³/h · ' + result.fluid.fluidId + ' ' + result.fluid.temperatureC +
+      ' °C · ΣΔp ' + simFmt(result.totalPressureDropPa / 1000, 2) + ' kPa over ' + result.computedCount +
+      ' pipe(s)' + (velocities.length ? ' · v ' + simFmt(Math.min.apply(null, velocities), 2) + '–' +
+        simFmt(Math.max.apply(null, velocities), 2) + ' m/s' : '') +
+      (scaleDefault ? ' · route length at default 10 mm/unit (calibrate with a dimension)' : '');
+    var selected = result.results.filter(function (r) { return r.id === editor.selectedConnId && !r.skipped; })[0];
+    if (selected) {
+      text += ' · selected ' + selected.id + ': DN' + selected.diameterMm + (selected.estimatedDiameter ? '*' : '') +
+        ' L=' + simFmt(selected.lengthM, 1) + ' m v=' + simFmt(selected.velocityMps, 2) + ' m/s Re=' +
+        Math.round(selected.reynolds).toLocaleString() + ' Δp=' + simFmt(selected.pressureDropPa / 1000, 2) + ' kPa';
+    }
+    if (result.warnings.length) text += ' · ⚠ ' + result.warnings.join(' ');
+    if (skipped) text += ' · ' + skipped + ' floating/incomplete pipe(s) skipped.';
+    readout.textContent = text;
+  }
+  function simTick(ts) {
+    if (!simLive) return;
+    var dt = simLastTs ? Math.min(0.1, (ts - simLastTs) / 1000) : 0;
+    simLastTs = ts;
+    editor.svg.querySelectorAll('.pid-sim-flow').forEach(function (path) {
+      var id = path.getAttribute('data-conn');
+      var conn = editor.getConnection(id);
+      var v = simVelocities[id] || 0;
+      var dir = conn && conn.reversed ? -1 : 1;
+      simOffsets[id] = (simOffsets[id] || 0) - dir * v * dt * 48; /* 48 px per (m/s·s): visual scale only */
+      path.style.strokeDashoffset = simOffsets[id];
+    });
+    simRaf = requestAnimationFrame(simTick);
+  }
+  $('btn-sim-toggle').addEventListener('click', function () {
+    simLive = !simLive;
+    this.setAttribute('aria-pressed', String(simLive));
+    this.textContent = simLive ? '⏸ Live sim' : '▶ Live sim';
+    if (simLive) {
+      refreshLiveSim();
+      simLastTs = 0;
+      simRaf = requestAnimationFrame(simTick);
+      setStatus('Live sim on: one stated flow through every completed pipe (demonstrator, not a network solve). Drag sliders to change flow/temperature/fluid.');
+    } else {
+      if (simRaf) cancelAnimationFrame(simRaf);
+      simRaf = null;
+      editor.setSimFlow(false, {});
+      var readout = $('sim-readout');
+      readout.textContent = SIM_IDLE_TEXT;
+      readout.classList.remove('sim-error');
+      setStatus('Live sim off.');
+    }
+  });
+  $('sim-temp').addEventListener('input', function (e) {
+    $('sim-temp-out').textContent = e.target.value + ' °C'; refreshLiveSim();
+  });
+  $('sim-flow').addEventListener('input', function (e) {
+    $('sim-flow-out').textContent = (+e.target.value).toLocaleString() + ' m³/h'; refreshLiveSim();
+  });
+  $('sim-fluid').addEventListener('change', refreshLiveSim);
+  $('sim-rough').addEventListener('change', refreshLiveSim);
+
   /* ---------- inspector ---------- */
   function systemSelectMarkup(id, current, emptyLabel) {
     var systems = window.PID_EDITOR.SYSTEMS;
@@ -374,6 +460,7 @@
     $('status-info').textContent =
       editor.elements.length + ' symbols · ' + editor.connections.length + ' pipes · ' + editor.dimensions.length + ' dimensions · ' + editor.texts.length + ' text · 1:' + editor.sheetScale + ' · zoom ' + Math.round(editor.view.zoom * 100) + '%';
     if ($('scale-select')) $('scale-select').value = String(editor.sheetScale);
+    if (simLive) refreshLiveSim();
   }
   document.getElementById('canvas').addEventListener('pointermove', function (e) {
     var w = editor._toWorld(e);

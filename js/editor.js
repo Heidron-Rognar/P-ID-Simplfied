@@ -166,6 +166,8 @@
     this.selectedPort = null; // { el, port }
     this.flowArrows = false;
     this.flowArrowSize = 4;
+    this.simFlow = false;        // live-simulation flow animation (presentation only)
+    this.simVelocities = {};     // connection id -> velocity m/s (visual speed ∝ this)
     this.onChange = opts.onChange || function () {};
     this.onSelect = opts.onSelect || function () {};
     this.onStatus = opts.onStatus || function () {};
@@ -246,6 +248,15 @@
   };
   Editor.prototype.setPortMarkers = function (enabled) {
     this.showPortMarkers = !!enabled;
+    this.render();
+  };
+  /* Live-simulation presentation: dashed animated flow on connections.
+   * Velocities come from PID_SIM via the shell; the canvas itself does no
+   * engineering — it only renders dashes whose animation speed (driven by
+   * the shell's animation loop) is proportional to the given velocity. */
+  Editor.prototype.setSimFlow = function (enabled, velocities) {
+    this.simFlow = !!enabled;
+    this.simVelocities = velocities || {};
     this.render();
   };
   Editor.prototype.setFlowArrowSize = function (size) {
@@ -925,6 +936,12 @@
       path.setAttribute('stroke-width', self.selectedConnId === c.id || dimensionHover ? '3' : '2');
       path.setAttribute('data-conn', c.id);
       path.setAttribute('pointer-events', 'stroke');
+      if (self.simFlow) {
+        path.setAttribute('class', 'pid-sim-flow');
+        path.setAttribute('stroke-dasharray', '12 10');
+        var simV = self.simVelocities[c.id];
+        path.setAttribute('data-sim-velocity', simV == null ? '0' : String(simV));
+      }
       var markerId = self.flowArrows ? self._arrowMarker(connColor) : null;
       var arrowMode = c.arrowMode || 'end';
       var atStart = arrowMode === 'start' || arrowMode === 'both';
@@ -1727,6 +1744,11 @@
     // Keep exports presentation-clean: omit temporary wires and editor-only port handles.
     var temp = clone.querySelector('#pid-temp'); if (temp) temp.remove();
     clone.querySelectorAll('.pid-port, .pid-port-hit').forEach(function (port) { port.remove(); });
+    clone.querySelectorAll('.pid-sim-flow').forEach(function (simPath) {
+      if (!simPath.removeAttribute) return;
+      simPath.removeAttribute('class'); simPath.removeAttribute('stroke-dasharray');
+      simPath.removeAttribute('stroke-dashoffset'); simPath.removeAttribute('data-sim-velocity');
+    });
     clone.querySelectorAll('text').forEach(function (text) {
       if (text && typeof text.setAttribute === 'function') text.setAttribute('font-family', THEME.fontDiagram);
     });
