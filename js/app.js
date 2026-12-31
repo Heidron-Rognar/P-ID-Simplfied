@@ -4,7 +4,8 @@
 
   var SYM = window.PID_SYMBOLS;
   var editor = new window.PID_EDITOR(document.getElementById('canvas'), {
-    onChange: function () { updateStatus(); scheduleAutosave(); },
+    onChange: function () { updateStatus(); if (!editor._placement) clearPalettePlacing(); scheduleAutosave(); },
+    onViewChange: function () { updateStatusText(); }, /* zoom/fit: status text only — no sim/autosave churn (UI-06) */
     onSelect: renderInspector,
     onStatus: setStatus
   });
@@ -69,7 +70,7 @@
     SYM.SYMBOLS.forEach(function (s) {
       if (stdFilter.value !== 'All' && s.standard !== stdFilter.value) return;
       if (componentFilter.value !== 'All' && componentType(s) !== componentFilter.value) return;
-      if (q && (s.name + ' ' + s.id + ' ' + (s.reg || '') + ' ' + (s.isoGroup || '') + ' ' + s.category + ' ' + s.standard).toLowerCase().indexOf(q) < 0) return;
+      if (q && [s.name, s.id, s.reg, s.isoGroup, s.category, s.standard, s.desc, s.keywords].join(' ').toLowerCase().indexOf(q) < 0) return; /* desc/keywords searchable (DOC-01) */
       var item = document.createElement('div');
       item.className = 'palette-item';
       item.draggable = true;
@@ -79,6 +80,13 @@
       item.title = s.name + ' — ' + s.desc + '\nDrag onto the sheet, or click to place.';
       var paletteGradientId = 'pid-palette-solid-' + s.id.replace(/[^A-Za-z0-9_-]/g, '-');
       var themedSymbol = window.PID_EDITOR.colorizeMarkup(s.svg, themeInk, themePaper, 'url(#' + paletteGradientId + ')');
+      /* Scope locally-defined SVG ids (SYM-03): 54 equinor symbols define
+       * id="Symbol", colliding across palette items in one document.
+       * External refs (PID_ISO_DEFS patterns) are untouched by the scoper
+       * and resolve from the canvas defs, exactly as on the sheet. */
+      if (s.scopeSvgIds && window.PID_EDITOR.scopeSvgMarkupIds) {
+        themedSymbol = window.PID_EDITOR.scopeSvgMarkupIds(themedSymbol, 'pal-' + s.id.replace(/[^A-Za-z0-9_-]/g, '-') + '-');
+      }
       item.innerHTML =
         '<svg viewBox="0 0 ' + s.w + ' ' + s.h + '" width="52" height="52" aria-hidden="true">' +
           '<defs><linearGradient id="' + paletteGradientId + '" x1="0%" y1="0%" x2="0%" y2="100%">' +
@@ -107,6 +115,12 @@
     });
     if (!grid.children.length) grid.innerHTML = '<p class="empty">No symbols match.</p>';
     palette.appendChild(grid);
+  }
+  /* The .placing highlight must never outlive editor._placement (UI-03):
+   * cleared on canvas placement (via onChange), tool switches below,
+   * palette toggle, and Escape. Shift-placement keeps it (by design). */
+  function clearPalettePlacing() {
+    document.querySelectorAll('.palette-item.placing').forEach(function (n) { n.classList.remove('placing'); });
   }
   search.addEventListener('input', buildPalette);
   buildStdFilter();
@@ -165,18 +179,18 @@
   $('btn-duplicate').onclick = function () { editor.duplicateSelection(); };
   $('btn-delete').onclick = deleteSelection;
   $('btn-text').onclick = function () {
-    editor._placement = null; editor._dimensionPlacement = null; editor._dimensionHoverConnId = null; editor._dnPlacement = false;
+    editor._placement = null; clearPalettePlacing(); editor._dimensionPlacement = null; editor._dimensionHoverConnId = null; editor._dnPlacement = false;
     editor.render(); editor._textPlacement = !editor._textPlacement;
     setStatus(editor._textPlacement ? 'Click the sheet to place text, then edit it in the inspector.' : 'Text placement cancelled.');
   };
   $('btn-dimension').onclick = function () {
-    editor._placement = null; editor._textPlacement = false; editor._dnPlacement = false;
+    editor._placement = null; clearPalettePlacing(); editor._textPlacement = false; editor._dnPlacement = false;
     editor._dimensionPlacement = editor._dimensionPlacement ? null : { stage: 0 };
     editor._dimensionHoverConnId = null; editor.render();
     setStatus(editor._dimensionPlacement ? 'Dimension tool: click the first point.' : 'Dimension tool cancelled.');
   };
   $('btn-dn-tag').onclick = function () {
-    editor._placement = null; editor._textPlacement = false; editor._dimensionPlacement = null; editor._dimensionHoverConnId = null;
+    editor._placement = null; clearPalettePlacing(); editor._textPlacement = false; editor._dimensionPlacement = null; editor._dimensionHoverConnId = null;
     editor.render(); editor._dnPlacement = !editor._dnPlacement;
     setStatus(editor._dnPlacement ? 'DN size tool: click a pipe connection to assign its nominal size.' : 'DN size tool cancelled.');
   };
@@ -320,7 +334,7 @@
       var opLabel = op.topology === 'parallel-section' ? 'solved parallel-section operating point'
         : (op.pumps && op.pumps.length > 1 ? 'solved series operating point (' + op.pumps.length + ' pumps)' : 'solved operating point');
       var opSource = op.source === 'points' ? 'depicted curve' : op.source === 'mixed' ? 'mixed pump curves'
-        : op.source === 'pd-constant' ? 'PD constant rise' : 'parametric curve';
+        : op.source === 'pd-fixed-flow' ? 'PD fixed flow' : op.source === 'pd-constant' ? 'PD constant rise' : 'parametric curve'; /* APP-01: PD model is fixed-flow (A14); 'pd-fixed-flow' must not fall through to 'parametric curve' */
       text += ' · ⚙ ' + opLabel + ': Q' + (op.topology === 'parallel-section' ? ' total ' : '=') + simFmt(op.flowM3h, 2) +
         ' m³/h · H(eq)=' + simFmt(op.headM, 1) + ' m' +
         (op.branchFlowsM3h ? ' · branches ' + op.branchFlowsM3h.map(function (f) { return simFmt(f, 2); }).join(' / ') + ' m³/h' : '') +
@@ -331,7 +345,11 @@
     var componentWarnings = system.warnings.slice(result.warnings.length);
     if (componentWarnings.length) text += ' · ⚠ ' + componentWarnings.join(' ');
     readout.textContent = text;
-    if (editor.selectedId) renderInspector();
+    /* UI-06: never rebuild the inspector while the user is typing in it —
+     * replacing its DOM would drop the focused field (and its text). */
+    var inspectorHasFocus = document.activeElement && document.activeElement.closest &&
+      document.activeElement.closest('#inspector');
+    if (editor.selectedId && !inspectorHasFocus) renderInspector();
   }
   function simTick(ts) {
     if (!simLive) return;
@@ -458,10 +476,12 @@
       box.innerHTML = '<h3>Text</h3><label>Text content<textarea id="insp-text-content" rows="4">' + escapeHtml(textItem.text) + '</textarea></label>' +
         '<label>Font size <input id="insp-text-size" type="number" min="8" max="96" value="' + textItem.fontSize + '"></label>' +
         '<label>Text color <input id="insp-text-color" type="color" value="' + (textItem.color || '#38362f') + '"></label>' +
+        '<label>System ' + systemSelectMarkup('insp-text-system', textItem.system || '', 'None / theme ink') + '</label>' +
         '<button id="insp-delete-text" class="danger">Delete text</button>';
       $('insp-text-content').addEventListener('change', function (e) { editor.updateText(textItem.id, { text: e.target.value }); });
       $('insp-text-size').addEventListener('change', function (e) { editor.updateText(textItem.id, { fontSize: +e.target.value }); });
       $('insp-text-color').addEventListener('change', function (e) { editor.updateText(textItem.id, { color: e.target.value }); });
+      $('insp-text-system').addEventListener('change', function (e) { editor.updateText(textItem.id, { system: e.target.value }); });
       $('insp-delete-text').onclick = function () { editor.removeText(textItem.id); };
       return;
     }
@@ -682,7 +702,22 @@
         var svg0 = $('insp-pump-curve-svg');
         var qMax = svg0 ? parseFloat(svg0.getAttribute('data-qmax')) : 10;
         var hMax = svg0 ? parseFloat(svg0.getAttribute('data-hmax')) : 10;
-        pts.push({ qM3h: pcRound(qMax * 0.5), hM: pcRound(hMax * 0.5) });
+        /* Pick an UNUSED flow (UI-05): midpoint of the largest gap between
+         * existing flows (0..qMax). The old fixed qMax/2 collided with an
+         * existing point and the whole add was silently rejected. */
+        var takenQ = {};
+        pts.forEach(function (p) { if (Number.isFinite(p.qM3h)) takenQ[pcRound(p.qM3h)] = true; });
+        var qBounds = [0, qMax];
+        pts.forEach(function (p) { if (Number.isFinite(p.qM3h)) qBounds.push(p.qM3h); });
+        qBounds.sort(function (a, b) { return a - b; });
+        var qNew = pcRound(qMax * 0.5), qBestGap = -1;
+        for (var qi = 0; qi + 1 < qBounds.length; qi++) {
+          var qGap = qBounds[qi + 1] - qBounds[qi];
+          if (qGap > qBestGap) { qBestGap = qGap; qNew = pcRound((qBounds[qi] + qBounds[qi + 1]) / 2); }
+        }
+        var qGuard = 0;
+        while (takenQ[qNew] && qGuard++ < 100) qNew = pcRound(qNew + Math.max(0.01, qMax * 0.01));
+        pts.push({ qM3h: qNew, hM: pcRound(hMax * 0.5) });
         pcSavePoints(pts);
       });
       var pcSvgEl = $('insp-pump-curve-svg');
@@ -780,10 +815,13 @@
     $('btn-dimension').classList.toggle('tool-active', !!editor._dimensionPlacement);
     $('btn-dn-tag').classList.toggle('tool-active', !!editor._dnPlacement);
   }
-  function updateStatus() {
+  function updateStatusText() {
     $('status-info').textContent =
       editor.elements.length + ' symbols · ' + editor.connections.length + ' pipes · ' + editor.dimensions.length + ' dimensions · ' + editor.texts.length + ' text · 1:' + editor.sheetScale + ' · zoom ' + Math.round(editor.view.zoom * 100) + '%';
     if ($('scale-select')) $('scale-select').value = String(editor.sheetScale);
+  }
+  function updateStatus() {
+    updateStatusText();
     if (simLive) refreshLiveSim();
   }
   document.getElementById('canvas').addEventListener('pointermove', function (e) {
@@ -805,7 +843,8 @@
     else if (!e.ctrlKey && !e.metaKey && e.key === '-') editor.zoomBy(0.8);
     else if (!e.ctrlKey && !e.metaKey && e.key.startsWith('Arrow')) {
       var uids = editor.selectedIds && editor.selectedIds.length ? editor.selectedIds : (editor.selectedId ? [editor.selectedId] : []);
-      if (!uids.length) return;
+      var textIds = editor.selectedTextIds && editor.selectedTextIds.length ? editor.selectedTextIds : (editor.selectedTextId ? [editor.selectedTextId] : []);
+      if (!uids.length && !textIds.length) return;
       e.preventDefault();
       var step = e.shiftKey ? 1 : 10;
       editor.pushUndo();
@@ -815,6 +854,14 @@
         if (e.key === 'ArrowRight') el.x += step;
         if (e.key === 'ArrowUp') el.y -= step;
         if (e.key === 'ArrowDown') el.y += step;
+      });
+      /* Texts nudge too (UI-04) — same single undo step. */
+      textIds.forEach(function (tid) {
+        var ti = editor.getText(tid); if (!ti) return;
+        if (e.key === 'ArrowLeft') ti.x -= step;
+        if (e.key === 'ArrowRight') ti.x += step;
+        if (e.key === 'ArrowUp') ti.y -= step;
+        if (e.key === 'ArrowDown') ti.y += step;
       });
       editor.render(); editor.onChange();
     }

@@ -298,10 +298,10 @@ loader.render = function () {}; loader.onChange = function () {}; loader.onSelec
 loader._pushUndo = function () {}; loader.fit = function () {};
 loader.loadJSON(savedDrawing);
 ok(loader.texts[0].text === 'Pump room' && loader.elements[0].system === 'steam' &&
-  loader.connections[0].angle === 45 && loader.connections[0].reversed && loader.connections[0].arrowMode === 'middle' &&
-  loader.connections[0].sizeDN === 'DN50' && loader.elements[0].labelOffsetX === 22 && loader.elements[0].labelOffsetY === -14 && loader.dimensions[0].valueMm === 125 &&
+  loader.connections.length === 1 && loader.connections[0].id === 'dimension-pipe' &&
+  loader.elements[0].labelOffsetX === 22 && loader.elements[0].labelOffsetY === -14 && loader.dimensions[0].valueMm === 125 &&
   loader.dimensions[1].anchor1.type === 'connection' && loader.dimensions[1].orientation === 'horizontal',
-  'saved annotations, orthogonal dimensions, connection anchors, DN tags, and connection options restore when opening a drawing');
+  'saved annotations, orthogonal dimensions, connection anchors, and DN tags restore when opening a drawing (unported fixture connection dropped as unroutable, CAN-06)');
 loader.elements[0].x = 12;
 var movedDimAnchor = loader._resolveDimensionPoint(loader.dimensions[0], 1);
 ok(movedDimAnchor.x === 12 && movedDimAnchor.y === 40,
@@ -380,6 +380,11 @@ var exportClone = {
 };
 var exportEditor = Object.create(Editor.prototype);
 exportEditor.svg = { cloneNode: function () { return exportClone; } };
+var selectionDuringExport14G = null;
+exportEditor.render = function () { if (selectionDuringExport14G === null) selectionDuringExport14G = (this.selectedIds || []).slice(); };
+exportEditor.selectedId = 'el9'; exportEditor.selectedIds = ['el9'];
+exportEditor.selectedTextId = null; exportEditor.selectedTextIds = [];
+exportEditor.selectedConnId = 'c9'; exportEditor.selectedDimensionId = null; exportEditor.selectedPort = null;
 var originalXmlSerializer = global.XMLSerializer;
 global.XMLSerializer = function () { this.serializeToString = function () { return '<svg/>'; }; };
 var exportedSvg = exportEditor.exportSVG();
@@ -387,6 +392,9 @@ if (originalXmlSerializer === undefined) delete global.XMLSerializer;
 else global.XMLSerializer = originalXmlSerializer;
 ok(visiblePort.removed && hitPort.removed && removedTemp && exportedSvg.indexOf('<svg/>') >= 0,
   'SVG export removes visible connector markers, invisible hit targets, and temporary layer');
+ok(selectionDuringExport14G.length === 0 && exportEditor.selectedIds[0] === 'el9' &&
+  exportEditor.selectedConnId === 'c9' && exportEditor.selectedId === 'el9',
+  'SVG export renders with the selection cleared, then restores it exactly (CAN-02)');
 
 /* 4. ECF-facing model guarantees: stable ids after load, lossless extension
  * fields, and public route geometry. */
@@ -1441,10 +1449,10 @@ ok(regL1.registerProperty({ id: 'toString', classification: 'input', dataType: '
   !regL1.registerProperty({ id: '__proto__', classification: 'input' }).ok &&
   !regL1.registerProperty({ id: 'constructor', classification: 'input' }).ok,
   'gap-1 ids colliding with Object.prototype members work safely; truly reserved ids still rejected');
-ok(DEPS.registerUnit('toString', { system: 'metric', dimension: 'length', factorToBase: 2 }).ok &&
-  DEPS.convert(3, 'toString', 'm').value === 6 && DEPS.unitSystemOf('toString') === 'metric' &&
+ok(!DEPS.registerUnit('toString', { system: 'metric', dimension: 'length', factorToBase: 2 }).ok &&
+  !DEPS.convert(3, 'toString', 'm').ok &&
   !DEPS.registerUnit('someunit2', { system: 'metric', dimension: 'valueOf', factorToBase: 1 }).ok,
-  'gap-1 unit symbol "toString" registers and converts; colliding dimension names stay rejected');
+  'unit symbols colliding with Object.prototype members are rejected (DEPS-01 supersedes the gap-1 allow); colliding dimension names stay rejected');
 var regL2 = DEPS.createRegistry();
 regL2.registerProperty({ id: 'A', classification: 'input', dataType: 'number', value: 1 });
 regL2.registerProperty({ id: 'B', classification: 'derived', dataType: 'number', dependsOn: ['A'] });
@@ -2133,6 +2141,7 @@ var attrClone13 = {
   querySelectorAll: function () { return []; }
 };
 var attrEd13 = Object.create(Editor.prototype);
+attrEd13.render = function () {}; /* exportSVG re-renders with selection cleared (CAN-02) */
 attrEd13.elements = []; attrEd13.connections = []; attrEd13.texts = []; attrEd13.dimensions = [];
 attrEd13.svg = { cloneNode: function () { return attrClone13; } };
 var savedXml13D = global.XMLSerializer;
@@ -2219,6 +2228,156 @@ var driftPts14 = [];
 for (var di14 = 0; di14 <= 50; di14++) driftPts14.push({ qM3h: di14, hM: 10 + di14 * 0.04 });
 ok(/non-monotonic/.test(EQUIP.pumpCurveProblem({ curveSource: 'points', pumpCurvePoints: driftPts14 }) || ''),
   'slow cumulative head rise across many points is still non-monotonic (SIM-10)');
+
+
+/* 14F. Hydrogen round 3 batch F — strict inputs, load hardening, anchors (EQ-01/02, DEPS-01, CAN-06/07). */
+var FLUIDS14 = (typeof FLUIDS !== 'undefined' && FLUIDS) ? FLUIDS : require('../js/fluids.js');
+ok(CALC.pipePressureDrop({ flowM3h: 10, diameterMm: 50, lengthM: null, density: 998, dynamicViscosity: 0.001 }) === null &&
+  CALC.frictionFactor(5000, 50, '') === null && CALC.pipeVelocity('10', 50) === null && CALC.pipeVelocity(10, 50) > 1,
+  'calc rejects missing/junk numerics instead of coercing them to 0 (EQ-01)');
+ok(CALC.pipeVelocity(Symbol('x'), 50) === null &&
+  FLUIDS14.properties(Object.create(null), { temperatureC: 20 }).ok === false &&
+  FLUIDS14.properties(Symbol('w'), { temperatureC: 20 }).ok === false,
+  'calc/fluids fail soft on Symbol and null-prototype inputs (EQ-02)');
+ok(/valid|points|curve/.test(EQUIP.pumpCurveProblem({ curveSource: 'points', pumpCurvePoints: [{ qM3h: '', hM: 40 }, { qM3h: 10, hM: 20 }] }) || ''),
+  'depicted curve points with junk numerics are invalid, not coerced to (0,0) (EQ-01)');
+var depReg14 = DEPS.createRegistry ? DEPS.createRegistry() : DEPS;
+ok(!depReg14.registerProperty({ id: 'hz.proto', name: 'P', classification: 'input', dependsOn: ['__proto__'] }).ok &&
+  !DEPS.registerUnit('valueOf', { system: 'metric', dimension: 'length', factorToBase: 1 }).ok,
+  'reserved names rejected in dependsOn and unit symbols (DEPS-01)');
+var loadGuard14 = editorStub13B();
+var loadGuardThrew14 = false;
+try {
+  loadGuard14.loadJSON({ elements: {}, texts: [{ id: 'txt1', x: Infinity, y: 5, text: 'hi' }],
+    dimensions: [{ id: 'dim1', x1: Infinity, y1: 0, x2: 10, y2: 0 }] });
+} catch (err14) { loadGuardThrew14 = true; }
+ok(!loadGuardThrew14 && loadGuard14.elements.length === 0 && loadGuard14.texts[0].x === 0 &&
+  loadGuard14.dimensions[0].x1 === 0,
+  'non-array collections and infinite coordinates load safely (CAN-06)');
+var portless14 = editorStub13B();
+portless14.loadJSON({ elements: [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0 }, { uid: 'el2', symbolId: 'globe-valve', x: 100, y: 0 }],
+  connections: [{ id: 'c9', fromEl: 'el1', toEl: 'el2' }] });
+ok(portless14.connections.length === 0 && /Load warnings/.test(portless14.statusMsg || ''),
+  'portless (unroutable) connections are dropped at load with a warning (CAN-06)');
+var angled14 = editorStub13B();
+angled14.loadJSON({ elements: [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0 }, { uid: 'el2', symbolId: 'globe-valve', x: 100, y: 0 }],
+  connections: [{ id: 'c1', fromEl: 'el1', fromPort: 'out', toEl: 'el2', toPort: 'in', angle: 45, reversed: true, arrowMode: 'middle', sizeDN: 'DN50' }] });
+ok(angled14.connections.length === 1 && angled14.connections[0].angle === 45 && angled14.connections[0].reversed &&
+  angled14.connections[0].arrowMode === 'middle' && angled14.connections[0].sizeDN === 'DN50',
+  'ported connections keep angle/reversed/arrow/DN options through load (CAN-06 lock rework)');
+var bake14 = editorStub13B();
+bake14.elements = [{ uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0 }];
+bake14.dimensions = [{ id: 'dim1', x1: 0, y1: 40, x2: 200, y2: 40, anchor1: { type: 'port', uid: 'el1', portId: 'in' } }];
+bake14.elements[0].x = 50;
+var bakeBefore14 = bake14._resolveDimensionPoint(bake14.dimensions[0], 1);
+bake14.removeElement('el1');
+var bakePt14 = bake14._resolveDimensionPoint(bake14.dimensions[0], 1);
+ok(!bake14.dimensions[0].anchor1 && bakeBefore14.x !== 0 && bakePt14.x === bakeBefore14.x &&
+  bakePt14.y === bakeBefore14.y && bake14.dimensions[0].x1 === bakeBefore14.x,
+  'deleting an anchored element bakes current coordinates and drops the anchor (CAN-07)');
+
+
+/* 14G. Hydrogen round 3 batch F (part 2) — canvas/exports/symbols/UI (CAN-01..05, SYM-01/03, EQ-03, UI-01..06 editor/logic side). */
+var cb14 = editorStub13B();
+cb14.elements = [{ uid: 'el1', symbolId: 'gate-valve', x: 100, y: 100, w: 80, h: 80, rotation: 0, label: 'LONG LABEL TEXT HERE', tag: '' }];
+cb14.texts = [{ id: 'txt1', x: 300, y: 300, text: 'WIDE TEXT HERE', fontSize: 16 }];
+cb14.dimensions = [{ id: 'dim1', x1: 100, y1: 100, x2: 180, y2: 100, orientation: 'horizontal', offsetX: 0, offsetY: -200 }];
+var cbBounds14 = cb14._contentBounds();
+ok(cbBounds14.minY === -140 && Math.abs((cbBounds14.minX + cbBounds14.w - 40) - 438.88) < 0.01 &&
+  Math.abs((cbBounds14.minX + 40) - 71.8) < 0.01,
+  'export bounds include dimension lines, label boxes, and text extents (CAN-01)');
+var fitLabel14 = editorStub13B();
+fitLabel14.fit = Editor.prototype.fit;
+fitLabel14.svg = { getBoundingClientRect: function () { return { width: 1000, height: 800 }; } };
+fitLabel14.elements = [{ uid: 'a', symbolId: 'gate-valve', x: 100, y: 100, w: 80, h: 80, rotation: 90, tag: '', label: new Array(101).join('X') }];
+fitLabel14.fit();
+ok(Math.abs(fitLabel14.view.x - 319.35) < 0.5,
+  'fit() bounds use the unrotated label position render() actually draws (CAN-03)');
+var foldFree14 = [25, 30, 45, 60, 75].every(function (ang) {
+  var pts = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 200, y: 100 }, 'E', 'W', ang, 0);
+  for (var i = 2; i < pts.length; i++) {
+    var d0x = pts[i - 1].x - pts[i - 2].x, d0y = pts[i - 1].y - pts[i - 2].y;
+    var d1x = pts[i].x - pts[i - 1].x, d1y = pts[i].y - pts[i - 1].y;
+    if (d0x * d1x + d0y * d1y < -0.01) return false;
+  }
+  return true;
+});
+ok(foldFree14, 'angled routes never fold back at the stub turns (CAN-04)');
+var rd14 = editorStub13B();
+rd14.elements = [
+  { uid: 'route-a', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0 },
+  { uid: 'route-b', symbolId: 'gate-valve', x: 200, y: 100, w: 80, h: 80, rotation: 0 }];
+var rdStart14 = RT.portWorld(rd14.elements[0], SYM.byId('gate-valve').ports[1]);
+var rdEnd14 = RT.portWorld(rd14.elements[1], SYM.byId('gate-valve').ports[0]);
+var rdPath14 = RT.pointsToPath(RT.routePointsAtAngle(rdStart14, rdEnd14, rdStart14.dir, rdEnd14.dir, 45, 7));
+var rdInfo14 = rd14._routeDragInfo({ fromEl: 'route-a', fromPort: 'out', toEl: 'route-b', toPort: 'in', angle: 45, routeOffset: 7 },
+  rdPath14, { x: 150, y: 110 });
+ok(rdInfo14 && rdInfo14.angle === 45 && rdInfo14.offset === 7 && rdInfo14.normal &&
+  Math.abs(rdInfo14.normal.x + Math.SQRT1_2) < 0.001 && Math.abs(rdInfo14.normal.y - Math.SQRT1_2) < 0.001,
+  'segment-dragging a custom-angled pipe preserves its angle and drags along the lane normal (CAN-04)');
+function freeconnCase14(withDup, dropOnSelf) {
+  var ed = editorStub13B();
+  ed._undo = [];
+  ed.svg = { getBoundingClientRect: function () { return { left: 0, top: 0, width: 1000, height: 800 }; } };
+  ed.elements = [
+    { uid: 'el1', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0 },
+    { uid: 'el2', symbolId: 'globe-valve', x: 200, y: 0, w: 80, h: 80, rotation: 0 }];
+  ed.connections = [{ id: 'c1', fromEl: 'el1', fromPort: 'out', toEl: null, toPort: null, endX: 400, endY: 400 }];
+  if (withDup) ed.connections.push({ id: 'c2', fromEl: 'el1', fromPort: 'out', toEl: 'el2', toPort: 'in' });
+  var targetPort = dropOnSelf ? SYM.byId('gate-valve').ports[1] : SYM.byId('globe-valve').ports[0];
+  var targetEl = ed.elements[dropOnSelf ? 0 : 1];
+  var wp = RT.portWorld(targetEl, targetPort);
+  var fakePortEl = { getAttribute: function (n) { return n === 'data-uid' ? targetEl.uid : n === 'data-port' ? targetPort.id : null; } };
+  ed._drag = { type: 'freeconn', id: 'c1', fromEl: 'el1', fromPort: 'out', start: { x: 0, y: 0 }, origX: 400, origY: 400, moved: true, before: {} };
+  ed._onUp({ clientX: wp.x, clientY: wp.y, target: { closest: function () { return fakePortEl; } } });
+  return ed.connections.filter(function (c) { return c.id === 'c1'; })[0];
+}
+ok(freeconnCase14(false, true).toEl === null && freeconnCase14(true, false).toEl === null &&
+  freeconnCase14(false, false).toEl === 'el2',
+  'dropping a floating pipe end on its own start port or an existing duplicate pipe is rejected; a free port still connects (CAN-05)');
+ok(EQUIP.resolveTypeId({ symbolId: 'legacy-valves-ball-valve', symbolName: 'Ball Valve' }) === 'valve-ball' &&
+  EQUIP.resolveTypeId({ symbolId: 'legacy-valves-gate-valve', symbolName: 'Gate Valve' }) === 'valve-gate' &&
+  EQUIP.resolveTypeId({ symbolId: 'legacy-pumps-centrifugal-pump-2', symbolName: 'Centrifugal Pump 2' }) === 'pump-centrifugal' &&
+  EQUIP.resolveTypeId({ symbolId: 'legacy-pumps-gear-pump', symbolName: 'Gear Pump' }) === 'pump-pd' &&
+  EQUIP.resolveTypeId({ symbolId: 'iso10628-iso-x8074', symbolName: 'Valve, gate type' }) === 'valve-gate' &&
+  EQUIP.resolveTypeId({ symbolId: 'iso10628-iso-8091', symbolName: 'Pump, gear type' }) === 'pump-pd' &&
+  EQUIP.resolveTypeId({ symbolId: 'relief-valve', symbolName: 'Relief / Safety Valve' }) === null &&
+  EQUIP.resolveTypeId({ symbolId: 'flow-meter', symbolName: 'Flow Meter (Orifice)' }) === null &&
+  EQUIP.resolveTypeId({ symbolId: 'compressor', symbolName: 'Centrifugal Compressor' }) === null,
+  'imported standard valves/pumps auto-match by name; relief/flow-meter/compressor stay unmatched (EQ-03)');
+ok(Editor.colorizeMarkup('<path fill="#231f20"/>', '#dc2626').indexOf('fill="#dc2626"') >= 0 &&
+  Editor.colorizeMarkup('<path style="fill:#231f20"/>', '#dc2626').indexOf('fill:#dc2626') >= 0 &&
+  Editor.colorizeMarkup('<path fill="#231f20"/>', '#dc2626').indexOf('231f20') < 0,
+  'equinor ink fill #231f20 is recolored like other dark fills (SYM-01)');
+var scoped14 = Editor.scopeSvgMarkupIds('<svg><path id="Symbol"/><rect fill="url(#Symbol)"/><rect fill="url(#iso1_pattern4715)"/></svg>', 'pal-x-');
+ok(scoped14.indexOf('id="pal-x-Symbol"') >= 0 && scoped14.indexOf('url(#pal-x-Symbol)') >= 0 &&
+  scoped14.indexOf('url(#iso1_pattern4715)') >= 0,
+  'palette scoping prefixes locally-defined ids and refs, leaving external ISO defs untouched (SYM-03)');
+var dupText14 = editorStub13B();
+dupText14._textUid = 2; /* loadJSON seeds the counter above loaded ids; the stub does not */
+dupText14.texts = [{ id: 'txt1', x: 10, y: 20, text: 'Hello', fontSize: 16, color: '#111111' }];
+dupText14.selectedTextIds = ['txt1']; dupText14.selectedTextId = 'txt1';
+dupText14.duplicateSelection();
+ok(dupText14.texts.length === 2 && dupText14.texts[1].x === 30 && dupText14.texts[1].y === 40 &&
+  dupText14.selectedTextId === dupText14.texts[1].id && dupText14.texts[1].id !== 'txt1',
+  'duplicateSelection copies selected texts with fresh ids (UI-04)');
+var updText14 = editorStub13B();
+updText14.texts = [{ id: 'txt1', x: 0, y: 0, text: 'x', fontSize: 16 }];
+ok(updText14.updateText('txt1', { system: 'steam' }) && updText14.texts[0].system === 'steam' &&
+  updText14.updateText('txt1', { system: 'bogus-sys' }) && updText14.texts[0].system === '',
+  'updateText accepts a validated system assignment (text inspector System select, UI-04)');
+var vz14 = editorStub13B();
+vz14.setZoom = Editor.prototype.setZoom;
+vz14.fit = Editor.prototype.fit;
+vz14.svg = { getBoundingClientRect: function () { return { left: 0, top: 0, width: 1000, height: 800 }; } };
+var vzChange14 = 0, vzView14 = 0;
+vz14.onChange = function () { vzChange14++; };
+vz14.onViewChange = function () { vzView14++; };
+vz14.elements = [{ uid: 'a', symbolId: 'gate-valve', x: 0, y: 0, w: 80, h: 80, rotation: 0, tag: '', label: '' }];
+vz14.setZoom(2);
+vz14.fit();
+ok(vzView14 === 2 && vzChange14 === 0,
+  'zoom and fit notify the view hook only — no model onChange (UI-06)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

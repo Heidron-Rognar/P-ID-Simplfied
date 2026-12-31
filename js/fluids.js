@@ -69,7 +69,7 @@
    * values — that simplification is explicit in `source`. */
   function properties(fluidId, state) {
     var fluid = byId(fluidId);
-    if (!fluid) return { ok: false, error: 'Unknown fluid "' + fluidId + '".' };
+    if (!fluid) return { ok: false, error: 'Unknown fluid "' + (typeof fluidId === 'string' ? fluidId : 'unknown') + '".' }; /* hostile ids (Symbol/null-proto) must not throw here (EQ-02) */
     if (!fluid.supported) {
       return { ok: false, error: fluid.name + ' properties are not available yet: requires ' +
         fluid.requires + '. No substitute fluid properties were used.' };

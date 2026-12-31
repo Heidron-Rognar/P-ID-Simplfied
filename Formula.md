@@ -279,7 +279,7 @@ the points themselves are user/manufacturer data — provenance (speed,
 impeller trim) is the free-text `eng.curveLabel`, stored but unused in
 v1 (Assumptions.md A25/A26). Datasheet-image digitising is stage v2.
 
-## F15. Pump operating point (pump curve ∩ system curve) — Implemented (v1: single centrifugal pump)
+## F15. Pump operating point (pump curve ∩ system curve) — Implemented (series/parallel extension in F16)
 
 Implemented in `js/sim.js` `computeSystem` (`params.solveOperatingPoint`,
 bisection search; manual stated flow remains the fallback). The system

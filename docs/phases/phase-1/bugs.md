@@ -161,3 +161,39 @@ lock (test-logic section) → commit. Read before modifying the registry.
   absolute check (1 → 1.1561). Lesson recorded: round-trip tests
   cannot validate conversion factors — lock absolute values
   against an independent expectation. Commit: this commit.
+
+## Hydrogen round 3 batch F (2026-12-30, §14F/§14G) — strict inputs & auto-matching
+
+- **EQ-01 Unary-plus coercion invented zeros.** `+null`, `+""`,
+  `+false`, `+[]` all read as 0: a missing pipe length computed
+  Δp=0 with velocity/Reynolds present, empty-string roughness
+  became a smooth pipe in a DN150 line, junk curve points became
+  (0,0). Fix: calc.js strictNum() accepts only genuine numbers
+  (everything else NaN → existing finite checks → null);
+  equipment num() likewise ("" / null / false are missing, not 0).
+  Locks: §14F.
+- **EQ-02 Hostile inputs threw.** Symbol / null-prototype inputs
+  threw TypeError through unary + and string interpolation in
+  calc/fluids. Fix: strictNum never coerces (Symbols → NaN →
+  null results); fluids.properties() labels unknown fluids safely
+  (string ids only). Lock: §14F.
+- **EQ-03 Imported valves/pumps/HX unmatched (47/500).** TYPES
+  auto-matched only curated symbol ids; legacy/ISO "Ball Valve",
+  "Centrifugal Pump 2", "Shell and Tube Heat Exchanger 1" etc.
+  resolved to None. Fix: unambiguous matchName regexes per type
+  (incl. ISO comma forms "Valve, gate type" / "Pump, gear type")
+  → 112/500 matched. Deliberately still unmatched: relief/safety/
+  back-pressure/bleeder valves (not series loss devices),
+  flow meters (existing policy), compressors/vacuum pumps and
+  vessels (no types exist), bare "Angle"/"Plug" legacy names
+  (ambiguous). Lock: §14G spot checks. Remaining 388 are
+  instruments/vessels/fittings artwork with no engineering type —
+  by design until Phase 5.
+- **DEPS-01 Reserved names accepted as units/dependencies.**
+  registerUnit("toString") registered (snapshots then read
+  Object.prototype members); dependsOn/setDependencies accepted
+  "__proto__". Fix: Object.prototype-colliding unit symbols and
+  RESERVED_IDS entries rejected (units, dependsOn, setDependencies).
+  Supersedes the older gap-1 lock that allowed a "toString" unit
+  (its reason was snapshot safety; rejection is safer and matches
+  the existing dimension-name rule). Locks: §14F + gap-1 relock.

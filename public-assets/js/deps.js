@@ -262,6 +262,7 @@
   function registerUnit(symbol, def) {
     if (!isNonEmptyString(symbol)) return { ok: false, error: 'registerUnit: symbol must be a non-empty string' };
     if (RESERVED_IDS[symbol]) return { ok: false, error: 'registerUnit: unit symbol "' + symbol + '" is reserved' };
+    if (symbol in Object.prototype) return { ok: false, error: 'registerUnit: unit symbol "' + symbol + '" collides with Object.prototype members' }; /* e.g. toString/valueOf would clobber snapshots (DEPS-01) */
     if (isKnownUnit(symbol)) return { ok: false, error: 'registerUnit: unit "' + symbol + '" is already registered' };
     def = def || {};
     if (UNIT_SYSTEMS.indexOf(def.system) < 0) {
@@ -559,6 +560,7 @@
         if (!Array.isArray(dependsOn)) return { ok: false, error: 'dependsOn must be an array of property ids' };
         for (var i = 0; i < dependsOn.length; i++) {
           if (!isNonEmptyString(dependsOn[i])) return { ok: false, error: 'dependsOn entries must be non-empty strings' };
+          if (RESERVED_IDS[dependsOn[i]]) return { ok: false, error: 'dependsOn entry "' + dependsOn[i] + '" is reserved' };
           if (dependsOn[i] === id) return { ok: false, error: 'property "' + id + '" cannot depend on itself' };
           if (deps.indexOf(dependsOn[i]) < 0) deps.push(dependsOn[i]);
         }
@@ -895,6 +897,7 @@
       var deps = [];
       for (var i = 0; i < newDeps.length; i++) {
         if (!isNonEmptyString(newDeps[i])) return { ok: false, error: 'setDependencies: entries must be non-empty strings' };
+        if (RESERVED_IDS[newDeps[i]]) return { ok: false, error: 'setDependencies: entry "' + newDeps[i] + '" is reserved' };
         if (newDeps[i] === id) return { ok: false, error: 'property "' + id + '" cannot depend on itself' };
         if (deps.indexOf(newDeps[i]) < 0) deps.push(newDeps[i]);
       }

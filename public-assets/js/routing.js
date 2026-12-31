@@ -83,8 +83,25 @@
     var lane = (qs + qe) / 2 + (+offset || 0);
     var us = sStub.x * vx + sStub.y * vy, ue = eStub.x * vx + eStub.y * vy;
     var sx = +shiftX || 0, sy = +shiftY || 0;
-    var a = { x: us * vx + lane * nx + sx, y: us * vy + lane * ny + sy };
-    var b = { x: ue * vx + lane * nx + sx, y: ue * vy + lane * ny + sy };
+    /* Fold-back guard (CAN-04): the stub->lane turn must not reverse
+     * (>90deg). When the lane lies 'behind' a stub direction, slide
+     * that junction forward along the lane just enough to make the
+     * turn <= 90deg, clamped so the lane segment never inverts.
+     * Shifts are excluded so routeShift translation stays exact. */
+    var au = us, bu = ue;
+    var svDotV = sv.x * vx + sv.y * vy;
+    if (svDotV > 0.05) {
+      var startDelta = -(lane - qs) * (sv.x * nx + sv.y * ny) / svDotV;
+      if (startDelta > 0) au = us + Math.min(startDelta, Math.max(0, ue - us));
+    }
+    var wv = { x: -ev.x, y: -ev.y };
+    var vDotW = vx * wv.x + vy * wv.y;
+    if (vDotW > 0.05) {
+      var buMax = ((eStub.x - lane * nx) * wv.x + (eStub.y - lane * ny) * wv.y) / vDotW;
+      bu = Math.max(au, Math.min(ue, buMax));
+    }
+    var a = { x: au * vx + lane * nx + sx, y: au * vy + lane * ny + sy };
+    var b = { x: bu * vx + lane * nx + sx, y: bu * vy + lane * ny + sy };
     return simplify([{ x: start.x, y: start.y }, sStub, a, b, eStub, { x: end.x, y: end.y }]);
   }
 

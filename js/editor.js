@@ -59,10 +59,10 @@
     return markup
       .replace(/\bstroke=(['\"])(?!none|transparent)(.*?)\1/gi, function (_, quote) { return 'stroke=' + quote + color + quote; })
       .replace(/\bfill=(['\"])(#fff(?:fff)?|white)\1/gi, function (_, quote) { return 'fill=' + quote + pale + quote; })
-      .replace(/\bfill=(['\"])(#(?:000(?:000)?|111(?:111)?)|black)\1/gi, function (_, quote) { return 'fill=' + quote + solid + quote; })
+      .replace(/\bfill=(['\"])(#(?:000(?:000)?|111(?:111)?|231f20)|black)\1/gi, function (_, quote) { return 'fill=' + quote + solid + quote; }) /* #231f20 = equinor ink fill (SYM-01) */
       .replace(/(stroke\s*:\s*)(?!none|transparent)[^;\"']+/gi, '$1' + color)
       .replace(/(fill\s*:\s*)(#fff(?:fff)?|white)(?=\s*(?:;|["']|$))/gi, '$1' + pale)
-      .replace(/(fill\s*:\s*)(#(?:000(?:000)?|111(?:111)?)|black)(?=\s*(?:;|["']|$))/gi, '$1' + solid);
+      .replace(/(fill\s*:\s*)(#(?:000(?:000)?|111(?:111)?|231f20)|black)(?=\s*(?:;|["']|$))/gi, '$1' + solid);
   }
 
   function scopeSvgMarkupIds(markup, prefix) {
@@ -199,6 +199,7 @@
     this.onChange = opts.onChange || function () {};
     this.onSelect = opts.onSelect || function () {};
     this.onStatus = opts.onStatus || function () {};
+    this.onViewChange = opts.onViewChange || null; /* view-only (zoom/fit) notifications (UI-06) */
     this._build();
     this.render();
   }
@@ -241,6 +242,10 @@
     window.addEventListener('pointermove', function (e) { self._onMove(e); });
     svg.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     window.addEventListener('pointerup', function (e) { self._onUp(e); });
+    /* pointercancel (touch interrupted, browser gesture takeover):
+     * abort the drag and restore pre-drag state instead of leaving
+     * the drawing stuck mid-drag (Batch B cancelDrag). */
+    window.addEventListener('pointercancel', function () { self.cancelDrag(); });
     svg.addEventListener('wheel', function (e) { self._onWheel(e); }, { passive: false });
     svg.addEventListener('dblclick', function (e) { self._onDbl(e); });
     svg.addEventListener('dragover', function (e) { e.preventDefault(); });
@@ -350,9 +355,18 @@
     if (cx == null) { var r = this.svg.getBoundingClientRect(); cx = r.width / 2; cy = r.height / 2; }
     var w = this._toWorld({ clientX: cx + this.svg.getBoundingClientRect().left, clientY: cy + this.svg.getBoundingClientRect().top });
     this.view.x = cx - w.x * z; this.view.y = cy - w.y * z; this.view.zoom = z;
-    this._applyView(); this.onChange();
+    this._applyView(); this._viewChanged();
   };
   Editor.prototype.zoomBy = function (f) { this.setZoom(this.view.zoom * f); };
+  /* View-only changes (zoom/fit) notify onViewChange when the host
+   * provides one, so they never trigger model work (sim recompute,
+   * autosave, inspector rebuild) — UI-06. Hosts without the hook keep
+   * the historical onChange behaviour. */
+  Editor.prototype._viewChanged = function () {
+    if (typeof this.onViewChange === 'function') this.onViewChange();
+    else if (typeof this.onChange === 'function') this.onChange();
+  };
+
   /* World-space corners of an element box, rotation-aware (a 90°
    * rotated 200×100 symbol occupies 100×200 in world space). */
   Editor.prototype._rotatedCorners = function (el) {
@@ -373,8 +387,10 @@
       });
       if (el.tag || el.label) {
         var labelText = (el.tag ? el.tag + '  ' : '') + (el.label || '');
-        var labelLocal = RT.rotatePoint(el.w / 2 + (el.labelOffsetX || 0), el.h + 16 + (el.labelOffsetY || 0), el.w, el.h, el.rotation || 0);
-        var labelX = el.x + labelLocal.x, labelY = el.y + labelLocal.y;
+        /* render() draws the label UNROTATED under the box (into elsG),
+         * so fit bounds must use the same unrotated position (CAN-03). */
+        var labelX = el.x + el.w / 2 + (el.labelOffsetX || 0);
+        var labelY = el.y + el.h + 16 + (el.labelOffsetY || 0);
         var labelWidth = Math.max(11, labelText.length * 11 * 0.62);
         minX = Math.min(minX, labelX - labelWidth / 2); maxX = Math.max(maxX, labelX + labelWidth / 2);
         minY = Math.min(minY, labelY - 11); maxY = Math.max(maxY, labelY + 3);
@@ -407,7 +423,7 @@
     this.view.zoom = Math.min(20, Math.max(0.05, z));
     this.view.x = (r.width - (maxX - minX) * this.view.zoom) / 2 - minX * this.view.zoom;
     this.view.y = (r.height - (maxY - minY) * this.view.zoom) / 2 - minY * this.view.zoom;
-    this._applyView(); this.onChange();
+    this._applyView(); this._viewChanged();
   };
 
   /* ---------- model ---------- */
@@ -633,6 +649,7 @@
     if (changes.text != null) item.text = String(changes.text);
     if (changes.fontSize != null) item.fontSize = Math.max(8, Math.min(96, +changes.fontSize || 16));
     if (changes.color && /^#[0-9a-f]{6}$/i.test(changes.color)) item.color = changes.color;
+    if (changes.system != null) item.system = (changes.system && SYSTEM_MAP[changes.system]) ? changes.system : ''; /* inspector System select (UI-04) */
     this.render(); this.onChange(); this.onSelect();
     return true;
   };
@@ -643,6 +660,24 @@
     if (this.selectedTextId === id) this.selectedTextId = this.selectedTextIds.length === 1 ? this.selectedTextIds[0] : null;
     this.render(); this.onChange(); this.onSelect();
   };
+  /* Bake resolved coordinates into a dimension endpoint and drop its
+   * anchor when the anchored element/connection/port is about to be
+   * deleted — otherwise the endpoint snaps back to stale creation-time
+   * coordinates (CAN-07). */
+  Editor.prototype._bakeDimensionAnchors = function (isRemovedAnchor) {
+    var self = this;
+    (this.dimensions || []).forEach(function (dim) {
+      [1, 2].forEach(function (end) {
+        var key = end === 1 ? 'anchor1' : 'anchor2';
+        var anchor = dim[key];
+        if (!anchor || !isRemovedAnchor(anchor)) return;
+        var p = self._resolveDimensionPoint(dim, end);
+        if (end === 1) { dim.x1 = p.x; dim.y1 = p.y; } else { dim.x2 = p.x; dim.y2 = p.y; }
+        delete dim[key];
+      });
+    });
+  };
+
   Editor.prototype.removeSelection = function () {
     if (this.selectedPort) return this.removePort(this.selectedPort.el, this.selectedPort.port);
     if (this.selectedDimensionId) { this.removeDimension(this.selectedDimensionId); return true; }
@@ -652,6 +687,11 @@
     if (!textIds.length && this.selectedTextId) textIds = [this.selectedTextId];
     if (!uids.length && !textIds.length) return false;
     this._pushUndo();
+    var removedConnIds = this.connections.filter(function (c) { return uids.indexOf(c.fromEl) >= 0 || uids.indexOf(c.toEl) >= 0; })
+      .map(function (c) { return c.id; });
+    this._bakeDimensionAnchors(function (a) {
+      return uids.indexOf(a.uid) >= 0 || (a.type === 'connection' && removedConnIds.indexOf(a.connId) >= 0);
+    });
     this.elements = this.elements.filter(function (el) { return uids.indexOf(el.uid) < 0; });
     this.connections = this.connections.filter(function (c) { return uids.indexOf(c.fromEl) < 0 && uids.indexOf(c.toEl) < 0; });
     this.texts = this.texts.filter(function (item) { return textIds.indexOf(item.id) < 0; });
@@ -731,6 +771,7 @@
     }
     var el = this.getElement(uid); if (!el) return false;
     this._pushUndo();
+    this._bakeDimensionAnchors(function (a) { return a.type === 'port' && a.uid === uid && a.portId === portId; });
     el.ports = this._editablePorts(el).filter(function (p) { return p.id !== portId; });
     if (this.selectedPort && this.selectedPort.el === uid && this.selectedPort.port === portId) this.selectedPort = null;
     this.render(); this.onChange(); this.onSelect();
@@ -743,6 +784,11 @@
   };
   Editor.prototype.removeElement = function (uid) {
     this._pushUndo();
+    var removedConnIdsE = this.connections.filter(function (c) { return c.fromEl === uid || c.toEl === uid; })
+      .map(function (c) { return c.id; });
+    this._bakeDimensionAnchors(function (a) {
+      return a.uid === uid || (a.type === 'connection' && removedConnIdsE.indexOf(a.connId) >= 0);
+    });
     this.elements = this.elements.filter(function (e) { return e.uid !== uid; });
     this.connections = this.connections.filter(function (c) { return c.fromEl !== uid && c.toEl !== uid; });
     this.selectedIds = this.selectedIds.filter(function (id) { return id !== uid; });
@@ -752,6 +798,7 @@
   };
   Editor.prototype.removeConnection = function (cid) {
     this._pushUndo();
+    this._bakeDimensionAnchors(function (a) { return a.type === 'connection' && a.connId === cid; });
     this.connections = this.connections.filter(function (c) { return c.id !== cid; });
     if (this.selectedConnId === cid) this.selectedConnId = null;
     this.render(); this.onChange(); this.onSelect();
@@ -798,17 +845,31 @@
   Editor.prototype.duplicateSelection = function () {
     var uids = this.selectedIds && this.selectedIds.length ? this.selectedIds.slice()
       : (this.selectedId ? [this.selectedId] : []);
-    if (!uids.length) return null;
+    var textIds = this.selectedTextIds && this.selectedTextIds.length ? this.selectedTextIds.slice()
+      : (this.selectedTextId ? [this.selectedTextId] : []);
+    if (!uids.length && !textIds.length) return null;
     this._pushUndo();
-    var self = this, last = null, newUids = [];
+    var self = this, last = null, newUids = [], newTextIds = [];
     uids.forEach(function (uid) {
       var el = self.getElement(uid); if (!el) return;
       var copy = self._insertElement(el.symbolId, el.x + 20, el.y + 20, self._duplicateExtra(el));
       if (copy) { last = copy; newUids.push(copy.uid); }
     });
+    /* Texts duplicate too (UI-04): same +20,+20 offset, fresh ids. */
+    textIds.forEach(function (tid) {
+      var item = self.getText(tid); if (!item) return;
+      var copyText = Object.assign({}, item, { id: 'txt' + (self._textUid++), x: item.x + 20, y: item.y + 20 });
+      self.texts.push(copyText);
+      newTextIds.push(copyText.id);
+      if (!last) last = copyText;
+    });
     if (newUids.length) {
       this.selectedIds = newUids;
       this.selectedId = newUids.length === 1 ? newUids[0] : null;
+    }
+    if (newTextIds.length) {
+      this.selectedTextIds = newTextIds;
+      this.selectedTextId = newTextIds.length === 1 ? newTextIds[0] : null;
     }
     this.render(); this.onChange();
     return last;
@@ -940,6 +1001,12 @@
      * Duplicate ids are renumbered deterministically; connections to
      * missing elements/ports are dropped with a status warning. */
     data = data || {};
+    /* Non-array collections load as empty instead of throwing raw
+     * TypeErrors from .map/.forEach on objects (CAN-06). */
+    var srcElements = Array.isArray(data.elements) ? data.elements : [];
+    var srcConnections = Array.isArray(data.connections) ? data.connections : [];
+    var srcTexts = Array.isArray(data.texts) ? data.texts : [];
+    var srcDimensions = Array.isArray(data.dimensions) ? data.dimensions : [];
     var warnings = [];
     function suffixOf(id, prefix) {
       var n = parseInt(String(id).replace(new RegExp('^' + prefix), ''), 10);
@@ -956,10 +1023,10 @@
       return m;
     }
     var counters = {
-      el: Math.max(this._uid || 1, scanMax(data.elements, 'el') + 1),
-      c: Math.max(this._connUid || 1, scanMax(data.connections, 'c') + 1),
-      txt: Math.max(this._textUid || 1, scanMax(data.texts, 'txt') + 1),
-      dim: Math.max(this._dimensionUid || 1, scanMax(data.dimensions, 'dim') + 1)
+      el: Math.max(this._uid || 1, scanMax(srcElements, 'el') + 1),
+      c: Math.max(this._connUid || 1, scanMax(srcConnections, 'c') + 1),
+      txt: Math.max(this._textUid || 1, scanMax(srcTexts, 'txt') + 1),
+      dim: Math.max(this._dimensionUid || 1, scanMax(srcDimensions, 'dim') + 1)
     };
     var seenIds = { el: Object.create(null), c: Object.create(null), txt: Object.create(null), dim: Object.create(null) };
     function mintId(kind, preferred) {
@@ -973,7 +1040,7 @@
       return id;
     }
     var warnedUnknownSymbol = Object.create(null);
-    var newElements = (data.elements || []).map(function (e) {
+    var newElements = srcElements.map(function (e) {
       var sym = SYM.byId(e.symbolId);
       var uid = mintId('el', e.uid);
       if (!sym && !warnedUnknownSymbol[String(e.symbolId)]) {
@@ -1000,17 +1067,20 @@
         labelOffsetX: 1, labelOffsetY: 1, w: 1, h: 1, ports: 1, system: 1, engType: 1, eng: 1 });
       return el;
     });
-    var newTexts = (data.texts || []).map(function (item) {
-      var text = { id: mintId('txt', item.id), x: +item.x || 0, y: +item.y || 0,
-        text: String(item.text || ''), fontSize: Math.max(8, Math.min(96, +item.fontSize || 16)),
+    var newTexts = srcTexts.map(function (item) {
+      var text = { id: mintId('txt', item.id),
+        x: Number.isFinite(+item.x) ? +item.x : 0, y: Number.isFinite(+item.y) ? +item.y : 0,
+        text: String(item.text || ''), fontSize: Math.max(8, Math.min(96, Number.isFinite(+item.fontSize) ? +item.fontSize : 16)),
         color: /^#[0-9a-f]{6}$/i.test(item.color || '') ? item.color : THEME.ink };
       copyUnknownFields(item, text, { id: 1, x: 1, y: 1, text: 1, fontSize: 1, color: 1 });
       return text;
     });
-    var newDimensions = (data.dimensions || []).map(function (d) {
-      var dimension = { id: mintId('dim', d.id), x1: +d.x1 || 0, y1: +d.y1 || 0,
-        x2: +d.x2 || 0, y2: +d.y2 || 0, orientation: d.orientation === 'vertical' ? 'vertical' : (d.orientation === 'horizontal' ? 'horizontal' : null),
-        offsetX: +d.offsetX || 0, offsetY: +d.offsetY || 0,
+    var newDimensions = srcDimensions.map(function (d) {
+      var dimension = { id: mintId('dim', d.id),
+        x1: Number.isFinite(+d.x1) ? +d.x1 : 0, y1: Number.isFinite(+d.y1) ? +d.y1 : 0,
+        x2: Number.isFinite(+d.x2) ? +d.x2 : 0, y2: Number.isFinite(+d.y2) ? +d.y2 : 0,
+        orientation: d.orientation === 'vertical' ? 'vertical' : (d.orientation === 'horizontal' ? 'horizontal' : null),
+        offsetX: Number.isFinite(+d.offsetX) ? +d.offsetX : 0, offsetY: Number.isFinite(+d.offsetY) ? +d.offsetY : 0,
         valueMm: Number.isFinite(+d.valueMm) && +d.valueMm > 0 ? +d.valueMm : 0,
         valueOverride: d.valueOverride === false ? false : true };
       var anchor1 = sanitizeDimensionAnchor(d.anchor1), anchor2 = sanitizeDimensionAnchor(d.anchor2);
@@ -1020,7 +1090,7 @@
         offsetX: 1, offsetY: 1, valueMm: 1, valueOverride: 1, anchor1: 1, anchor2: 1 });
       return dimension;
     });
-    var newConnections = (data.connections || []).map(function (c) {
+    var newConnections = srcConnections.map(function (c) {
       var conn = { id: mintId('c', c.id), fromEl: c.fromEl, fromPort: c.fromPort,
                    toEl: c.toEl || null, toPort: c.toPort || null };
       if (c.label) conn.label = String(c.label);
@@ -1057,16 +1127,21 @@
       var from = elByUid[c.fromEl];
       if (!from) { warnings.push('dropped connection ' + c.id + ' (source element missing)'); return; }
       if (c.toEl == null) {
-        if (Number.isFinite(c.endX) && Number.isFinite(c.endY)) keptConnections.push(c);
+        if (typeof c.fromPort !== 'string' || !portExists(from, c.fromPort)) {
+          warnings.push('dropped connection ' + c.id + ' (floating end has no source port)');
+        } else if (Number.isFinite(c.endX) && Number.isFinite(c.endY)) keptConnections.push(c);
         else warnings.push('dropped connection ' + c.id + ' (floating end has no coordinates)');
         return;
       }
       var to = elByUid[c.toEl];
       if (!to) { warnings.push('dropped connection ' + c.id + ' (target element missing)'); return; }
-      /* Stored port ids must exist; a MISSING port id is a legacy
-       * file (toJSON omits unspecified ports) and is kept verbatim. */
-      if ((typeof c.fromPort === 'string' && !portExists(from, c.fromPort)) ||
-          (typeof c.toPort === 'string' && !portExists(to, c.toPort))) {
+      /* Stored port ids must exist on both elements. A connection
+       * without port ids cannot be routed or drawn (_connectionPoints
+       * returns null), so it is dropped as a zombie rather than kept
+       * invisibly (CAN-06) — previously kept 'verbatim' for legacy
+       * files, which made it undrawable and unsimulatable. */
+      if (typeof c.fromPort !== 'string' || !portExists(from, c.fromPort) ||
+          typeof c.toPort !== 'string' || !portExists(to, c.toPort)) {
         warnings.push('dropped connection ' + c.id + ' (port missing on an element)');
         return;
       }
@@ -1400,6 +1475,16 @@
       end = RT.portWorld(to, toPort); endDir = end.dir;
     } else end = { x: conn.endX, y: conn.endY };
 
+    /* Custom-angle routes (inspector 25/30/45/60/75): segment drag moves
+     * the lane offset along the lane normal and PRESERVES the angle —
+     * it must never snap to 0/90 (CAN-04). */
+    if (conn.angle != null && +conn.angle !== 0 && +conn.angle !== 90) {
+      var radC = (+conn.angle) * Math.PI / 180;
+      return { angle: +conn.angle, axis: null,
+        normal: { x: -Math.sin(radC), y: Math.cos(radC) },
+        offset: Number.isFinite(+conn.routeOffset) ? +conn.routeOffset : 0 };
+    }
+
     var angle = best.horizontal ? 0 : 90;
     var base = RT.routePointsAtAngle(start, end, start.dir, endDir, angle, 0, 0, 0);
     var laneCoord = null, laneLength = -1;
@@ -1595,11 +1680,17 @@
       var connectionModel = this.connections.filter(function (item) { return item.id === connectionId; })[0];
       if (!connectionModel) return;
       var connectionBefore = this._snapshot();
-      var routeDrag = this._routeDragInfo(connectionModel, connEl.getAttribute('d'), w) ||
-        { angle: 90, axis: 'x', offset: connectionModel.routeOffset || 0 };
+      var routeDrag = this._routeDragInfo(connectionModel, connEl.getAttribute('d'), w) || (function () {
+        var fa = connectionModel.angle != null ? +connectionModel.angle : 90;
+        var fr = fa * Math.PI / 180, fCustom = fa !== 0 && fa !== 90;
+        return { angle: fa, axis: fa === 0 ? 'y' : 'x',
+          normal: fCustom ? { x: -Math.sin(fr), y: Math.cos(fr) } : null,
+          offset: connectionModel.routeOffset || 0 };
+      })();
       this.selectConn(connectionId);
       this._drag = { type: 'conn-move', id: connectionId, start: w, before: connectionBefore,
-        angle: routeDrag.angle, axis: routeDrag.axis, startOffset: routeDrag.offset, moved: false };
+        angle: routeDrag.angle, axis: routeDrag.axis, normal: routeDrag.normal || null,
+        startOffset: routeDrag.offset, moved: false };
       e.preventDefault();
       return;
     }
@@ -1711,12 +1802,18 @@
     } else if (this._drag.type === 'conn-move') {
       var routeConn = this.connections.filter(function (item) { return item.id === this._drag.id; }, this)[0];
       if (!routeConn) return;
-      var routeDelta = this._drag.axis === 'y' ? w.y - this._drag.start.y : w.x - this._drag.start.x;
+      /* Custom-angle drags project the pointer delta onto the lane
+       * normal; orthogonal drags keep the axis convention. Either way
+       * _drag.angle is the connection's own angle, so a custom angle is
+       * preserved instead of snapped to 0/90 (CAN-04). */
+      var routeDelta = this._drag.normal
+        ? (w.x - this._drag.start.x) * this._drag.normal.x + (w.y - this._drag.start.y) * this._drag.normal.y
+        : (this._drag.axis === 'y' ? w.y - this._drag.start.y : w.x - this._drag.start.x);
       if (this.snap) routeDelta = Math.round(routeDelta / this.gridSize) * this.gridSize;
       if (Math.abs(routeDelta) > 2) this._drag.moved = true;
       if (!this._drag.moved) return;
       routeConn.angle = this._drag.angle;
-      routeConn.routeOffset = this._drag.startOffset + (this._drag.axis === 'y' ? routeDelta : -routeDelta);
+      routeConn.routeOffset = this._drag.startOffset + ((this._drag.normal || this._drag.axis === 'y') ? routeDelta : -routeDelta);
       delete routeConn.routeShiftX; delete routeConn.routeShiftY;
       this.render(); this.onChange();
     } else if (this._drag.type === 'port-move') {
@@ -1905,7 +2002,7 @@
         if (this._undo.length > 60) this._undo.shift();
         this._redo = [];
         this.onChange();
-        this.onStatus('Orthogonal route segment moved; its endpoints remain attached.');
+        this.onStatus(this._drag.normal ? 'Angled route lane moved; its endpoints remain attached.' : 'Orthogonal route segment moved; its endpoints remain attached.');
       }
       this.onSelect();
     } else if (this._drag.type === 'freeconn') {
@@ -1914,6 +2011,17 @@
         var rawEndWorld = this._toWorld(e);
         var endWorld = this._snapPt(rawEndWorld);
         var nearEnd = this._portFromEvent(e, rawEndWorld) || this._nearestPort(endWorld, 20);
+        /* CAN-05: _nearestPort skips the source port but _portFromEvent
+         * (exact hit under the cursor) does not. Dropping back onto the
+         * starting port, or duplicating an existing pipe, is rejected —
+         * the end stays floating where it was dropped. */
+        var rejectedSelf = false, rejectedDup = false;
+        if (nearEnd && nearEnd.el === c.fromEl && nearEnd.port === c.fromPort) { rejectedSelf = true; nearEnd = null; }
+        else if (nearEnd && this.connections.some(function (o) {
+          return o.id !== c.id && o.toEl &&
+            ((o.fromEl === c.fromEl && o.fromPort === c.fromPort && o.toEl === nearEnd.el && o.toPort === nearEnd.port) ||
+             (o.fromEl === nearEnd.el && o.fromPort === nearEnd.port && o.toEl === c.fromEl && o.toPort === c.fromPort));
+        })) { rejectedDup = true; nearEnd = null; }
         if (nearEnd) {
           c.toEl = nearEnd.el; c.toPort = nearEnd.port;
           delete c.endX; delete c.endY;
@@ -1924,7 +2032,9 @@
         if (this._undo.length > 60) this._undo.shift();
         this._redo = [];
         this.onChange();
-        this.onStatus(nearEnd ? 'Floating pipe connected.' : 'Floating pipe endpoint moved.');
+        this.onStatus(rejectedSelf ? 'Pipe end dropped back on its own start port — left floating.'
+          : rejectedDup ? 'That pipe already exists — left the end floating.'
+          : nearEnd ? 'Floating pipe connected.' : 'Floating pipe endpoint moved.');
       }
     } else if (this._drag.type === 'move' && this._drag.moved) {
       this._undo.push(this._drag.before);
@@ -1991,6 +2101,15 @@
     var self = this;
     (this.elements || []).forEach(function (el) {
       self._rotatedCorners(el).forEach(function (p) { eat(p.x, p.y); });
+      /* Label box exactly where render() draws it: unrotated, centred
+       * under the box (CAN-01/CAN-03). */
+      if (el.tag || el.label) {
+        var labelText = (el.tag ? el.tag + '  ' : '') + (el.label || '');
+        var labelX = el.x + el.w / 2 + (el.labelOffsetX || 0);
+        var labelY = el.y + el.h + 16 + (el.labelOffsetY || 0);
+        var labelWidth = Math.max(11, labelText.length * 11 * 0.62);
+        eat(labelX - labelWidth / 2, labelY - 11); eat(labelX + labelWidth / 2, labelY + 3);
+      }
     });
     if (typeof this._connectionPoints === 'function') {
       (this.connections || []).forEach(function (c) {
@@ -1999,13 +2118,36 @@
         (pts || []).forEach(function (p) { eat(p.x, p.y); });
       });
     }
-    (this.texts || []).forEach(function (t) { eat(t.x, t.y); });
+    (this.texts || []).forEach(function (item) {
+      var size = item.fontSize || 16, width = Math.max(size, String(item.text || '').length * size * 0.62);
+      eat(item.x, item.y - size); eat(item.x + width, item.y + size * 0.25);
+    });
+    /* Dimensions: endpoints + offset line (CAN-01 — an offset dimension
+     * above the drawing was previously cropped out of exports). */
+    (this.dimensions || []).forEach(function (dimension) {
+      var a = self._resolveDimensionPoint(dimension, 1), b = self._resolveDimensionPoint(dimension, 2);
+      var line = self._dimensionLinePoints(dimension, a, b);
+      eat(a.x, a.y); eat(b.x, b.y); eat(line.a.x, line.a.y); eat(line.b.x, line.b.y);
+    });
     if (!any) return { minX: -40, minY: -40, w: 1280, h: 880 };
     var pad = 40;
     return { minX: minX - pad, minY: minY - pad, w: (maxX - minX) + pad * 2, h: (maxY - minY) + pad * 2 };
   };
 
   Editor.prototype.exportSVG = function () {
+    /* Clean export (CAN-02): selection boxes/highlights are editor-only
+     * artwork drawn without classes, so clear the selection, render,
+     * clone, then restore the exact prior selection. */
+    var savedSelection = { selectedId: this.selectedId, selectedIds: this.selectedIds,
+      selectedTextId: this.selectedTextId, selectedTextIds: this.selectedTextIds,
+      selectedConnId: this.selectedConnId, selectedDimensionId: this.selectedDimensionId,
+      selectedPort: this.selectedPort };
+    this.selectedId = null; this.selectedIds = [];
+    this.selectedTextId = null; this.selectedTextIds = [];
+    this.selectedConnId = null; this.selectedDimensionId = null; this.selectedPort = null;
+    var exported;
+    try {
+    this.render();
     var clone = this.svg.cloneNode(true);
     /* Whole-drawing export (F08): drop the live viewport transform
      * and span the content bounds; width/height keep the aspect so
@@ -2030,9 +2172,18 @@
     /* CC BY-SA attribution travels with exported artwork (issue:
      * ISO symbols are redistributed derivatives — credit must not
      * be stripped by export). */
-    return '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    exported = '<?xml version="1.0" encoding="UTF-8"?>\n' +
       '<!-- Contains ISO 10628-2 symbol artwork derived from the CC BY-SA 4.0 dataset "ISO 10628-2:2012 Symbols" (Steven Baltakatei Sandoval, PFD Studio adaptation). Licence: https://creativecommons.org/licenses/by-sa/4.0/ — Not affiliated with ISO or PFD Studio. -->\n' +
       new XMLSerializer().serializeToString(clone);
+    } finally {
+      this.selectedId = savedSelection.selectedId; this.selectedIds = savedSelection.selectedIds;
+      this.selectedTextId = savedSelection.selectedTextId; this.selectedTextIds = savedSelection.selectedTextIds;
+      this.selectedConnId = savedSelection.selectedConnId;
+      this.selectedDimensionId = savedSelection.selectedDimensionId;
+      this.selectedPort = savedSelection.selectedPort;
+      this.render();
+    }
+    return exported;
   };
 
   Editor.SYSTEMS = SYSTEMS;

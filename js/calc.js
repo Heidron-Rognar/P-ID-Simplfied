@@ -15,8 +15,14 @@
   /* Mean velocity [m/s]. Returns null for impossible inputs
    * (negative/non-finite flow, non-positive/non-finite diameter)
    * instead of silently returning a signed or infinite velocity. */
+  /* Strict numeric input (EQ-01/EQ-02): only genuine finite numbers
+   * pass. Unary + silently turned null/""/false/[] into 0 (missing
+   * became zero, against AGENTS.md) and THREW on Symbols/hostile
+   * objects. NaN propagates into the existing finite checks → null. */
+  function strictNum(v) { return typeof v === 'number' ? v : NaN; }
+
   function pipeVelocity(flowM3h, diaMm) {
-    var q = +flowM3h, d = +diaMm;
+    var q = strictNum(flowM3h), d = strictNum(diaMm);
     if (!Number.isFinite(q) || !Number.isFinite(d) || q < 0 || d <= 0) return null;
     var area = Math.PI * Math.pow(d / 1000 / 2, 2);   // m^2
     return (q / 3600) / area;
@@ -27,8 +33,8 @@
   // invalid viscosity must fail loudly, never silently substitute 1e-9.
   function reynolds(flowM3h, diaMm, density, viscosityMillipascalSeconds) {
     var v = pipeVelocity(flowM3h, diaMm);
-    var mu = viscosityMillipascalSeconds / 1000;           // Pa·s
-    var rho = +density;
+    var mu = strictNum(viscosityMillipascalSeconds) / 1000;           // Pa·s
+    var rho = strictNum(density);
     if (v == null || !(mu > 0) || !Number.isFinite(mu) || !(rho > 0) || !Number.isFinite(rho)) return null;
     var re = (rho * v * (diaMm / 1000)) / mu;
     return Number.isFinite(re) ? re : null;
@@ -39,7 +45,7 @@
   //   Δp[psi] = (Q_gpm / Cv)^2, Q_gpm = Q_m3h × 4.40287; kPa = psi × 6.894757.
   // Returns null for invalid flow/Cv (non-finite, negative flow, Cv ≤ 0).
   function orificeDp(flowM3h, cv) {
-    var q = +flowM3h, c = +cv;
+    var q = strictNum(flowM3h), c = strictNum(cv);
     if (!Number.isFinite(q) || !Number.isFinite(c) || q < 0 || c <= 0) return null;
     var qGpm = q * 4.40287;
     return Math.pow(qGpm / c, 2) * 6.894757;               // kPa
@@ -57,14 +63,14 @@
    * Re ≈ 6.9) and under-predicts laminar friction by orders of
    * magnitude — hence the regime branches. */
   function frictionFactor(reynoldsNumber, diameterMm, roughnessMm) {
-    var Re = +reynoldsNumber, D = +diameterMm;
+    var Re = strictNum(reynoldsNumber), D = strictNum(diameterMm);
     /* Roughness: omitted (null/undefined) means smooth (ε = 0, the
      * historic default); present-but-invalid (NaN, non-finite,
      * negative, junk string) is rejected instead of silently
      * becoming a smooth pipe. */
     var eps;
     if (roughnessMm == null) eps = 0;
-    else { eps = +roughnessMm; if (!Number.isFinite(eps) || eps < 0) return null; }
+    else { eps = strictNum(roughnessMm); if (!Number.isFinite(eps) || eps < 0) return null; }
     if (!Number.isFinite(Re) || !Number.isFinite(D) || Re <= 0 || D <= 0) return null;
     if (Re <= 2300) return 64 / Re;
     var term = Math.pow((eps / D) / 3.7, 1.11) + 6.9 / Re;
@@ -84,9 +90,9 @@
    * default 0 = straight pipe only). Returns null on invalid input. */
   function pipePressureDrop(input) {
     if (!input) return null;
-    var flowM3h = +input.flowM3h, diaMm = +input.diameterMm, lengthM = +input.lengthM;
-    var rho = +input.density, mu = +input.dynamicViscosity;
-    var minorK = input.minorK === undefined ? 0 : +input.minorK;
+    var flowM3h = strictNum(input.flowM3h), diaMm = strictNum(input.diameterMm), lengthM = strictNum(input.lengthM);
+    var rho = strictNum(input.density), mu = strictNum(input.dynamicViscosity);
+    var minorK = input.minorK === undefined ? 0 : strictNum(input.minorK);
     if (!(flowM3h > 0) || !(diaMm > 0) || !(lengthM >= 0) || !(rho > 0) || !(mu > 0) ||
         !Number.isFinite(flowM3h) || !Number.isFinite(diaMm) || !Number.isFinite(lengthM) ||
         !Number.isFinite(rho) || !Number.isFinite(mu)) return null;

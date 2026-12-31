@@ -238,3 +238,121 @@ each was fixed. Read before touching editor duplicate/undo/load paths.
   batch A); focus-after-placement nit (no concrete defect found
   on code read; not chased). Hydrogen OPEN-01…10 remain Phase
   3–5 scope as previously recorded.
+
+## Hydrogen round 3 batch F (2026-12-30, §14F/§14G) — canvas, exports, symbols, shell UI
+
+- **APP-01 PD solves mislabelled "parametric curve".** sim.js
+  returns source `pd-fixed-flow` for PD fixed-flow solves (A14),
+  but app.js only recognised the retired `pd-constant` label and
+  fell through to "parametric curve". Fix: map `pd-fixed-flow` →
+  "PD fixed flow" (old label kept for the legacy source string).
+  DOM-bound readout; the sim-side source value is locked in §13A.
+- **SYM-01 Equinor ink invisible on dark themes.** 55 equinor
+  symbols fill with #231f20, which colorizeMarkup's dark-ink
+  regex (#000/#111/black) missed — near-black on dark canvas.
+  Fix: #231f20 joins the dark alternation (attribute + style
+  forms). Lock: §14G.
+- **SYM-02 "27 ISO symbols broken in palette": REJECTED
+  (verified).** Only 54 symbols define any internal SVG ids (all
+  equinor `id="Symbol"`); ISO symbols define none and reference
+  PID_ISO_DEFS patterns/markers, which resolve document-wide from
+  the defs the editor injects into the canvas <defs> at startup —
+  palette thumbnails live in the same document. No change.
+- **SYM-03 Palette duplicate ids.** Canvas scopes ids when
+  `sym.scopeSvgIds`; the palette did not, emitting 54×
+  id="Symbol" into the DOM. Fix: buildPalette scopes via
+  Editor.scopeSvgMarkupIds with a per-symbol `pal-<id>-` prefix
+  (external ISO refs untouched). Lock: §14G (scoper mechanism).
+- **CAN-01 Exports cropped dimensions/labels/text.** _contentBounds
+  used element corners + connection points + text anchors only —
+  an offsetY=-200 dimension (line at y=-100) exported with
+  minY=60. Fix: bounds now mirror fit(): unrotated label boxes,
+  text extents, dimension endpoints + offset line points.
+  Lock: §14G.
+- **CAN-02 Exports leaked selection artwork.** Dashed orange
+  selection boxes / orange selected-pipe stroke were cloned into
+  exports (drawn without classes, so nothing to strip). Fix:
+  exportSVG saves the selection, clears it, renders, clones, then
+  restores it exactly (try/finally). Lock: §14G (fixture-state
+  capture) + §4/§13D stubs updated for render-in-export.
+- **CAN-03 fit() rotated label bounds.** fit() rotated the label
+  point (RT.rotatePoint) while render() draws labels unrotated
+  into elsG — fit expected (84,140), render drew (140,196).
+  Fix: fit uses the unrotated position. Lock: §14G (view.x
+  matches the unrotated-label geometry exactly).
+- **CAN-04a Dragging an angled pipe reset its angle.** _routeDragInfo
+  always returned angle 0/90 and conn-move wrote it back, silently
+  destroying inspector angles 25/30/45/60/75. Fix: custom-angle
+  conns drag along the lane normal (routeOffset += delta·n) with
+  the angle preserved; orthogonal drags unchanged. Lock: §14G.
+- **CAN-04b Angled routes folded back at stubs.** At e.g. 30° the
+  stub→lane turn exceeded 90°, drawing small reversals. Fix:
+  routing.js slides the lane junction forward along the lane
+  direction just enough to keep turns ≤90° (clamped, shifts
+  excluded so routeShift translation stays exact; existing locks
+  preserve this). Lock: §14G (turn dot products ≥ 0).
+- **CAN-05 Floating pipe self-connect.** _nearestPort skips the
+  source port but _portFromEvent (exact hit) did not: dropping a
+  floating end back on its start port created a 0-length
+  self-port pipe, and duplicates bypassed addConnection checks.
+  Fix: _onUp("freeconn") rejects same-port and duplicate drops
+  (either direction), leaving the end floating with a status
+  message. Lock: §14G.
+- **CAN-06 loadJSON hostile-input hardening.** Non-array
+  collections threw raw TypeErrors; Infinity text/dimension
+  coordinates persisted as null in JSON; portless connections
+  were kept as unroutable zombies. Fix: collections default to
+  [], coordinates/font sizes finite-or-default, connections
+  without resolvable port ids dropped with a load warning
+  (supersedes the Batch B "kept verbatim" legacy exemption — an
+  unported connection cannot be drawn or simulated). The §4
+  fixture lock was reworked accordingly. Lock: §14F.
+- **CAN-07 Dimension anchors dangled after deletion.** Deleting
+  an anchored element/connection/port left the anchor resolving
+  to stale creation-time coordinates. Fix: _bakeDimensionAnchors
+  writes current resolved coordinates into the dimension and
+  drops the anchor on removeElement/removeConnection/
+  removeSelection/removePort. Lock: §14F.
+- **UI-01 Inspector unreachable ≤980px.** A media query set
+  `.inspector-panel { display:none !important }` with no fallback.
+  Fix: at ≤980px a selection shows the inspector as a fixed
+  bottom sheet (46vh); unselected it stays hidden by the base rule.
+- **UI-02 Danger contrast + topbar clip.** .danger hardcoded a
+  light-peach surface (#f8e9dd) under every theme's danger text
+  (≈2.7:1 in Cyberpunk Red); .topbar fixed height clipped a
+  wrapped toolbar. Fix: danger surface/border derive from
+  --danger/--panel via color-mix (light fallbacks retained);
+  .topbar uses min-height.
+- **UI-03 Stuck .placing highlight.** Placing a symbol (no Shift)
+  or switching to Text/Dimension/DN tools nulled editor._placement
+  without clearing the palette class. Fix: clearPalettePlacing()
+  from onChange (placement completion) and the three tool buttons;
+  Shift-place keeps the highlight by design.
+- **UI-04 Texts invisible to duplicate/nudge; no text System.**
+  duplicateSelection and Arrow-key nudging read element selection
+  only; the text inspector lacked the System select that render()
+  already honours. Fix: texts duplicate (+20/+20, fresh ids) and
+  nudge in the same undo step; updateText accepts a validated
+  system; single-text inspector gains the System select. Locks:
+  §14G. (Multi-select text-only System application remains
+  follow-up scope.)
+- **UI-05 "+ Add point" collided at qMax/2.** The button always
+  inserted Q=round(qMax·0.5); an existing point there made
+  cleanPumpCurvePoints reject the whole curve silently. Fix:
+  choose the midpoint of the largest existing flow gap (nudged
+  until unused).
+- **UI-06 Zoom/fit did model work.** setZoom/fit fired onChange →
+  full sim recompute + autosave per wheel tick, and sim refresh
+  rebuilt the inspector under the user's focus. Fix: view-only
+  onViewChange hook (status text only; onChange fallback for
+  hosts without it); updateSimReadout skips renderInspector while
+  focus is inside #inspector. Lock: §14G (hook routing).
+- **DOC-01 Copy drift.** Formula F15 heading still said "v1:
+  single centrifugal pump" (F16 extends it); palette footer said
+  "ISA-style basic symbols" for a 500-symbol multi-standard
+  library; palette search ignored desc/keywords. Fix: heading,
+  footer, and search haystack updated.
+- **Canvas pointercancel (Sonnet leftover).** A touch/browser
+  pointercancel mid-drag left the editor stuck (pointerup-only
+  handling). Fix: window pointercancel → cancelDrag() restores
+  pre-drag state (landed with Batch F editor changes).

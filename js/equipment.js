@@ -31,13 +31,14 @@
                F('ratedDpKpa', 'Rated pressure drop (evaporator)', 'kPa'), F('cop', 'Rated COP', '—')],
       defaults: { capacityKw: 350, ratedFlowM3h: 50, ratedDpKpa: 50, cop: 5.0 } },
     { id: 'pump-centrifugal', label: 'Pump (centrifugal)', kind: 'pump-curve',
-      matchSymbols: ['centrifugal-pump'],
+      matchSymbols: ['centrifugal-pump'], matchName: /centrifugal pump|pump, centrifugal/i, /* EQ-03: imported families by name (adjectival + ISO comma forms) */
       fields: [F('ratedFlowM3h', 'Rated flow', 'm³/h'), F('ratedHeadM', 'Rated head', 'm'),
                F('shutoffRatio', 'Shutoff / rated head', '—'), F('efficiency', 'Efficiency at duty (assumed const.)', '—')],
       defaults: { ratedFlowM3h: 20, ratedHeadM: 35, shutoffRatio: 1.25, efficiency: 0.65,
         curveSource: 'parametric', pumpCurvePoints: [], curveLabel: '' } },
     { id: 'pump-pd', label: 'Pump (positive displacement)', kind: 'pump-pd',
       matchSymbols: ['pd-pump', 'gear-pump', 'screw-pump', 'diaphragm-pump', 'reciprocating-pump'],
+      matchName: /(gear|screw|diaphragm|reciprocating) pump|pump, (gear|screw|diaphragm|reciprocating|progressive cavity)/i,
       fields: [F('ratedFlowM3h', 'Rated flow', 'm³/h'), F('ratedPressureRiseKpa', 'Rated pressure rise', 'kPa'),
                F('efficiency', 'Efficiency (assumed const.)', '—')],
       defaults: { ratedFlowM3h: 10, ratedPressureRiseKpa: 400, efficiency: 0.7 } },
@@ -63,28 +64,33 @@
       defaults: { capacityKw: 10, ratedFlowM3h: 3, ratedDpKpa: 25, cop: 3.2 } },
     { id: 'heat-exchanger', label: 'Heat exchanger / coil', kind: 'rated-dp',
       matchSymbols: ['heat-exchanger', 'plate-heat-exchanger', 'air-cooler'],
+      matchName: /heat exchanger|condenser|re-?boiler|hairpin|evaporator/i,
       fields: [F('ratedFlowM3h', 'Rated flow (one side)', 'm³/h'), F('ratedDpKpa', 'Rated pressure drop (one side)', 'kPa')],
       defaults: { ratedFlowM3h: 10, ratedDpKpa: 30 } },
     { id: 'valve-gate', label: 'Valve — gate type', kind: 'k-factor',
-      matchSymbols: ['gate-valve', 'motor-valve'],
+      matchSymbols: ['gate-valve', 'motor-valve'], matchName: /gate valve|valve, gate\b/i,
       fields: [F('kFactor', 'Loss coefficient K (fully open)', '—')], defaults: { kFactor: 0.15 } },
     { id: 'valve-globe', label: 'Valve — globe type', kind: 'k-factor',
-      matchSymbols: ['globe-valve'],
+      matchSymbols: ['globe-valve'], matchName: /globe valve|valve, (angle )?globe\b/i,
       fields: [F('kFactor', 'Loss coefficient K (fully open)', '—')], defaults: { kFactor: 10 } },
     { id: 'valve-ball', label: 'Valve — ball type', kind: 'k-factor',
-      matchSymbols: ['ball-valve'],
+      matchSymbols: ['ball-valve'], matchName: /ball valve|valve, ball\b/i,
       fields: [F('kFactor', 'Loss coefficient K (fully open)', '—')], defaults: { kFactor: 0.05 } },
     { id: 'valve-butterfly', label: 'Valve — butterfly', kind: 'k-factor',
-      matchSymbols: ['butterfly-valve'],
+      matchSymbols: ['butterfly-valve'], matchName: /butterfly valve|valve, butterfly\b/i,
       fields: [F('kFactor', 'Loss coefficient K (fully open)', '—')], defaults: { kFactor: 0.3 } },
     { id: 'valve-check', label: 'Valve — check (non-return)', kind: 'k-factor',
       matchSymbols: ['check-valve', 'swing-check-valve', 'dual-plate-check-valve', 'lift-check-valve'],
+      matchName: /(check|non-return|nonreturn) valve|valve, (check|non-return)/i,
       fields: [F('kFactor', 'Loss coefficient K (fully open)', '—')], defaults: { kFactor: 2.0 } },
     { id: 'valve-generic', label: 'Valve — generic', kind: 'k-factor',
       matchSymbols: ['plug-valve', 'diaphragm-valve', 'solenoid-valve', 'three-way-valve'],
+      /* Deliberately NOT a bare /valve/ catch-all: relief/safety/back-pressure
+       * valves are not series loss devices and must stay unmatched (EQ-03). */
+      matchName: /(plug|pinch|knife|needle|solenoid|diaphragm) valve|(three|four)[- ]way valve|valve, (three|four)[- ]way|operated valve|hydraulic valve/i,
       fields: [F('kFactor', 'Loss coefficient K (fully open)', '—')], defaults: { kFactor: 1.0 } },
     { id: 'valve-control', label: 'Control valve', kind: 'control-valve',
-      matchSymbols: ['control-valve'],
+      matchSymbols: ['control-valve'], matchName: /control valve/i,
       fields: [F('cv', 'Flow coefficient Cv (US)', 'gpm/√psi')], defaults: { cv: 25 } },
     { id: 'strainer', label: 'Strainer (clean)', kind: 'k-factor',
       matchSymbols: ['wye-strainer', 'filter'], matchName: /strainer/i,
@@ -279,7 +285,7 @@
   }
 
   function skipped(reason) { return { skipped: true, skipReason: reason }; }
-  function num(v) { var n = +v; return Number.isFinite(n) ? n : null; }
+  function num(v) { return typeof v === 'number' && Number.isFinite(v) ? v : null; } /* strict: ''/null/false are missing, not 0 (EQ-01) */
 
   /* evaluateComponent(typeId, values, ctx) — ctx: {flowM3h, densityKgM3,
    * velocityMps|null}. Returns pressureDropPa for losses, or for pumps
