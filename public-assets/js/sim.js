@@ -107,7 +107,8 @@
     params = cleanParams(params);
     items = safeArray(items);
     var warnings = [];
-    var props = FLUIDS.properties(params.fluidId || 'water', { temperatureC: params.temperatureC });
+    var props = FLUIDS.properties(params.fluidId || 'water', { temperatureC: params.temperatureC,
+      concentration: params.glycolVolPct != null ? safeNum(params.glycolVolPct) / 100 : undefined });
     if (!props.ok) return { ok: false, error: props.error, results: [], warnings: warnings };
     var flowM3h = safeNum(params.flowM3h);
     if (!(flowM3h > 0)) {

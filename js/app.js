@@ -287,6 +287,7 @@
     });
     var system = window.PID_SIM.computeSystem(items, simElements, {
       fluidId: $('sim-fluid').value, temperatureC: +$('sim-temp').value,
+      glycolVolPct: $('sim-glycol') ? +$('sim-glycol').value : 30,
       flowM3h: +$('sim-flow').value, roughnessMm: +$('sim-rough').value, minorK: 0,
       solveOperatingPoint: $('sim-mode') && $('sim-mode').value === 'solve',
       bendK: $('sim-bendk') ? +$('sim-bendk').value : 0.3,
@@ -397,6 +398,9 @@
     $('sim-flow-out').textContent = (+e.target.value).toLocaleString() + ' m³/h'; refreshLiveSim();
   });
   $('sim-fluid').addEventListener('change', refreshLiveSim);
+  if ($('sim-glycol')) $('sim-glycol').addEventListener('input', function (e) {
+    $('sim-glycol-out').textContent = e.target.value + ' vol%'; refreshLiveSim();
+  });
   $('sim-rough').addEventListener('change', refreshLiveSim);
   if ($('sim-mode')) $('sim-mode').addEventListener('change', refreshLiveSim);
   if ($('sim-bendk')) $('sim-bendk').addEventListener('change', refreshLiveSim);

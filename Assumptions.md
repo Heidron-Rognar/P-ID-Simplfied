@@ -43,11 +43,18 @@ replace with project/vendor data.
 - **A7 — Pressure-independent liquid properties.** The saturated-table
   values are used at any operating pressure; pressure dependence of liquid
   ρ/μ/cp is neglected (small for water in HVAC ranges).
-- **A8 — Glycol, brine, refrigerant: no property source yet.** Ethylene/
-  propylene glycol, brines, and refrigerants return an explicit
-  "requires CoolProp integration (Phase 1)" failure. **Water values are
-  never substituted** for those fluids. Mixture composition/concentration
-  basis will be required state once CoolProp lands (per README/AGENTS).
+- **A8 — Glycol via fallback tables; CoolProp is the Phase 5 primary.**
+  Water: saturated-liquid table (0–100 °C). Ethylene/propylene glycol
+  mixtures: Melinder (2010) correlations (the polynomials behind
+  CoolProp's incompressible backend), served by the rank-100 'tables'
+  FALLBACK backend in `js/fluids.js`. Concentration basis is VOLUME
+  fraction (0–0.6, the HVAC charging convention), converted to mass
+  fraction at the seam with pure densities at 20 °C. Brines and
+  refrigerants still return an explicit "requires CoolProp integration
+  (Phase 5)" failure. **Water values are never substituted** for another
+  fluid. At Phase 5, CoolProp registers at a lower backend rank and
+  becomes the primary for ALL fluids (water included); the tables remain
+  only as fallback — they must not grow into a rival engine.
 - **A9 — cp is reported but unused.** Specific heat is carried in the
   property object for future energy balances; no current result depends on it.
 

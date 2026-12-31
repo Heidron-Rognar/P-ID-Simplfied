@@ -465,6 +465,26 @@ computed here.
 Implementation: `js/equipment.js` (`systemIssues`), merged into
 `PID_SIM.computeSystem` warnings (js/sim.js).
 
+
+
+## F20. Glycol-water properties — Melinder fallback backend (Batch H)
+
+`PID_FLUIDS.properties(fluidId, state)` serves ethylene/propylene glycol
+mixtures from the Melinder (2010) bivariate polynomial correlations
+(density, cp; viscosity as exp-poly; concentration-only freeze row),
+evaluated at (T − Tbase, xMass − xbase) with ×100^j rescaling — identical
+math to CoolProp's INCOMP backend, validated against CoolProp-published
+values. State concentration is a VOLUME fraction (0–0.6); mass fraction
+follows from pure densities at 20 °C (EG 1113.2, PG 1036.2, water
+998.2 kg/m³). Guards: −50–100 °C, ≤60 mass%, and T ≥ freeze point of the
+mixture — violations return honest `{ok:false}` errors. Backends are
+rank-ordered; 'tables' (rank 100) is FALLBACK. Phase 5 CoolProp (rank 0)
+becomes primary for all fluids; result `backend`/`source` fields record
+provenance. See Assumptions.md A8.
+
+Implementation: `js/fluids.js` (`tableLookup`, `registerBackend`),
+concentration pass-through in `js/sim.js` (`params.glycolVolPct`).
+
 ---
 
 *Update rule: any change to calculation code must add/revise the matching

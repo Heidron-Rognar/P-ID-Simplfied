@@ -349,3 +349,20 @@ Several findings were leftovers/regressions of the Sonnet batches.
   all correct (§25). R14 integration: sim≡direct CALC+FLUIDS
   bit-exact, manual@Q* reproduces solved points, registry↔graph
   equivalence, script load-order contract (§26).
+
+- **Batch H — glycol fallback tables (2026-12-30).** EG/PG water
+  mixtures now served by the Melinder (2010) correlations — the
+  exact polynomials behind CoolProp's INCOMP backend, transcribed
+  from CoolProp's `MelinderFluids.py` and validated digit-for-digit
+  against CoolProp-published values. Served by the rank-100
+  'tables' FALLBACK backend (`registerBackend` seam in fluids.js);
+  Phase 5 CoolProp registers rank 0 and becomes primary for ALL
+  fluids — tables must not grow into a rival engine. Concentration
+  basis: volume fraction 0–0.6 (HVAC charging convention), converted
+  to mass fraction at the seam (pure densities @20 °C). Guards:
+  −50–100 °C, ≤60 mass%, T ≥ mixture freeze point (honest errors).
+  Brine/refrigerant remain CoolProp-only stubs. Sim passes
+  `params.glycolVolPct`; UI gained a Glycol % slider. Locks: §27
+  (5 checks) + 2 rewritten stub-era locks. Registered as A8
+  (rewritten) + Formula F20. User case: 10 vol% EG, 4 kW @ 0.5 kg/s
+  → cp 4024 J/kg·K → ΔT 1.99 K.

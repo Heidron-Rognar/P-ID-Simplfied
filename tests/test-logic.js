@@ -451,8 +451,10 @@ ok(water20.ok && Math.abs(water20.densityKgM3 - 998.2) < 1.5 &&
   Math.abs(water20.dynamicViscosityPaS - 1.002e-3) < 3e-5 && Math.abs(water20.cpJkgK - 4182) < 15,
   'water properties at 20 °C match the standard saturated-liquid table');
 var glycolProps = FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 0.4 });
-ok(!glycolProps.ok && /CoolProp/.test(glycolProps.error),
-  'glycol properties fail explicitly pending CoolProp instead of substituting water values');
+ok(glycolProps.ok && glycolProps.backend === 'tables' &&
+  Math.abs(glycolProps.densityKgM3 - 1055.41) < 3 && Math.abs(glycolProps.cpJkgK - 3464.7) < 15 &&
+  Math.abs(glycolProps.dynamicViscosityPaS - 3.0251e-3) < 1e-4,
+  'ethylene glycol properties come from the Melinder fallback tables (40 vol% @20 °C, Batch H)');
 ok(Math.abs(CALC.frictionFactor(100000, 50, 0) - 0.01779) < 0.0008,
   'smooth-pipe Haaland friction factor at Re=1e5 matches Blasius (0.01779)');
 var caseA = CALC.pipePressureDrop({ flowM3h: 5, diameterMm: 50, lengthM: 10, roughnessMm: 0.045,
@@ -478,8 +480,8 @@ var simMap = SIM.velocityByConnection(simResult);
 ok(Math.abs(simMap.c1 - 0.7074) < 0.002 && simMap.c3 === undefined,
   'velocity map for the animation loop contains computed pipes only');
 var simGlycol = SIM.computeConnections([], { fluidId: 'ethylene-glycol', temperatureC: 20, flowM3h: 5 });
-ok(simGlycol.ok === false && /CoolProp/.test(simGlycol.error),
-  'simulator fails explicitly for fluids without a property source');
+ok(simGlycol.ok === false && /concentration/.test(simGlycol.error),
+  'simulator fails explicitly for glycol without a stated concentration');
 
 /* 6. Engineering component data inside symbols (chiller/pumps/tower/FCU/
  * AHU/ACU/valves/strainer/accessories) and K-factor losses. Expected values
@@ -2769,6 +2771,40 @@ ok(scriptPos26('symbols.js') >= 0 &&
   scriptPos26('symbols.js') < scriptPos26('iso10628-symbols.js') &&
   scriptPos26('editor.js') < scriptPos26('app.js'),
   'index.html loads symbols.js before its satellite libraries and editor before app (load-order contract) (R14 lock)');
+
+/* §27 Batch H — glycol fallback tables (Melinder) behind the backend seam:
+ * 'tables' rank 100 is FALLBACK; a rank-0 provider (Phase 5 CoolProp) wins. */
+var eg10_27 = FLUIDS.properties('ethylene-glycol', { temperatureC: 7.5, concentration: 0.10 });
+ok(eg10_27.ok && Math.abs(eg10_27.cpJkgK - 4023.5) < 8 && Math.abs(eg10_27.densityKgM3 - 1014.34) < 2 &&
+  Math.abs(eg10_27.freezingPointC + 3.8) < 0.4 && Math.abs(4000 / (0.5 * eg10_27.cpJkgK) - 1.988) < 0.01,
+  'EG 10 vol% @7.5 °C matches Melinder (cp 4024 → user case ΔT 1.99 K) (Batch H lock)');
+var pg30_27 = FLUIDS.properties('propylene-glycol', { temperatureC: 20, concentration: 0.30 });
+ok(pg30_27.ok && Math.abs(pg30_27.cpJkgK - 3846.3) < 15 && Math.abs(pg30_27.densityKgM3 - 1024.49) < 3,
+  'PG 30 vol% @20 °C matches Melinder (cp 3846 vs published 3848) (Batch H lock)');
+ok(FLUIDS.properties('ethylene-glycol', { temperatureC: -10, concentration: 0.10 }).ok === false &&
+  /freezing point/.test(FLUIDS.properties('ethylene-glycol', { temperatureC: -10, concentration: 0.10 }).error) &&
+  FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 0.7 }).ok === false &&
+  FLUIDS.properties('ethylene-glycol', { temperatureC: 150, concentration: 0.3 }).ok === false &&
+  FLUIDS.properties('brine', { temperatureC: 20 }).ok === false &&
+  /CoolProp/.test(FLUIDS.properties('brine', { temperatureC: 20 }).error),
+  'freeze/range/concentration guards are honest errors; brine stays CoolProp-only (Batch H lock)');
+var fakeBackend27 = FLUIDS.registerBackend('fake-primary', 0, function (fluid) {
+  return { ok: true, fluidId: fluid.id, backend: 'fake-primary' };
+});
+var viaFake27 = FLUIDS.properties('water', { temperatureC: 20 });
+FLUIDS.unregisterBackend('fake-primary');
+var viaTables27 = FLUIDS.properties('water', { temperatureC: 20 });
+ok(fakeBackend27.ok && viaFake27.backend === 'fake-primary' && viaTables27.backend === 'tables',
+  'backend ranks decide primacy: a rank-0 provider overrides the rank-100 table fallback (Phase 5 seam) (Batch H lock)');
+var simEg27 = SIM.computeConnections(
+  [tEdge13('c1', 'a', 'out', 'b', 'in', 10, 'DN50')],
+  Object.assign({}, topoBase12, { fluidId: 'ethylene-glycol', glycolVolPct: 30 }));
+var simWater27 = SIM.computeConnections(
+  [tEdge13('c1', 'a', 'out', 'b', 'in', 10, 'DN50')],
+  Object.assign({}, topoBase12, { fluidId: 'water' }));
+ok(simEg27.ok && simWater27.ok && simEg27.results[0].pressureDropPa > simWater27.results[0].pressureDropPa * 1.05 &&
+  simEg27.fluid.fluidId === 'ethylene-glycol' && simEg27.fluid.concentration === 0.3,
+  'sim runs glycol loops end-to-end (higher viscosity → higher Δp) (Batch H lock)');
 
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
