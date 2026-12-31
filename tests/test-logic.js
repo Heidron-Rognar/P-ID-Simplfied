@@ -3143,6 +3143,35 @@ try {
 ok(hostileRegOk39 && sched39.runCalculation('px').ok === false,
   'hostile Proxy definitions/registries degrade to honest errors, never throws (Phase 3 lock)');
 
+/* §40 Phase 3 audit A1 — state-machine edges: error recovery,
+ * not-applicable inputs/outputs, manual invalidation forcing re-run,
+ * unregistered outputs reported as errors (not fake cycle skips). */
+var reg40 = DEPS.createRegistry();
+reg40.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 2 });
+reg40.registerProperty({ id: 'b', classification: 'derived', dataType: 'number' });
+var sched40 = SCHED.createScheduler(reg40);
+var fail40 = true;
+sched40.registerCalculation('bc', { inputs: ['a'], outputs: ['b'],
+  run: function (ctx) { if (fail40) throw new Error('nope'); return ctx.get('a') * 3; } });
+sched40.runCalculation('bc');
+var recovered40 = reg40.getProperty('b').status === 'error';
+fail40 = false;
+sched40.runCalculation('bc');
+ok(recovered40 && reg40.getProperty('b').status === 'valid' && reg40.getValue('b') === 6,
+  'a failed calculation recovers to valid on a later successful run (A1 lock)');
+reg40.setStatus('b', 'stale');
+var runs40 = 0;
+var sched40b = SCHED.createScheduler(reg40);
+sched40b.registerCalculation('bc2', { inputs: ['a'], outputs: ['b'],
+  run: function (ctx) { runs40++; return ctx.get('a') * 3; } });
+sched40b.runAll();
+ok(runs40 === 1 && reg40.getProperty('b').status === 'valid',
+  'manually staled output re-runs despite unchanged inputs (A1 lock)');
+reg40.unregisterProperty('b');
+var goneTrace40 = sched40b.runCalculation('bc2').trace;
+ok(goneTrace40.status === 'error' && /not registered/.test(goneTrace40.errors[0]),
+  'unregistered output is an error trace, never misreported as cycle-blocked (A1 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips

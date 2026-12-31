@@ -212,6 +212,19 @@
         trace.reason = reason || null;
         return record(trace);
       }
+      /* 0. Outputs unregistered since registration can never be
+       * written — an error trace, distinct from a cycle skip
+       * (audit A1: the not-in-order check below would otherwise
+       * misreport a missing output as cycle-blocked). */
+      var missingOut = [];
+      calc.outputs.forEach(function (o) { if (!registry.getProperty(o)) missingOut.push(o); });
+      if (missingOut.length) {
+        missingOut.forEach(function (o) { trace.errors.push('output "' + o + '" is not registered'); });
+        calc.outputs.forEach(function (o) {
+          if (registry.getProperty(o)) registry.setStatus(o, 'error');
+        });
+        return finish('error', null);
+      }
       /* 1. Circular dependencies can never execute (graph authority). */
       var cyclicOut = null;
       if (graph) {
