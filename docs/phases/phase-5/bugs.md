@@ -323,3 +323,16 @@ Several findings were leftovers/regressions of the Sonnet batches.
   `setDependencies` (graph.js is the cycle authority by
   design), editor JSON round-trip (condenserType + custom
   ports survive). Locks: §16 (13 checks).
+
+- **Audit rounds 5–8 (2026-12-30, ten-round campaign).**
+  R5 numeric extremes: calc leaked `Infinity` on intermediate
+  overflow → finite-guards in `pipeVelocity`/`orificeDp`/
+  `pipePressureDrop` (§17). R6 string/identity attacks:
+  `__proto__` & friends clean everywhere — deps refuses reserved
+  ids, graph/sim/equipment maps null-prototype, no pollution
+  (§18). R7 aliasing: `EQUIP.TYPES`/`FIELD_RANGES` and fluids
+  tables were live shared state → frozen; deps getters copy,
+  emit-time structural mutation queued safely (§19). R8
+  determinism: shuffled inputs give identical per-pipe values
+  and bit-identical solved flows; grand totals may differ ~1 ULP
+  (FP addition order — accepted, tolerance-locked) (§20).

@@ -2575,6 +2575,37 @@ reg19.setValue('x', 3);
 ok(copySafe19 && reg19.getProperty('y') === null && reg19.listenerErrors.length === 0 && emits19 >= 1,
   'getProperty returns copies; unregistering during emit is safe (R7 lock)');
 
+/* §20 Audit round 8 — determinism: input order must not change results.
+ * Per-pipe/per-component values are order-invariant; grand totals may
+ * differ by ~1 ULP because floating-point addition is not associative
+ * (accepted — locked by tolerance, invisible at display precision). */
+var manualBase20 = SIM.computeSystem(solveItems, solveElements(undefined),
+  Object.assign({}, solveBase, { solveOperatingPoint: false }));
+var manualShuf20 = SIM.computeSystem(solveItems.slice().reverse(), solveElements(undefined).reverse(),
+  Object.assign({}, solveBase, { solveOperatingPoint: false }));
+var pipeById20 = {};
+(manualShuf20.pipe.results || []).forEach(function (r) { pipeById20[r.id] = r; });
+var pipesExact20 = (manualBase20.pipe.results || []).every(function (r) {
+  var s = pipeById20[r.id];
+  return s && s.velocityMps === r.velocityMps && s.pressureDropPa === r.pressureDropPa;
+});
+var compByUid20 = {};
+(manualShuf20.components || []).forEach(function (c) { compByUid20[c.uid] = c; });
+var compsClose20 = (manualBase20.components || []).every(function (c) {
+  var s = compByUid20[c.uid];
+  return s && Math.abs((s.pressureDropPa || 0) - (c.pressureDropPa || 0)) < 1e-9;
+});
+var totalRel20 = Math.abs(manualShuf20.pipe.totalPressureDropPa - manualBase20.pipe.totalPressureDropPa) /
+  Math.max(1, Math.abs(manualBase20.pipe.totalPressureDropPa));
+ok(pipesExact20 && compsClose20 && totalRel20 < 1e-9,
+  'reversed items/elements: per-pipe values identical, totals within FP-association tolerance (R8 lock)');
+var solveShuf20 = SIM.computeSystem(solveItems.slice().reverse(), solveElements(undefined).reverse(), solveBase);
+ok(solveShuf20.operatingPoint.solved && solveShuf20.operatingPoint.flowM3h === paraSolved.operatingPoint.flowM3h,
+  'solved operating flow is bit-identical under input reordering (R8 lock)');
+ok(JSON.stringify(SIM.computeSystem(solveItems, solveElements(undefined), solveBase)) ===
+  JSON.stringify(SIM.computeSystem(solveItems, solveElements(undefined), solveBase)),
+  'repeated identical calls return byte-identical results (no hidden state) (R8 lock)');
+
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
