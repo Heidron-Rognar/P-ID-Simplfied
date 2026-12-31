@@ -2679,6 +2679,27 @@ var dupCurve22 = SIM.computeSystem([
 ok(dupCurve22.ok && dupCurve22.operatingPoint && !dupCurve22.operatingPoint.solved,
   'depicted curve with duplicate-q points refuses to solve instead of guessing (R10 lock)');
 
+/* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
+ * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
+ * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
+ * alone would pass for ANY factor (Kv lesson, Batch A). */
+function conv23(v, a, b) { var r = DEPS.convert(v, a, b); return r.ok ? r.value : NaN; }
+function close23(got, want, tol) { return Math.abs(got - want) <= tol * Math.max(1, Math.abs(want)); }
+ok(conv23(1, 'in', 'mm') === 25.4 && conv23(1, 'ft', 'm') === 0.3048 && conv23(1, 'gal', 'L') === 3.785411784 &&
+  conv23(1, 'lb', 'kg') === 0.45359237 && conv23(1, 'bar', 'kPa') === 100,
+  'exact-definition units lock absolutely (in/ft/gal/lb/bar) (R11 lock)');
+ok(close23(conv23(1, 'psi', 'kPa'), 6.894757293168361, 1e-6) &&
+  close23(conv23(1, 'hp', 'W'), 550 * 0.45359237 * 9.80665 * 0.3048, 1e-9) &&
+  close23(conv23(1, 'lb/ft³', 'kg/m³'), 0.45359237 / 0.028316846592, 1e-9) &&
+  close23(conv23(1, 'gpm', 'm³/h'), 0.227124707072, 1e-9),
+  'derived-definition absolutes lock (psi/hp/density/gpm) (R11 lock)');
+ok(conv23(212, '°F', '°C') === 100 && conv23(32, '°F', '°C') === 0 && conv23(-40, '°F', '°C') === -40 &&
+  conv23(0, '°C', 'K') === 273.15 && close23(conv23(100, '°C', '°F'), 212, 1e-12),
+  'affine temperature anchors lock (°F↔°C↔K) (R11 lock)');
+ok(DEPS.convert(1, 'mm', 'kPa').ok === false && DEPS.convert(1, 'nope', 'm').ok === false &&
+  DEPS.convert('x', 'mm', 'm').ok === false && DEPS.convert(1, '°C', 'mm').ok === false,
+  'dimension mismatches and junk values error, never coerce (R11 lock)');
+
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
