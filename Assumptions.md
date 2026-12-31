@@ -132,7 +132,7 @@ for any valve credited in a calculation.
 
 | Component | Default K | Typical range | Notes |
 | --- | --- | --- | --- |
-| Gate valve (incl. MOV body) | 0.15 | 0.15–0.17 | Fully open |
+| Gate valve (incl. MOV body) | 0.15 | 0.10–0.22 (Crane TP-410, size-dependent) | Fully open; 0.15 typical mid-size |
 | Globe valve | 10 | 4–10 | Fully open; upper end for larger sizes |
 | Ball valve | 0.05 | 0.05–0.1 | Fully open, full port |
 | Butterfly valve | 0.3 | 0.3–0.9 | Fully open, wafer/lug class |

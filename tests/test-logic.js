@@ -3319,6 +3319,29 @@ var asyncTrace45 = sched45.runCalculation('async-calc').trace;
 ok(asyncTrace45.status === 'error' && reg45.getProperty('n2').status === 'error',
   'async run function fails synchronously as an invalid value — engine is sync by contract (A6 lock)');
 
+/* §46 Audit R25 source audit — component K defaults locked to values
+ * from published Crane TP-410-based tables (fetched 2026-12-31):
+ * gate 0.15, globe 10, ball 0.05, butterfly 0.3 (large-size end of
+ * Crane's 0.30-0.86), swing check 2, flanged elbow 0.3. Expected
+ * values are the external table's, not re-read from the code. */
+function kDefault46(id) {
+  var t = EQUIP.TYPES.filter(function (x) { return x.id === id; })[0];
+  return t && t.defaults.kFactor;
+}
+ok(kDefault46('valve-gate') === 0.15 && kDefault46('valve-globe') === 10 &&
+  kDefault46('valve-ball') === 0.05 && kDefault46('valve-butterfly') === 0.3 &&
+  kDefault46('valve-check') === 2 && kDefault46('elbow') === 0.3,
+  'valve/elbow K defaults match published Crane TP-410 typicals (R25 lock)');
+/* Orifice hand-check (ISO 5167 form): beta=0.5, Cd=0.61 ->
+ * tapK = (1-beta^4)/(Cd^2 beta^4) = 0.9375/0.023256 = 40.31;
+ * permanent ratio = (sqrt(1-beta^4(1-Cd^2)) - Cd beta^2)/(+...) = 0.7307
+ * (externally published as 73% at beta=0.5); K_perm = 29.45. */
+var orif46 = EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0.5 },
+  { flowM3h: 31.5, densityKgM3: 998.2, velocityMps: 1.114 });
+ok(Math.abs(orif46.orificeTapK - 40.31) < 0.05 && Math.abs(orif46.permanentLossRatio - 0.7307) < 0.001 &&
+  Math.abs(orif46.kFactor - 29.45) < 0.06,
+  'orifice tap/permanent K at beta=0.5 match hand calculation from ISO 5167 form (R25 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
