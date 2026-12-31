@@ -276,8 +276,9 @@ Phase 4, no canvas changes beyond status display in Phase 4.
 ## 9. Risks and open questions
 
 1. **Dual source of truth** (`el.eng` vs registry values): mitigate
-   by the one-way sync rule in §6.4 — registry setValue is the only
-   write path for Primary Inputs after Phase 4; `el.eng` becomes its
+   by the one-way sync rule in §6.4 — registry writes (`setValue`
+   for inputs, `setCalculatedValue` for derived) are the only write
+   paths after Phase 4; `el.eng` becomes its
    backing store, never edited behind the engine's back.
 2. **Undo/restore, duplicate, and shell-side edits** mutate the
    model outside normal edit handlers (§4 wart; `app.js` inspector
@@ -455,3 +456,5 @@ deep clone, `false`/`''` round-trips). Suite: 167 → 171 passed.
 
 
 **Remaining-debts fixes (2026-12-30):** the four Phase 1 debts from the brutally-honest audit are closed at registry level: (1) status transitions policed via `STATUS_TRANSITIONS` (same-status no-op; writes remain the legitimate path to `valid`); (2) derived write protection — direct `setValue` and registration seeding with values are rejected for derived properties, and `setCalculatedValue` is the privileged write path recording `lastCalculationId` provenance; (3) change events + propagation — `subscribe()` delivers register/value/calculated/status/reset/stale/unregister events synchronously (listener faults isolated), and value writes BFS-mark transitive derived dependents (via `dependsOn`) stale behind a visited set (graph ordering/cycle detection remain Phase 2, calculation execution Phase 3); (4) unit conversion — `convert()` via per-dimension base-unit factors (temperature affine) and per-property `getValueIn()` (Formula.md F18, Assumptions.md A35; UI display toggle remains Phase 4). Regression checks: test-logic Section 10h (12 checks; one legacy transition check updated). Suite: 184 to 196 passed.
+
+**Brutal audit round 3 (2026-12-30):** probes aimed at the remaining-debts fixes themselves found five holes, all closed: `calculating -> valid` was reachable via `setStatus`, manufacturing `valid` on a value-less derived property (now denied — `valid` is reachable only through writes); `convert()` coerced numeric strings and even the empty string to 0 (now strict finite-number only); the exported tables (`UNITS`, `UNIT_FACTORS`, `STATUS_TRANSITIONS`, classification/status/unit-system arrays) were caller-mutable (now frozen); listeners shared one event object, so an early listener's mutation was visible to later ones (now a per-listener copy); and `getValueIn` did not expose the source status, so a stale value could convert silently (now returns `status`). Verified clean: propagation traverses correctly through a missing intermediate. Section 9.1 wording updated to name both write paths. Regression checks: test-logic Section 10i. Suite: 196 to 202 passed. Honest remaining limits unchanged: graph ordering/cycle reporting (Phase 2), calculation execution (Phase 3), UI unit toggle (Phase 4), and listener re-entrancy (a listener that writes on every event loops by its own design).

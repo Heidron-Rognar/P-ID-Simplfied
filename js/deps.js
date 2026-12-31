@@ -115,7 +115,7 @@
    * policed by this table. */
   var STATUS_TRANSITIONS = {
     'missing': ['calculating', 'error', 'not-applicable'],
-    'calculating': ['valid', 'stale', 'error', 'missing'],
+    'calculating': ['stale', 'error', 'missing'],
     'valid': ['stale', 'calculating', 'error', 'not-applicable'],
     'stale': ['calculating', 'error', 'missing', 'not-applicable'],
     'error': ['calculating', 'missing', 'not-applicable'],
@@ -149,8 +149,10 @@
   };
 
   function convert(value, fromUnit, toUnit) {
-    var v = +value;
-    if (!Number.isFinite(v)) return { ok: false, error: 'convert: value must be a finite number' };
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return { ok: false, error: 'convert: value must be a finite number' };
+    }
+    var v = value;
     if (!isKnownUnit(fromUnit)) return { ok: false, error: 'convert: unknown from-unit "' + fromUnit + '"' };
     if (!isKnownUnit(toUnit)) return { ok: false, error: 'convert: unknown to-unit "' + toUnit + '"' };
     if (fromUnit === toUnit) return { ok: true, value: v, fromUnit: fromUnit, toUnit: toUnit };
@@ -278,7 +280,7 @@
 
     function emit(event) {
       listeners.slice().forEach(function (fn) {
-        try { fn(event); } catch (e) { /* listener faults never break registry operations */ }
+        try { fn(Object.assign({}, event)); } catch (e) { /* listener faults never break registry operations */ }
       });
     }
 
@@ -439,7 +441,7 @@
       var v = rec.hasValue ? rec.value : rec.defaultValue;
       var conv = convert(v, rec.unit, targetUnit);
       if (!conv.ok) return { ok: false, error: 'cannot convert "' + id + '" from ' + rec.unit + ': ' + conv.error };
-      return { ok: true, value: conv.value, unit: targetUnit, fromUnit: rec.unit };
+      return { ok: true, value: conv.value, unit: targetUnit, fromUnit: rec.unit, status: rec.status };
     }
 
     function validateValue(id, value) {
@@ -550,6 +552,16 @@
       listProperties: listProperties
     };
   }
+
+  /* Exported lookup tables are frozen reference data, not
+   * caller-editable state. */
+  Object.keys(UNITS).forEach(function (u) { Object.freeze(UNITS[u]); });
+  Object.freeze(UNITS);
+  Object.keys(UNIT_FACTORS).forEach(function (d) { Object.freeze(UNIT_FACTORS[d]); });
+  Object.freeze(UNIT_FACTORS);
+  Object.keys(STATUS_TRANSITIONS).forEach(function (s) { Object.freeze(STATUS_TRANSITIONS[s]); });
+  Object.freeze(STATUS_TRANSITIONS);
+  [CLASSIFICATIONS, STATUSES, DATA_TYPES, UNIT_SYSTEMS].forEach(function (arr) { Object.freeze(arr); });
 
   var api = {
     createRegistry: createRegistry,

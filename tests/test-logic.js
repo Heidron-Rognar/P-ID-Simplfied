@@ -1038,5 +1038,36 @@ ok(regT.getValueIn('t.in', 'psi').ok && Math.abs(regT.getValueIn('t.in', 'psi').
   !regT.getValueIn('t.in', 'm').ok,
   'getValueIn converts a stored property value on demand (130 kPa in psi); stored value untouched');
 
+/* 10i. Brutal audit round 3 locks (2026-12-30): holes in the new fixes themselves */
+var regR = DEPS.createRegistry();
+regR.registerProperty({ id: 'r.d', classification: 'derived', dataType: 'number' });
+ok(regR.setStatus('r.d', 'calculating').ok && !regR.setStatus('r.d', 'valid').ok &&
+  regR.getProperty('r.d').status === 'calculating' && regR.getProperty('r.d').hasValue === false,
+  'setStatus cannot manufacture valid — only writes can (calculating->valid denied)');
+ok(!DEPS.convert('100', '°C', '°F').ok && !DEPS.convert('', 'm', 'ft').ok && DEPS.convert(100, '°C', '°F').ok,
+  'convert is strict about numbers (no string coercion, no empty-string-as-zero)');
+try { DEPS.UNITS['m'].system = 'imperial'; } catch (e) { /* strict mode throws on frozen objects — also fine */ }
+ok(DEPS.UNITS['m'].system === 'metric' && DEPS.unitSystemOf('m') === 'metric',
+  'exported unit/status tables are frozen against caller mutation');
+var regEv = DEPS.createRegistry();
+regEv.registerProperty({ id: 'r.x', classification: 'input', dataType: 'number', value: 1 });
+var seenType = null;
+regEv.subscribe(function (ev) { ev.type = 'HACKED'; });
+regEv.subscribe(function (ev) { seenType = ev.type; });
+regEv.setValue('r.x', 2);
+ok(seenType === 'value',
+  'each listener receives its own event copy');
+var regChain = DEPS.createRegistry();
+regChain.registerProperty({ id: 'r.in', classification: 'input', dataType: 'number', unit: 'kPa', value: 1 });
+regChain.registerProperty({ id: 'r.mid', classification: 'derived', dataType: 'number', unit: 'kPa', dependsOn: ['r.in'] });
+regChain.registerProperty({ id: 'r.out', classification: 'derived', dataType: 'number', unit: 'kPa', dependsOn: ['r.mid'] });
+regChain.setCalculatedValue('r.out', 5, 'calc.r');
+regChain.setValue('r.in', 2);
+ok(regChain.getProperty('r.mid').status === 'missing' && regChain.getProperty('r.out').status === 'stale',
+  'propagation traverses through a missing intermediate to mark valid dependents stale');
+var givR = regChain.getValueIn('r.out', 'psi');
+ok(givR.ok && givR.status === 'stale',
+  'getValueIn exposes the source property status so stale conversions cannot pass silently');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
