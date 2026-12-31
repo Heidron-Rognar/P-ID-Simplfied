@@ -1060,10 +1060,10 @@ ok(seenType === 'value',
   'each listener receives its own event copy');
 var regChain = DEPS.createRegistry();
 regChain.registerProperty({ id: 'r.in', classification: 'input', dataType: 'number', unit: 'kPa', value: 1 });
-regChain.registerProperty({ id: 'r.mid', classification: 'derived', dataType: 'number', unit: 'kPa', dependsOn: ['r.in'] });
+regChain.registerProperty({ id: 'r.mid', classification: 'input', dataType: 'number', unit: 'kPa', value: 1, dependsOn: ['r.in'] });
 regChain.registerProperty({ id: 'r.out', classification: 'derived', dataType: 'number', unit: 'kPa', dependsOn: ['r.mid'] });
 regChain.setCalculatedValue('r.out', 5, 'calc.r');
-regChain.setValue('r.in', 2);
+regChain.resetValue('r.mid');
 ok(regChain.getProperty('r.mid').status === 'missing' && regChain.getProperty('r.out').status === 'stale',
   'propagation traverses through a missing intermediate to mark valid dependents stale');
 var givR = regChain.getValueIn('r.out', 'psi');
@@ -1286,6 +1286,150 @@ undoEd.elements[0].eng = { kFactor: 9 };
 undoEd.undo();
 ok(undoEd.getElement('u1') && !undoEd.getElement('u1').eng,
   'pushUndo() checkpoints shell-side edits so undo restores the pre-edit state');
+
+/* 10k. Phase 1 corrective round (2026-12-31 external audit F-01..F-14):
+ * prototype pollution, index re-registration, freshness policy, idempotency,
+ * validator hardening, missing/default semantics, graph shapes, dispatch budget */
+ok(!DEPS.registerUnit('pollutedUnitQ', { system: 'metric', dimension: '__proto__', factorToBase: 1 }).ok &&
+  !DEPS.registerUnit('__proto__', { system: 'metric', dimension: 'length', factorToBase: 1 }).ok &&
+  !DEPS.registerUnit('definitelyUnit', { system: 'metric', dimension: 'toString', factorToBase: 1 }).ok &&
+  ({}).pollutedUnitQ === undefined,
+  'F-01 registerUnit cannot pollute Object.prototype (reserved symbols/dimensions and prototype-colliding dimensions rejected)');
+ok(DEPS.registerUnit('chainunit', { system: 'imperial', dimension: 'length', factorToBase: 20.1168 }).ok &&
+  Math.abs(DEPS.convert(1, 'chainunit', 'm').value - 20.1168) < 1e-9,
+  'F-01 valid custom unit registration still works after hardening');
+var regF2 = DEPS.createRegistry();
+regF2.registerProperty({ id: 'A', classification: 'input', dataType: 'number', value: 1 });
+regF2.registerProperty({ id: 'B', classification: 'derived', dataType: 'number', dependsOn: ['A'] });
+regF2.registerProperty({ id: 'C', classification: 'derived', dataType: 'number', dependsOn: ['B'] });
+regF2.setCalculatedValue('B', 2, 'cb'); regF2.setCalculatedValue('C', 3, 'cc');
+regF2.unregisterProperty('A');
+regF2.registerProperty({ id: 'A', classification: 'input', dataType: 'number', value: 10 });
+regF2.setCalculatedValue('B', 20, 'cb2'); regF2.setCalculatedValue('C', 30, 'cc2');
+regF2.setValue('A', 99);
+ok(regF2.getProperty('B').status === 'stale' && regF2.getProperty('C').status === 'stale',
+  'F-02 unregister/re-register preserves the reverse index — downstream goes stale on the next upstream change');
+var regF3 = DEPS.createRegistry();
+regF3.registerProperty({ id: 'f.in', classification: 'input', dataType: 'number', value: 1 });
+regF3.registerProperty({ id: 'f.miss', classification: 'derived', dataType: 'number' });
+regF3.registerProperty({ id: 'f.na', classification: 'input', dataType: 'number', value: 1, status: 'not-applicable' });
+regF3.registerProperty({ id: 'f.d', classification: 'derived', dataType: 'number', dependsOn: ['f.miss'] });
+regF3.registerProperty({ id: 'f.e', classification: 'derived', dataType: 'number', dependsOn: ['f.na'] });
+regF3.registerProperty({ id: 'f.g', classification: 'derived', dataType: 'number', dependsOn: ['f.in'] });
+var missCalc = regF3.setCalculatedValue('f.d', 5, 'cd');
+var naCalc = regF3.setCalculatedValue('f.e', 6, 'ce');
+regF3.setStatus('f.in', 'stale');
+var staleCalc = regF3.setCalculatedValue('f.g', 7, 'cg');
+ok(!missCalc.ok && regF3.getProperty('f.d').status === 'missing' && naCalc.ok &&
+  regF3.getProperty('f.e').status === 'valid' && !staleCalc.ok && regF3.getProperty('f.g').status === 'missing',
+  'F-03 calculated writes require valid (or not-applicable) dependencies — missing and stale reject');
+var regF4 = makeAuditChain();
+var f4Events = [];
+regF4.subscribe(function (ev) { f4Events.push(ev.type + ':' + ev.id); });
+var identCalc = regF4.setCalculatedValue('mid', 2, 'c1');
+var identSilent = identCalc.ok && identCalc.unchanged === true && f4Events.length === 0 &&
+  regF4.getProperty('out').status === 'valid';
+var provCalc = regF4.setCalculatedValue('mid', 2, 'c1b');
+ok(identSilent && provCalc.ok && provCalc.provenanceUpdated === true &&
+  regF4.getProperty('mid').lastCalculationId === 'c1b' && regF4.getProperty('out').status === 'valid' &&
+  f4Events.join(',') === 'calculated:mid',
+  'F-04 identical calculated writes are no-ops; provenance-only updates emit once without invalidating downstream');
+var regF5 = DEPS.createRegistry();
+regF5.registerProperty({ id: 'r.in', classification: 'input', dataType: 'number', value: 10, defaultValue: 10 });
+regF5.registerProperty({ id: 'r.d', classification: 'derived', dataType: 'number', dependsOn: ['r.in'] });
+regF5.setCalculatedValue('r.d', 1, 'cd');
+var f5Events = [];
+regF5.subscribe(function (ev) { f5Events.push(ev.type); });
+var resetAtDefault = regF5.resetValue('r.in');
+ok(resetAtDefault.ok && resetAtDefault.unchanged === true && f5Events.length === 0 &&
+  regF5.getProperty('r.d').status === 'valid',
+  'F-05 resetting a property already at its default is a silent no-op');
+var regF5b = DEPS.createRegistry();
+regF5b.registerProperty({ id: 'x', classification: 'derived', dataType: 'number' });
+var resetNeverCalc = regF5b.resetValue('x');
+ok(resetNeverCalc.ok && resetNeverCalc.unchanged === true && regF5b.getProperty('x').status === 'missing',
+  'F-05 resetting a never-calculated derived property is also a no-op');
+ok(DEPS.unitSystemOf('rpm') === 'metric' && DEPS.unitSystemOf('rps') === 'metric',
+  'F-06 rpm/rps are system-neutral (metric primary)');
+var regF9 = makeAuditChain();
+var usableWhenValid = regF9.getValueIn('mid', 'kPa').usable === true;
+regF9.setValue('in', 5);
+var gvStaleF9 = regF9.getValueIn('mid', 'kPa');
+ok(usableWhenValid && gvStaleF9.ok && gvStaleF9.usable === false && gvStaleF9.status === 'stale',
+  'F-09 getValueIn flags stale conversions as not usable (explicit consumption policy)');
+var regF10 = DEPS.createRegistry();
+regF10.registerProperty({ id: 'v', classification: 'input' });
+var symVal = { a: 1 }; symVal[Symbol('s')] = 2;
+var neVal = { a: 1 }; Object.defineProperty(neVal, 'hidden', { value: 9, enumerable: false });
+var getterCalls = 0;
+var getterVal = {}; Object.defineProperty(getterVal, 'g', { enumerable: true, get: function () { getterCalls++; return 1; } });
+var arrExtra = [1, 2]; arrExtra.extra = 'x';
+ok(!regF10.setValue('v', symVal).ok && !regF10.setValue('v', neVal).ok && !regF10.setValue('v', getterVal).ok &&
+  getterCalls === 0 && !regF10.setValue('v', arrExtra).ok && regF10.setValue('v', { a: [1, { b: 2 }] }).ok,
+  'F-10 plain-data validation rejects symbol keys, non-enumerables, accessors and decorated arrays');
+var circVal = {}; circVal.self = circVal;
+var regF10b = DEPS.createRegistry();
+regF10b.registerProperty({ id: 's', classification: 'input', dataType: 'number', value: 1 });
+regF10b.registerProperty({ id: 'd', classification: 'derived', dataType: 'number', dependsOn: ['s'] });
+ok(!regF10b.setCalculatedValue('d', 1, circVal).ok && regF10b.getProperty('d').status === 'missing',
+  'F-10 circular calculationId is rejected (no live reference into the registry)');
+var regF11 = DEPS.createRegistry();
+ok(!regF11.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 7, status: 'missing' }).ok &&
+  regF11.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 7 }).ok &&
+  regF11.getProperty('a').status === 'valid' && regF11.getValue('a') === 7,
+  'F-11 explicit missing cannot coexist with a default (defaults are effective values)');
+ok(regF11.setStatus('a', 'stale').ok && !regF11.setStatus('a', 'missing').ok &&
+  regF11.getProperty('a').status === 'stale',
+  'F-11 setStatus to missing is rejected while an effective value exists');
+var regWide = DEPS.createRegistry();
+regWide.registerProperty({ id: 'root', classification: 'input', dataType: 'number', value: 1 });
+for (var wi = 0; wi < 3000; wi++) {
+  regWide.registerProperty({ id: 'w' + wi, classification: 'derived', dataType: 'number', dependsOn: ['root'] });
+  regWide.setCalculatedValue('w' + wi, wi, 'cw');
+}
+var wideT0 = Date.now();
+regWide.setValue('root', 2);
+var wideMs = Date.now() - wideT0;
+ok(wideMs < 2000 && regWide.getProperty('w0').status === 'stale' && regWide.getProperty('w2999').status === 'stale',
+  'F-13 wide graph (3000 dependents of one input) propagates in ' + wideMs + 'ms');
+var regDiamond = DEPS.createRegistry();
+regDiamond.registerProperty({ id: 'A', classification: 'input', dataType: 'number', value: 1 });
+regDiamond.registerProperty({ id: 'B', classification: 'derived', dataType: 'number', dependsOn: ['A'] });
+regDiamond.registerProperty({ id: 'C', classification: 'derived', dataType: 'number', dependsOn: ['A'] });
+regDiamond.registerProperty({ id: 'D', classification: 'derived', dataType: 'number', dependsOn: ['B', 'C'] });
+regDiamond.setCalculatedValue('B', 1, 'cb'); regDiamond.setCalculatedValue('C', 1, 'cc');
+regDiamond.setCalculatedValue('D', 1, 'cd');
+regDiamond.setValue('A', 2);
+ok(regDiamond.getProperty('B').status === 'stale' && regDiamond.getProperty('C').status === 'stale' &&
+  regDiamond.getProperty('D').status === 'stale',
+  'F-13 diamond graph invalidates every branch through the join');
+var regDense = DEPS.createRegistry();
+regDense.registerProperty({ id: 'L0', classification: 'input', dataType: 'number', value: 1 });
+var prevLayer = ['L0'];
+for (var layer = 1; layer <= 3; layer++) {
+  var layerIds = [];
+  for (var node = 0; node < 4; node++) {
+    var nid = 'L' + layer + '_' + node;
+    regDense.registerProperty({ id: nid, classification: 'derived', dataType: 'number', dependsOn: prevLayer.slice() });
+    regDense.setCalculatedValue(nid, 1, 'c' + nid);
+    layerIds.push(nid);
+  }
+  prevLayer = layerIds;
+}
+regDense.setValue('L0', 9);
+ok(prevLayer.every(function (id) { return regDense.getProperty(id).status === 'stale'; }),
+  'F-13 dense layered graph invalidates the whole downstream cone');
+var regF14 = DEPS.createRegistry();
+regF14.registerProperty({ id: 'a', classification: 'input', dataType: 'number', value: 0 });
+var unBad = regF14.subscribe(function (ev) {
+  if (ev.type === 'value' && ev.id === 'a') regF14.setValue('a', ev.value === 1 ? 2 : 1);
+});
+regF14.setValue('a', 1);
+var budgetHit = regF14.listenerErrors.some(function (e) { return e.type === 'dispatch-budget-exceeded'; });
+unBad();
+var afterBudget = regF14.setValue('a', 42);
+ok(budgetHit && afterBudget.ok && regF14.getValue('a') === 42,
+  'F-14 runaway listener loops are stopped by the dispatch budget, recorded, and the registry stays usable');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

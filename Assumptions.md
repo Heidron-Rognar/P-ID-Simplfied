@@ -267,6 +267,27 @@ engineering modules through `registerUnit` rather than by editing
 the core module.
 
 
+## A36. Registry freshness, defaults, and dispatch budget (2026-12-31)
+
+Phase 1 corrective round semantics (external audit F-03/F-09/F-11/F-14):
+a `defaultValue` is an *effective* value — status `missing` cannot
+coexist with a value/default (rejected at registration and in
+`setStatus`); `getValue` returns the effective value (explicit value,
+else default, else none). `setCalculatedValue` marks `valid` only on
+dependencies that are `valid` or `not-applicable` — stale/missing/
+calculating/error dependencies reject the write, so outdated inputs
+cannot silently produce valid-looking outputs. `getValueIn` returns
+`usable` (true only when the source status is `valid`); converting
+stale/error values remains possible for display and diagnostics but
+is flagged not-usable — live engineering consumption must check.
+Event dispatch has a per-flush budget (10,000 events); breaching it
+drops the remaining queue and records a `dispatch-budget-exceeded`
+diagnostic in `listenerErrors` rather than looping forever.
+Dimension *semantics* (which physical quantity a dimension means)
+remain the registering module's responsibility — distinct quantities
+need distinct dimensions; the registry only checks names are safe
+identifiers (F18).
+
 ## Unverified items (explicit)
 
 1. Laminar/transitional friction (A20) — Haaland applied outside its regime.
