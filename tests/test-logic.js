@@ -3396,6 +3396,24 @@ ok(within47(orif48.pressureDropPa, 18300, 0.025) &&
   within47(orif48.pressureDropPa / orif48.permanentLossRatio, 25000, 0.025),
   'published orifice example reproduces (25 kPa tap -> 18.3 kPa perm.) (R27 golden lock)');
 
+/* §49 Audit R28 independent cross-checks — CoolProp (IAPWS) water
+ * properties at 1 atm (computed 2026-12-31, CoolProp 8.2.0). The
+ * embedded table is ASHRAE-sourced; tolerances cover table rounding
+ * + linear interpolation: rho 0.05%, mu 1%, cp 0.3%. A 40-case
+ * random chain vs an independent Python Haaland implementation
+ * agreed dp <= 0.1% (probe /tmp/round28). */
+var cool49 = [
+  [10, 999.702, 1.305900e-3, 4195.16], [20, 998.207, 1.001596e-3, 4184.05],
+  [40, 992.216, 6.527287e-4, 4179.41], [60, 983.196, 4.660351e-4, 4184.95],
+  [80, 971.790, 3.540507e-4, 4196.75],
+];
+var propsOk49 = cool49.every(function (r) {
+  var p = FLUIDS.properties('water', { temperatureC: r[0] });
+  return within47(p.densityKgM3, r[1], 0.0005) && within47(p.dynamicViscosityPaS, r[2], 0.01) &&
+    within47(p.cpJkgK, r[3], 0.003);
+});
+ok(propsOk49, 'water table matches CoolProp/IAPWS at 5 temperatures (R28 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
