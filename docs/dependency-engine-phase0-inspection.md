@@ -29,14 +29,14 @@ results, but no notion of *which* properties a change affects.
 ## 1. Repository architecture as-is
 
 Plain HTML/CSS/JS, no build step, no dependencies. Script load order
-in `index.html` (lines 146–156): symbol libraries → `routing.js` →
+in `index.html` (lines 146–157): symbol libraries → `routing.js` →
 `editor.js` → `calc.js` → `fluids.js` → `equipment.js` → `sim.js` →
-`app.js`. Logic modules expose `window.PID_*` and `module.exports`;
+`deps.js` (added by Phase 1) → `app.js`. Logic modules expose `window.PID_*` and `module.exports`;
 `sim.js` also `require()`s `calc.js`/`fluids.js` when loaded headless.
 
 | Module | Responsibility today | DOM-free? |
 | --- | --- | --- |
-| `js/symbols.js` (+ `legacy-`, `equinor-`, `iso10628-symbols.js`, generated) | Symbol library: 500 symbols, 1,571 ports. Normalized def `{id, name, category, tagPrefix, standard, desc, w, h, ports[], svg}` | ✅ |
+| `js/symbols.js` (+ `legacy-`, `equinor-`, `iso10628-symbols.js`, generated) | Symbol library: 500 symbols, 1,571 ports. Normalized def `{id, name, category, tagPrefix, standard, desc, w, h, ports[], svg}` (generated collections add provenance fields: `sourceId/sourceRepository/sourceBlob/scopeSvgIds`, `reg/isoGroup/sourceCommit`) | ✅ |
 | `js/routing.js` (`PID_ROUTING`) | Route geometry: `portWorld`, `routePoints`, `routePointsAtAngle`, `pointsToPath` — polylines are **derived**, never stored | ✅ |
 | `js/editor.js` (`PID_EDITOR`, ~1,760 lines) | Canvas **and** model in one component: elements/connections/texts/dimensions arrays, render, drag tools, port editing, undo snapshots, `toJSON`/`loadJSON`, exports | ❌ (owns the SVG) |
 | `js/calc.js` (`PID_CALC`) | Pure pipe helpers: velocity, Reynolds, Haaland friction, Darcy–Weisbach (`pipePressureDrop`) | ✅ |
@@ -44,7 +44,7 @@ in `index.html` (lines 146–156): symbol libraries → `routing.js` →
 | `js/equipment.js` (`PID_EQUIPMENT`) | 20 component types with fields/defaults; per-instance merge (`valuesFor`); component evaluation (`evaluateComponent`); pump-curve sources + depiction rules | ✅ |
 | `js/sim.js` (`PID_SIM`, ~900 lines) | Single-circuit hydraulics: `computeConnections`, `evaluateAtFlow`, `detectTopology` (series/theta patterns), `computeSystem` (manual flow + operating-point solve by bisection) | ✅ |
 | `js/app.js` (~760 lines) | Browser shell only: palette, toolbar, inspector, sim bar, file I/O. Builds plain DTOs from editor state, calls `PID_SIM`, renders readouts | ❌ (shell) |
-| `tests/test-logic.js` | Headless suite (128 checks): symbols, routing, editor model, calc/fluids/sim/equipment behaviour | ✅ |
+| `tests/test-logic.js` | Headless suite (167 checks incl. §10d; count history in the addenda): symbols, routing, editor model, calc/fluids/sim/equipment behaviour, dependency-engine registry | ✅ |
 
 Separation verdict: the plan's layering (canvas / registry / graph /
 propagation / scheduler / calculation modules / inspector) maps
@@ -83,7 +83,7 @@ on demand via `editor.connectionPoints(conn)` → `PID_ROUTING`.
 
 **Element graph**: derived, not stored. `PID_SIM.detectTopology`
 builds the undirected element graph from completed connections
-(ports matter only for pump orientation) and classifies series /
+(ports matter for pump orientation and tee through-path K selection) and classifies series /
 theta patterns, failing explicitly otherwise (Formula.md F16).
 
 ## 3. Existing property structures
@@ -97,7 +97,8 @@ starting values.
 
 **Per-instance values**: `el.engType` (`'none'` opts out; absent =
 auto-match by symbol) and `el.eng` (sparse overrides). `valuesFor(el)`
-merges type defaults with finite numeric overrides; pump-centrifugal
+merges type defaults with finite numeric overrides for keys present
+in the type's defaults; pump-centrifugal
 adds `curveSource` (`parametric|points|none`), `pumpCurvePoints`
 (`[{qM3h,hM}]`, sanitised, never extrapolated), `curveLabel`
 (provenance text). Inspector edits write through `el.eng[key]`
@@ -150,8 +151,8 @@ the ad-hoc `skipped` flag and warning strings.
   *display* stale while sim is on. The failure mode `Research.md`
   warns about is different: inputs that are stored but wired to
   nothing (capacities, COP, airflows…) silently affect nothing.
-- **Observed wart**: `duplicate()` copies rotation/tag/label/system/
-  ports but **not** `engType`/`eng` — a duplicated pump falls back
+- **Observed wart**: `duplicate()` copies rotation/tag/label/
+  labelOffsets/system/ports but **not** `engType`/`eng` — a duplicated pump falls back
   to type defaults. Documented here so the Phase 4 sync design
   mirrors the real model (or the user decides to fix it then).
 
@@ -161,7 +162,7 @@ the ad-hoc `skipped` flag and warning strings.
 | --- | --- | --- |
 | 3.1 Property Registry | Templates (`TYPES` fields/defaults/units); per-instance sparse overrides; finite-number admission | No property **instances** with classification (Input/Derived/Reference/Constant), status, validation metadata, or source refs. Defaults are not classified (Research.md: editable defaults = User Input, never Constant) |
 | 3.2 Dependency Graph | Element-level topology detection in `sim.js`; dependencies implicit in code (`evaluateAtFlow` adjacency, `valuesFor` merging) | No property-level graph, no upstream/downstream traversal, no cycle detection, no calculation ordering |
-| 3.3 Change Propagation | Full recompute on `onChange` | No invalidation: affected-only marking, unaffected preservation, stale status, recalculated-but-unchanged distinction |
+| 3.3 Change Propagation | Full recompute on change while sim is on | No invalidation: affected-only marking, unaffected preservation, stale status, recalculated-but-unchanged distinction |
 | 3.4 Calculation Scheduler | Monolithic `computeSystem` (manual evaluate → topology detect → nested bisection → final evaluate) | No registered calculations (declared inputs/outputs), no ordering, no per-calculation error isolation. The coupled operating-point solve must register as a multi-output calculation block, not be faked into a DAG |
 | 3.5 Validation & Traceability | Formula/Assumption registers (F1–F17, A1–A33); `skipReason`/warning strings; `{ok:false,error}` fluid shape | No trace records (calculation id, input values used, outputs, units, status, errors) attached to results; user cannot yet ask "how was this number obtained?" per property |
 
@@ -184,7 +185,10 @@ values retrieved from a property library, exactly the plan's wording.
    `registerProperty(def)`, `getProperty(id)`, `setValue(id, value, source)`,
    `addDependency(from, to)`, `downstreamOf(id)`, `topologicalOrder()`,
    `findCycles()`, `registerCalculation({id, inputs, outputs, fn, formulaRef, assumptionsRef})`,
-   `run(changedIds)` → `{trace:[…]}`, `statusOf(id)`.
+   `run(changedIds)` → `{trace:[…]}`, `statusOf(id)` (as built in
+  Phase 1: a `createRegistry()` factory whose instances expose
+  `registerProperty`/`getProperty`/`setValue(id, value)`/… — see
+  Addendum).
    Statuses use the plan's enum: Valid / Stale / Missing /
    Calculating / Error / Not Applicable.
 3. **Property identity**: template vs instance, both stable across
@@ -286,7 +290,8 @@ Phase 4, no canvas changes beyond status display in Phase 4.
 6. **Open naming decision**: `js/deps.js`/`PID_DEPS` (short, matches
    `calc`/`fluids`/`sim`) vs `js/dependency-engine.js`/`PID_DEPS`.
    Recommendation: `js/deps.js`, with the plan's subsystem names as
-   section headers inside.
+   section headers inside. (Resolved in Phase 1: `js/deps.js` —
+   see Addendum.)
 
 ---
 
@@ -335,7 +340,9 @@ adopted and built in (`js/deps.js`, Phase 1):
    constants are fixed at registration (plan §2).
 6. **Initial status**: a derived property without a value/default
    starts `missing`; `stale` is reserved for invalidation of a
-   previously valid value (Phase 2/3), never an initial state.
+   previously valid value (Phase 2/3) and is never assigned
+   automatically at registration (an explicit caller-supplied
+   initial status is accepted as given).
 7. **Self-dependency rejected** at registration; dependency
    *existence* is not enforced until the Phase 2 graph.
 
@@ -361,8 +368,10 @@ without a value/default was accepted (now rejected); an empty
 and non-string `assumptions` metadata was silently dropped (now
 cloned like `references`). Verified clean in the same pass:
 falsy-value round-trips (0/false/''), NaN/Infinity rejection,
-prototype-pollution safety, registration ordering, copy isolation,
-and registry independence. Suite: 150 → 156 passed.
+prototype-pollution safety, registration ordering,
+register-side copy isolation (get-side field leaks were found
+later, in the triple-check), and registry independence.
+Suite: 150 → 156 passed.
 
 **Phase 1 triple-check (2026-12-30):** a third, adversarial pass
 (focused on aliasing/copy-isolation, which the double-check's
@@ -380,3 +389,29 @@ top-level function/bigint values under dataType `any` pass through
 by reference — outside the engineering-data domain (Phase 3+
 calculations produce numbers/strings/arrays). Suite: 156 → 165
 passed.
+
+**Phase 0 audit (2026-12-30):** every factual claim in §1–§5 and
+the addenda was re-verified against the sources (counts re-run
+headlessly, line citations grepped, plan §8 demo numbers and
+Research.md classifications re-checked). Corrections applied:
+script-load lines now 146–157 including Phase 1's `deps.js`; the
+tests-row count updated (history in the addenda); the normalized
+symbol definition now lists the generated collections' provenance
+fields (`sourceId/sourceRepository/sourceBlob/scopeSvgIds`,
+`reg/isoGroup/sourceCommit`); the element-graph note now records
+that ports also select tee through-path K (F17), not only pump
+orientation; `valuesFor` override scope narrowed to keys present
+in the type defaults; the `duplicate()` wart now lists label
+offsets among copied fields; §5/3.3 gained its "while sim is on"
+qualifier; §6.2 notes the as-built Phase 1 factory shape; §9.6 is
+annotated resolved; Addendum item 6 no longer claims `stale` can
+never be initial (explicit caller-supplied status is accepted —
+locked by a Section 10d test, which also locks the registration-
+ordering claim); and the double-check note's copy-isolation claim
+is narrowed to register-side (get-side leaks were the triple-check
+findings). Verified unchanged: 500 symbols / 1,571 ports / 35
+zero-port symbols; 20 equipment types / 6 kinds; `editor.js:371`,
+`app.js:212`; F1–F17 and A1–A33 registers; SYSTEMS ids; chiller
+ports; positional port-id examples; `computeSystem` evaluation
+order; plan §8 demo arithmetic; suite-count history
+(128 → 150 → 156 → 165 → 167 with §10d).

@@ -927,5 +927,17 @@ ok(detachedSet('demo.nested', [{ q: 2 }]).ok && reg.getValue('demo.nested')[0].q
   reg.getProperty(null) === null && reg.getValue(undefined) === null && !reg.hasProperty(42),
   'methods work detached; non-string id lookups return null/false without throwing');
 
+/* 10d. Phase 0 audit locks (2026-12-30): behaviours the inspection doc now states precisely */
+var regOrd = DEPS.createRegistry();
+regOrd.registerProperty({ id: 'ord.a', classification: 'input', value: 1 });
+regOrd.registerProperty({ id: 'ord.b', classification: 'input', value: 2 });
+regOrd.unregisterProperty('ord.a');
+regOrd.registerProperty({ id: 'ord.a', classification: 'input', value: 11 });
+ok(regOrd.listProperties().map(function (p) { return p.id; }).join(',') === 'ord.b,ord.a',
+  'registration order: re-registering after unregister appends at the end');
+ok(reg.registerProperty({ id: 'demo.explicitstale', classification: 'derived', dataType: 'number', status: 'stale' }).ok &&
+  reg.getProperty('demo.explicitstale').status === 'stale',
+  'an explicit initial stale status is accepted as given (never auto-assigned)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
