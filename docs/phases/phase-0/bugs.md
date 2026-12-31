@@ -198,3 +198,43 @@ each was fixed. Read before touching editor duplicate/undo/load paths.
 - **README deploy wording (Hydrogen OPEN-09).** Root-deploy
   instructions were stale vs `public-assets/`. Both paragraphs
   updated; the suite sync test guards drift. Commit: this commit.
+
+## Sonnet tertiary audit batch D (2026-12-31, §13D) — autosave, palette keyboard, attribution, CI
+
+- **F09 No autosave (High).** Symptom: refresh/crash lost the
+  whole sheet. Fix: debounced localStorage autosave
+  (`pid-autosave-v1`) on every editor change, restored at startup
+  with a status note; corrupted autosaves discarded silently;
+  storage failures (private mode/quota) degrade to the previous
+  behaviour. No `beforeunload` prompt — autosave covers it.
+  README updated (blank-sheet contract changed). DOM-only, no
+  headless lock (toJSON/loadJSON round-trip already locked §4).
+  Commit: this commit.
+- **Palette keyboard access (Medium).** Palette items were
+  mouse-only divs. Fix: `tabindex=0` + `role=button` +
+  aria-label; Enter/Space activates placement via a shared
+  `activatePaletteItem`. DOM-only.
+- **Attribution did not travel (Medium).** ISO symbol artwork is
+  CC BY-SA 4.0 (`assets/pfd-studio/ATTRIBUTION.md`); exports
+  carried no credit. Fix: `exportSVG` prepends an XML comment
+  naming the dataset, authors and licence. Lock: §13D. (PNG
+  rasters cannot carry the comment; SVG is the vehicle.)
+- **No CI (Medium).** Fix: `.github/workflows/tests.yml` runs the
+  logic suite on push/PR. UI tests still absent — noted, not
+  solved here.
+- **Routing simplify reversal stub: REJECTED (verified).**
+  Sonnet proposed removing the simplify stub; probe route
+  (0,0)E→(30,10)W: current points Manhattan 76 (stub path) vs 40
+  without. Removing the stub reintroduces 180° reversal segments
+  (phantom bends) at facing ports — the stub is load-bearing.
+  No change.
+- **Palette filter misclassification (Low): verified acceptable.**
+  Re-probed all 500 symbols: the only category contradictions are
+  gauge/rotameter symbols filed under "Imported Valves" —
+  classified measuring, correct by function. Heuristic order kept.
+- **Remaining Sonnet items verified no-change / by design:**
+  unused deps/graph until Phase 4 (documented roadmap); valve
+  opening states + port-identity graph (Phase 5/B0-7, logged in
+  batch A); focus-after-placement nit (no concrete defect found
+  on code read; not chased). Hydrogen OPEN-01…10 remain Phase
+  3–5 scope as previously recorded.

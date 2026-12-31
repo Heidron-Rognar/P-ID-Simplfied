@@ -4,7 +4,7 @@
 
   var SYM = window.PID_SYMBOLS;
   var editor = new window.PID_EDITOR(document.getElementById('canvas'), {
-    onChange: updateStatus,
+    onChange: function () { updateStatus(); scheduleAutosave(); },
     onSelect: renderInspector,
     onStatus: setStatus
   });
@@ -73,6 +73,9 @@
       var item = document.createElement('div');
       item.className = 'palette-item';
       item.draggable = true;
+      item.tabIndex = 0;
+      item.setAttribute('role', 'button');
+      item.setAttribute('aria-label', s.name + ' — press Enter to place on the sheet');
       item.title = s.name + ' — ' + s.desc + '\nDrag onto the sheet, or click to place.';
       var paletteGradientId = 'pid-palette-solid-' + s.id.replace(/[^A-Za-z0-9_-]/g, '-');
       var themedSymbol = window.PID_EDITOR.colorizeMarkup(s.svg, themeInk, themePaper, 'url(#' + paletteGradientId + ')');
@@ -87,7 +90,7 @@
         e.dataTransfer.setData('text/plain', s.id);
         e.dataTransfer.effectAllowed = 'copy';
       });
-      item.addEventListener('click', function () {
+      function activatePaletteItem() {
         editor._textPlacement = false; editor._dimensionPlacement = null; editor._dnPlacement = false;
         editor._placement = editor._placement === s.id ? null : s.id;
         document.querySelectorAll('.palette-item').forEach(function (n) { n.classList.remove('placing'); });
@@ -95,6 +98,10 @@
           item.classList.add('placing');
           setStatus('Placing "' + s.name + '" — click the sheet to drop it (Shift-click for multiple, Esc to cancel).');
         } else setStatus('Placement cancelled.');
+      }
+      item.addEventListener('click', activatePaletteItem);
+      item.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activatePaletteItem(); }
       });
       grid.appendChild(item);
     });
@@ -135,6 +142,20 @@
     a.href = URL.createObjectURL(new Blob([content], { type: type || 'application/octet-stream' }));
     a.download = name; a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  }
+
+  /* Autosave (Sonnet F09): the drawing is kept in browser storage
+   * (debounced) and restored on startup, so a refresh or crash no
+   * longer loses the sheet. No beforeunload prompt — autosave
+   * covers it. Storage failures (private mode/quota) are silent. */
+  var AUTOSAVE_KEY = 'pid-autosave-v1';
+  var autosaveTimer = null;
+  function scheduleAutosave() {
+    if (autosaveTimer) clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(function () {
+      autosaveTimer = null;
+      try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(editor.toJSON())); } catch (err) { /* storage optional */ }
+    }, 500);
   }
   function deleteSelection() { editor.removeSelection(); }
 
@@ -799,8 +820,19 @@
     }
   });
 
-  // Start with a clean sheet; drawings are opened explicitly by the user.
+  // Restore the autosaved drawing if one exists (Sonnet F09);
+  // otherwise start blank. A corrupted autosave is discarded.
   renderInspector();
-  setStatus('Blank sheet — add symbols or text. Left-drag blank paper to select; middle-drag to pan.');
+  var restoredAutosave = false;
+  try {
+    var autosaveText = localStorage.getItem(AUTOSAVE_KEY);
+    if (autosaveText) {
+      editor.loadJSON(JSON.parse(autosaveText));
+      restoredAutosave = editor.elements.length > 0 || editor.connections.length > 0 ||
+        editor.texts.length > 0 || editor.dimensions.length > 0;
+    }
+  } catch (err) { restoredAutosave = false; }
+  if (restoredAutosave) setStatus('Restored your autosaved drawing from browser storage. Use Clear sheet to start over.');
+  else setStatus('Blank sheet — add symbols or text. Left-drag blank paper to select; middle-drag to pan.');
   updateStatus();
 })();

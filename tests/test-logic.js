@@ -2125,5 +2125,23 @@ var resetVals13 = EQUIP.valuesFor({ symbolId: 'strainer', engType: 'strainer', e
 ok(resetVals13.values.kFactor === 3,
   'type change seeds the new type defaults via defaultValues (handler mechanism, Sonnet F02)');
 
+
+/* 13D. Sonnet tertiary audit batch D — attribution travels with exports. */
+var attrClone13 = {
+  setAttribute: function () {},
+  querySelector: function () { return { remove: function () {}, removeAttribute: function () {} }; },
+  querySelectorAll: function () { return []; }
+};
+var attrEd13 = Object.create(Editor.prototype);
+attrEd13.elements = []; attrEd13.connections = []; attrEd13.texts = []; attrEd13.dimensions = [];
+attrEd13.svg = { cloneNode: function () { return attrClone13; } };
+var savedXml13D = global.XMLSerializer;
+global.XMLSerializer = function () { this.serializeToString = function () { return '<svg/>'; }; };
+var attrOut13 = attrEd13.exportSVG();
+if (savedXml13D === undefined) delete global.XMLSerializer; else global.XMLSerializer = savedXml13D;
+ok(attrOut13.indexOf('CC BY-SA 4.0') >= 0 && attrOut13.indexOf('ISO 10628-2') >= 0 &&
+  attrOut13.indexOf('<svg/>') >= 0,
+  'SVG export carries the CC BY-SA attribution for the ISO symbol artwork (Sonnet Medium)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

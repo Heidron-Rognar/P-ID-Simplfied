@@ -2027,7 +2027,12 @@
     clone.querySelectorAll('text').forEach(function (text) {
       if (text && typeof text.setAttribute === 'function') text.setAttribute('font-family', THEME.fontDiagram);
     });
-    return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
+    /* CC BY-SA attribution travels with exported artwork (issue:
+     * ISO symbols are redistributed derivatives — credit must not
+     * be stripped by export). */
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' +
+      '<!-- Contains ISO 10628-2 symbol artwork derived from the CC BY-SA 4.0 dataset "ISO 10628-2:2012 Symbols" (Steven Baltakatei Sandoval, PFD Studio adaptation). Licence: https://creativecommons.org/licenses/by-sa/4.0/ — Not affiliated with ISO or PFD Studio. -->\n' +
+      new XMLSerializer().serializeToString(clone);
   };
 
   Editor.SYSTEMS = SYSTEMS;

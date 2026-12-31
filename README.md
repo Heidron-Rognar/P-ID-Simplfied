@@ -265,7 +265,7 @@ This is a static site, so it can be hosted directly on Cloudflare Pages with no 
 
 No API keys or application secrets are needed. The included `_headers` file sets basic browser security headers and conservative caching for the page and its static assets. To publish, the repository must be pushed to your GitHub account and connected to a Cloudflare account; this project cannot create that account or publish from here.
 
-The app always opens to a blank sheet. No example drawing is loaded or included; open a saved JSON drawing explicitly when you want to continue existing work.
+The app opens to a blank sheet, or to your autosaved drawing if one exists: edits are saved to browser storage (localStorage, debounced) and restored on the next visit, so a refresh no longer loses work. Use **Clear sheet** to start over, and **Save drawing JSON** to keep a portable copy. No example drawing is loaded or included.
 
 ## Target platforms
 
