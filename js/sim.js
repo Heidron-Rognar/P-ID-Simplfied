@@ -43,6 +43,40 @@
     return total;
   }
 
+  /* Weighted route-bend count of a derived route polyline: duplicate and
+   * collinear vertices are removed, each remaining direction change
+   * contributes angle/(90°) (a drawn 90° elbow = 1, 45° = 0.5). Used to
+   * charge route-bend minor loss K_bend per weighted bend (F17). */
+  function bendWeight(points) {
+    if (!Array.isArray(points) || points.length < 3) return 0;
+    var pts = [];
+    points.forEach(function (pt) {
+      var last = pts[pts.length - 1];
+      if (!last || Math.abs(pt.x - last.x) > 1e-9 || Math.abs(pt.y - last.y) > 1e-9) pts.push(pt);
+    });
+    var cleaned = [];
+    for (var i = 0; i < pts.length; i++) {
+      if (i > 0 && i < pts.length - 1) {
+        var a = pts[i - 1], b = pts[i], c = pts[i + 1];
+        var ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y;
+        var cross = ux * vy - uy * vx, dot = ux * vx + uy * vy;
+        var lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
+        if (lu > 0 && lv > 0 && Math.abs(cross) <= 1e-9 * lu * lv && dot > 0) continue; /* collinear */
+      }
+      cleaned.push(pts[i]);
+    }
+    var total = 0;
+    for (var j = 1; j < cleaned.length - 1; j++) {
+      var p0 = cleaned[j - 1], p1 = cleaned[j], p2 = cleaned[j + 1];
+      var ax = p1.x - p0.x, ay = p1.y - p0.y, bx = p2.x - p1.x, by = p2.y - p1.y;
+      var la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+      if (!la || !lb) continue;
+      var cos = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb)));
+      total += Math.acos(cos) / (Math.PI / 2);
+    }
+    return total;
+  }
+
   /* computeConnections(items, params)
    * items: [{id, sizeDN, floating, points}] — points from
    *   editor.connectionPoints(conn) (canvas units).
@@ -88,16 +122,18 @@
         results.push({ id: item.id, skipped: true, skipReason: 'invalid pipe flow' });
         return;
       }
+      var itemBendWeight = bendWeight(item.points);
+      var itemMinorK = (params.minorK || 0) + Math.max(0, +params.bendK || 0) * itemBendWeight;
       var r = CALC.pipePressureDrop({ flowM3h: itemFlow, diameterMm: diameter, lengthM: lengthM,
         roughnessMm: params.roughnessMm, density: props.densityKgM3,
-        dynamicViscosity: props.dynamicViscosityPaS, minorK: params.minorK || 0 });
+        dynamicViscosity: props.dynamicViscosityPaS, minorK: itemMinorK });
       if (!r) {
         results.push({ id: item.id, skipped: true, skipReason: 'invalid pipe inputs' });
         return;
       }
       computed++; total += r.pressureDropPa;
       results.push({ id: item.id, flowM3h: itemFlow, diameterMm: diameter, estimatedDiameter: estimated,
-        lengthM: lengthM, velocityMps: r.velocityMps, reynolds: r.reynolds,
+        lengthM: lengthM, bendWeight: itemBendWeight, velocityMps: r.velocityMps, reynolds: r.reynolds,
         frictionFactor: r.frictionFactor, pressureDropPa: r.pressureDropPa });
     });
     return { ok: true, fluid: props, flowM3h: flowM3h, results: results,
@@ -126,7 +162,7 @@
     var pipe = computeConnections(items, p);
     if (!pipe.ok) return { ok: false, error: pipe.error, pipe: pipe, components: [], warnings: [] };
     var warnings = pipe.warnings.slice();
-    var adjacentVelocity = {}, adjacentFlow = {};
+    var adjacentVelocity = {}, adjacentFlow = {}, incidentPorts = {};
     (items || []).forEach(function (item, i) {
       var r = pipe.results[i];
       if (!r || r.skipped) return;
@@ -135,13 +171,20 @@
           adjacentVelocity[uid] = r.velocityMps;
           adjacentFlow[uid] = r.flowM3h; /* per-pipe flow (branch flow in parallel topologies) */
         }
+        if (uid) (incidentPorts[uid] = incidentPorts[uid] || []).push(endpointPort(item, uid));
       });
     });
     var components = [], componentDp = 0, pumpRise = 0;
     (elements || []).forEach(function (el) {
       var resolved = EQUIP.valuesFor(el);
       if (!resolved) return;
-      var ev = EQUIP.evaluateComponent(resolved.type.id, resolved.values, {
+      var compValues = resolved.values;
+      if (resolved.type.id === 'tee') {
+        compValues = {};
+        Object.keys(resolved.values).forEach(function (k) { compValues[k] = resolved.values[k]; });
+        compValues.kFactor = teeKForPorts(resolved.values, incidentPorts[el.uid]);
+      }
+      var ev = EQUIP.evaluateComponent(resolved.type.id, compValues, {
         flowM3h: adjacentFlow[el.uid] != null ? adjacentFlow[el.uid] : pipe.flowM3h,
         densityKgM3: pipe.fluid.densityKgM3,
         velocityMps: adjacentVelocity[el.uid] == null ? null : adjacentVelocity[el.uid]
@@ -177,6 +220,20 @@
     if (item.fromEl === uid) return item.fromPort || null;
     if (item.toEl === uid) return item.toPort || null;
     return null;
+  }
+
+  /* Tee loss coefficient by through-path: turning into/out of the
+   * 'branch' port costs the branch K; running straight in->out costs
+   * the (smaller) run K. Defaults: branch 1.5, run 0.5 (F17/A33). */
+  function teeKForPorts(values, ports) {
+    values = values || {};
+    if (ports && ports.indexOf('branch') >= 0) return numOr(values.kFactor, 1.5);
+    return values.runKFactor != null && Number.isFinite(+values.runKFactor) ? +values.runKFactor : 0.5;
+  }
+
+  function junctionK(resolved, port) {
+    if (resolved && resolved.type.id === 'tee') return teeKForPorts(resolved.values, [port]);
+    return port === 'branch' ? 1.5 : 0.5;
   }
 
   function isPumpResolved(resolved) {
@@ -355,6 +412,7 @@
         topo.branches = branchRaws.map(reversePath);
       }
       topo.case = 'trunk-pumps';
+      topo.branches.forEach(function (b) { b.applyJunctionLoss = true; });
       return topo;
     }
     if (pumpPathIdx.length === 2) { /* third path is pump-free by construction (exactly 3 paths) */
@@ -375,6 +433,7 @@
         topo.trunk = reversePath(rawPaths[passiveIdx]);
       }
       topo.case = 'parallel-pumps';
+      topo.branches.forEach(function (b) { b.applyJunctionLoss = true; });
       return topo;
     }
     if (pumpPathIdx.length === 0) {
@@ -387,6 +446,7 @@
       topo.trunk = rawPaths[passiveTrunkIdx];
       topo.branches = rawPaths.filter(function (p, i) { return i !== passiveTrunkIdx; });
       topo.case = 'passive';
+      topo.branches.forEach(function (b) { b.applyJunctionLoss = true; });
       return topo;
     }
     topo.unsupportedReason = 'pumps are split between the trunk and a branch (mixed) — supported: pumps together in the trunk, or pumps in parallel branches with a passive trunk';
@@ -438,13 +498,39 @@
         pumps.push({ uid: uid, headM: head });
       } else {
         if (!(Q > 0)) continue; /* losses are zero at zero flow */
-        var ev = EQUIP.evaluateComponent(res.type.id, res.values, {
+        var pathVals = res.values;
+        if (res.type.id === 'tee') {
+          var sIdx = path.seq.indexOf(uid);
+          var inE = sIdx > 0 ? path.edges[sIdx - 1] : (path.cycle ? path.edges[path.edges.length - 1] : null);
+          var outE = sIdx < path.seq.length - 1 ? path.edges[sIdx] : (path.cycle ? path.edges[0] : null);
+          var tPorts = [];
+          if (inE) tPorts.push(endpointPort(inE, uid));
+          if (outE) tPorts.push(endpointPort(outE, uid));
+          pathVals = {};
+          Object.keys(res.values).forEach(function (k) { pathVals[k] = res.values[k]; });
+          pathVals.kFactor = teeKForPorts(res.values, tPorts);
+        }
+        var ev = EQUIP.evaluateComponent(res.type.id, pathVals, {
           flowM3h: Q, densityKgM3: ctx.densityKgM3,
           velocityMps: adjacentVelocity[uid] == null ? null : adjacentVelocity[uid]
         });
         if (ev.skipped) skippedLoss = true;
         else loss += ev.pressureDropPa || 0;
       }
+    }
+    if (path.applyJunctionLoss && path.edges.length && Q > 0) {
+      /* Branch-end junction losses: this branch's stream leaves one
+       * junction and enters the other; each end charges by the port it
+       * uses at that junction (branch port vs run port), at this
+       * path's velocity. Trunk ends charge nothing (F17/A33). */
+      var jEnds = [[path.seq[0], path.edges[0]],
+                   [path.seq[path.seq.length - 1], path.edges[path.edges.length - 1]]];
+      jEnds.forEach(function (end) {
+        var vj = adjacentVelocity[end[0]];
+        if (vj == null) return;
+        var kj = junctionK(ctx.graph.resolved[end[0]], endpointPort(end[1], end[0]));
+        loss += kj * ctx.densityKgM3 * vj * vj / 2;
+      });
     }
     return { lossDpPa: loss, pumpHeadM: pumpHead, pumps: pumps, skippedLoss: skippedLoss };
   }
@@ -600,6 +686,20 @@
           equivLoss += c.pressureDropPa * (f2 / totalQ) / rhoG;
         }
       });
+      if (flows && topologyName === 'parallel-section') {
+        /* junction-end losses (in path losses, not in pipe/component results) */
+        var velById = {};
+        fin.pipe.results.forEach(function (r) { if (!r.skipped) velById[r.id] = r.velocityMps; });
+        paths.slice(1).forEach(function (path, bi) {
+          var ends = [[path.seq[0], path.edges[0]], [path.seq[path.seq.length - 1], path.edges[path.edges.length - 1]]];
+          ends.forEach(function (end) {
+            var vj = velById[end[1].id];
+            if (vj == null) return;
+            var kj = junctionK(topo.graph.resolved[end[0]], endpointPort(end[1], end[0]));
+            equivLoss += kj * vj * vj / 2 / EQUIP.G * (flows[bi] / totalQ);
+          });
+        });
+      }
       var sources = pumpUids.map(function (uid) {
         var r2 = topo.graph.resolved[uid];
         return r2.type.kind === 'pump-pd' ? 'pd-constant' : (r2.values.curveSource || 'parametric');
@@ -789,7 +889,7 @@
 
   var api = { parseDN: parseDN, polylineLength: polylineLength,
     computeConnections: computeConnections, computeSystem: computeSystem, detectTopology: detectTopology,
-    velocityByConnection: velocityByConnection,
+    velocityByConnection: velocityByConnection, bendWeight: bendWeight,
     DEFAULT_DIAMETER_MM: DEFAULT_DIAMETER_MM, DEFAULT_SCALE_MM_PER_UNIT: DEFAULT_SCALE_MM_PER_UNIT };
   global.PID_SIM = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

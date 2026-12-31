@@ -647,10 +647,11 @@ ok(loadedPumpValues.values.curveSource === 'points' &&
 
 /* 8. Series/parallel topology (next slice before v2 digitising).
  * Expected values precomputed independently (Python): series 2 pumps
- * Q=39.1509 Hsum=20.4404 (each 10.2202); parallel loads (trunk pump)
- * Qtot=39.3582 branches 29.0625/10.2957 Hb=3.4904; manual total 10
- * split 7.3339/2.6661; parallel pumps 28.8879 each, Qtot=57.7757,
- * head 25.4951, shaft 3.0810 kW each. */
+ * Q=39.1509 Hsum=20.4404 (each 10.2202); parallel loads (trunk pump,
+ * incl. junction-end losses K=1.0/branch, §9) Qtot=39.0703 branches
+ * 28.1112/10.9590 Hb=4.0753; manual total 10 split 7.1542/2.8458;
+ * parallel pumps 28.6091 each, Qtot=57.2181, head 25.8458, shaft
+ * 3.0933 kW each. */
 function tEdge(id, a, pa, b, pb, lenM) {
   return { id: id, sizeDN: 'DN50', floating: false, fromEl: a, fromPort: pa, toEl: b, toPort: pb,
     points: [{ x: 0, y: 0 }, { x: lenM * 100, y: 0 }] };
@@ -690,18 +691,18 @@ var thetaEls = [
 var thetaSolved = SIM.computeSystem(thetaItems, thetaEls, Object.assign({}, topoBase, { solveOperatingPoint: true }));
 ok(thetaSolved.ok && thetaSolved.operatingPoint.solved &&
   thetaSolved.operatingPoint.topology === 'parallel-section' && thetaSolved.operatingPoint.case === 'trunk-pumps' &&
-  Math.abs(thetaSolved.operatingPoint.flowM3h - 39.3582) < 0.02 &&
-  Math.abs(thetaSolved.operatingPoint.branchFlowsM3h[0] - 29.0625) < 0.02 &&
-  Math.abs(thetaSolved.operatingPoint.branchFlowsM3h[1] - 10.2957) < 0.02 &&
-  Math.abs(thetaSolved.operatingPoint.junctionHeadM - 3.4904) < 0.01 &&
+  Math.abs(thetaSolved.operatingPoint.flowM3h - 39.0703) < 0.02 &&
+  Math.abs(thetaSolved.operatingPoint.branchFlowsM3h[0] - 28.1112) < 0.02 &&
+  Math.abs(thetaSolved.operatingPoint.branchFlowsM3h[1] - 10.9590) < 0.02 &&
+  Math.abs(thetaSolved.operatingPoint.junctionHeadM - 4.0753) < 0.01 &&
   Math.abs(thetaSolved.operatingPoint.headM - thetaSolved.operatingPoint.systemHeadM) < 0.01,
-  'common trunk pump splits flow between parallel chiller/HX branches by equal junction head');
+  'common trunk pump splits flow between parallel chiller/HX branches by equal junction head (junction-end losses included)');
 var thetaManual = SIM.computeSystem(thetaItems, thetaEls, Object.assign({}, topoBase, { flowM3h: 10 }));
 var b1Pipe = (thetaManual.pipe.results || []).filter(function (r) { return r.id === 'b1a'; })[0];
 ok(thetaManual.ok && thetaManual.branchFlowsM3h &&
-  Math.abs(thetaManual.branchFlowsM3h[0] - 7.3339) < 0.01 &&
-  Math.abs(thetaManual.branchFlowsM3h[1] - 2.6661) < 0.01 &&
-  b1Pipe && Math.abs(b1Pipe.flowM3h - 7.3339) < 0.01,
+  Math.abs(thetaManual.branchFlowsM3h[0] - 7.1542) < 0.01 &&
+  Math.abs(thetaManual.branchFlowsM3h[1] - 2.8458) < 0.01 &&
+  b1Pipe && Math.abs(b1Pipe.flowM3h - 7.1542) < 0.01,
   'manual total flow splits across parallel branches by resistance (not the same flow everywhere)');
 var parPumpItems = [
   tEdge('b1a', 'el10', 'out', 'el1', 'suction', 2.5), tEdge('b1b', 'el1', 'discharge', 'el11', 'in', 2.5),
@@ -718,11 +719,11 @@ var parSolved = SIM.computeSystem(parPumpItems, parPumpEls, Object.assign({}, to
 var parShafts = (parSolved.components || []).filter(function (c) { return c.typeId === 'pump-centrifugal'; })
   .map(function (c) { return c.shaftPowerKw; });
 ok(parSolved.ok && parSolved.operatingPoint.solved && parSolved.operatingPoint.case === 'parallel-pumps' &&
-  Math.abs(parSolved.operatingPoint.flowM3h - 57.7757) < 0.02 &&
-  Math.abs(parSolved.operatingPoint.branchFlowsM3h[0] - 28.8879) < 0.02 &&
-  Math.abs(parSolved.operatingPoint.branchFlowsM3h[1] - 28.8879) < 0.02 &&
-  Math.abs(parSolved.operatingPoint.headM - 25.4951) < 0.02 &&
-  parShafts.length === 2 && Math.abs(parShafts[0] - 3.081) < 0.01 &&
+  Math.abs(parSolved.operatingPoint.flowM3h - 57.2181) < 0.02 &&
+  Math.abs(parSolved.operatingPoint.branchFlowsM3h[0] - 28.6091) < 0.02 &&
+  Math.abs(parSolved.operatingPoint.branchFlowsM3h[1] - 28.6091) < 0.02 &&
+  Math.abs(parSolved.operatingPoint.headM - 25.8458) < 0.02 &&
+  parShafts.length === 2 && Math.abs(parShafts[0] - 3.0933) < 0.01 &&
   Math.abs(parSolved.operatingPoint.headM - parSolved.operatingPoint.systemHeadM) < 0.01,
   'two parallel pumps share a common junction head against branch+trunk losses');
 var mixedSolved = SIM.computeSystem([
@@ -751,6 +752,49 @@ var starSolved = SIM.computeSystem([
 ], Object.assign({}, topoBase, { solveOperatingPoint: true }));
 ok(starSolved.ok && !starSolved.operatingPoint.solved && /branching topology/.test(starSolved.operatingPoint.reason),
   'unsupported branching (degree-4 junction) fails the solve with a stated reason');
+
+
+/* 9. Fitting losses: route bends, tee run vs branch, junction ends.
+ * Expected (Python): DN50 Q5 velocity head rho*v^2/2 = 249.73 Pa, so a
+ * straight 10 m pipe (1235.12 Pa) + one K0.3 bend = 1310.04 Pa; tee run
+ * K0.5 -> 124.86 Pa, tee branch K1.5 -> 374.59 Pa at the same flow. */
+ok(SIM.bendWeight([{ x: 0, y: 0 }, { x: 100, y: 0 }]) === 0 &&
+  Math.abs(SIM.bendWeight([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }]) - 1) < 1e-9 &&
+  Math.abs(SIM.bendWeight([{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }]) - 1) < 1e-9 &&
+  Math.abs(SIM.bendWeight([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 200, y: 100 }]) - 0.5) < 1e-9,
+  'route bend weighting: straight=0, collinear points ignored, 90°=1, 45°=0.5');
+var lPipe = SIM.computeConnections([
+  { id: 'c1', sizeDN: 'DN50', floating: false, points: [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 500 }] }
+], { fluidId: 'water', temperatureC: 20, flowM3h: 5, roughnessMm: 0.045, minorK: 0, bendK: 0.3,
+  scaleMmPerUnit: 10, defaultDiameterMm: 50 });
+var lPipeStraight = SIM.computeConnections([
+  { id: 'c1', sizeDN: 'DN50', floating: false, points: [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 500 }] }
+], { fluidId: 'water', temperatureC: 20, flowM3h: 5, roughnessMm: 0.045, minorK: 0,
+  scaleMmPerUnit: 10, defaultDiameterMm: 50 });
+ok(lPipe.ok && Math.abs(lPipe.results[0].bendWeight - 1) < 1e-9 &&
+  Math.abs(lPipe.results[0].pressureDropPa - 1310.04) < 1.5 &&
+  Math.abs(lPipeStraight.results[0].pressureDropPa - 1235.12) < 1.5,
+  'a drawn 90° route bend charges its K while the same route with bends off does not');
+function teeRunSystem(teeInPort) {
+  return SIM.computeSystem([
+    tEdge('c1', 'el1', 'discharge', 'el2', teeInPort, 5),
+    tEdge('c2', 'el2', 'out', 'el3', 'in', 5)
+  ], [
+    { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1' },
+    { uid: 'el2', symbolId: 'tee', tag: 'T1' },
+    { uid: 'el3', symbolId: 'wye-strainer', tag: 'S1' }
+  ], Object.assign({}, topoBase, { flowM3h: 5 }));
+}
+var teeRunEntry = (teeRunSystem('in').components || []).filter(function (c) { return c.uid === 'el2'; })[0];
+var teeBranchEntry = (teeRunSystem('branch').components || []).filter(function (c) { return c.uid === 'el2'; })[0];
+ok(teeRunEntry && Math.abs(teeRunEntry.kFactor - 0.5) < 1e-9 &&
+  Math.abs(teeRunEntry.pressureDropPa - 124.86) < 1 &&
+  teeBranchEntry && Math.abs(teeBranchEntry.kFactor - 1.5) < 1e-9 &&
+  Math.abs(teeBranchEntry.pressureDropPa - 374.59) < 1.5,
+  'tee loss depends on through-path: run K0.5 straight vs branch K1.5 turning');
+var thetaTopo = SIM.detectTopology(thetaItems, thetaEls);
+ok(thetaTopo.kind === 'theta' && thetaTopo.branches.every(function (b) { return b.applyJunctionLoss === true; }),
+  'parallel branch paths carry junction-end losses at both junctions');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

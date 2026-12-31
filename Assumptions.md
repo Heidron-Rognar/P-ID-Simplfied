@@ -53,11 +53,14 @@ replace with project/vendor data.
 
 ## Hydraulics (pipes)
 
-- **A10 — Straight-pipe model in the UI.** The sim bar sets ΣK = 0 for the
-  pipe segments themselves; all component losses (valves, strainer, …) are
-  modelled separately as components (F6–F9) attached to placed symbols.
-  Elbows/tees drawn *as components* are covered the same way; bends that
-  are merely part of a routed polyline carry no K.
+- **A10 — Pipe-segment losses in the UI.** The sim bar's stated ΣK
+  (`minorK`) is 0; pipe segments instead charge **route-bend losses**
+  (A32, F17) for every drawn direction change, and component losses
+  (valves, strainer, elbows placed as symbols, …) are modelled per
+  placed symbol (F6–F9) attached to the graph. A bend drawn both as a
+  route corner *and* as an elbow symbol is charged twice — draw the
+  physical elbow once. Bends that are merely part of a routed polyline
+  still count (they are drawn elbows), at the sim-bar bend setting.
 - **A11 — Roughness defaults (ε, mm).** Drawn tubing 0.0015 · commercial
   steel 0.045 (default) · galvanised iron 0.26. Typical values from standard
   roughness tables (e.g. Cengel & Cimbala Table 8-2). **VERIFY** per material/project.
@@ -191,8 +194,9 @@ for any valve credited in a calculation.
   level: a connection joins its two endpoint elements regardless of
   which ports they are (except pump suction/discharge orientation,
   A30). Parallel junctions are elements of degree 3 (typically tee
-  symbols); junction elements' own component losses are excluded from
-  path losses. Auxiliary ports (chiller refrigerant side, pump drain,
+  symbols); junction elements' own interior losses are excluded from
+  path losses, but branch streams charge junction-end losses at both
+  junctions by their port there (A33/F17). Auxiliary ports (chiller refrigerant side, pump drain,
   HX utility side) do not create hydraulic paths. Only ONE parallel
   section per circuit is supported — nested/chained parallel sections
   are unsupported. Branch-interior components are evaluated at their
@@ -210,6 +214,23 @@ for any valve credited in a calculation.
   to one stated flow on every pipe (with a ⚠ when branching was
   detected). Nothing is silently re-routed or approximated.
 
+- **A32 — Route-bend losses.** Sim-bar setting (default: flanged 90°
+  elbow, K=0.3 per weighted 90° bend; options Off / Threaded K=1.5).
+  Bend weight is turn-angle/90° of the *derived route polyline*
+  (A4) after removing duplicate/collinear vertices — so routing stubs
+  and orthogonal jogs count as drawn. K values are the standard
+  published elbow coefficients (Crane TP-410: flanged 90° ≈ 0.3,
+  threaded regular 90° ≈ 1.5). **VERIFY** the fitting class per project;
+  bend angle weighting is linear in angle (simplification — real
+  45°/90° coefficient ratios are only approximately linear).
+- **A33 — Tee/junction losses.** Tee branch-path K=1.5 and run-through
+  K=0.5 are typical published starting values (editable per placed
+  tee: `kFactor` / `runKFactor`); junction-end losses use the same
+  pair by endpoint port name (`branch` vs otherwise). Junction
+  elements that are not tee-typed use the same defaults by port name.
+  Real tee coefficients depend on flow ratio and size ratio — this
+  model uses fixed K per through-path (**VERIFY** per design).
+
 ## Unverified items (explicit)
 
 1. Laminar/transitional friction (A20) — Haaland applied outside its regime.
@@ -225,8 +246,11 @@ for any valve credited in a calculation.
    operating points inherit the single-circuit topology patterns
    (A2/A27/A29) until general network solving exists.
 8. Topology-detection simplifications (A29/A30): element-level graph,
-   excluded junction losses, assumed orientation for unnamed ports —
-   VERIFY drawn junctions/pump directions match the intent.
+   assumed orientation for unnamed ports — VERIFY drawn junctions/pump
+   directions match the intent.
+9. Route-bend weighting (A32) and fixed tee K pair (A33) are
+   simplifications of geometry/flow-ratio-dependent real coefficients;
+   VERIFY against the intended fitting schedule.
 
 ---
 

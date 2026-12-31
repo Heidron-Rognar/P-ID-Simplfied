@@ -82,7 +82,7 @@ drawing scale (see Assumptions.md A4).
 | Δp | Pressure drop along the pipe segment | Pa (displayed ÷1000 as kPa) |
 | f | Friction factor (F3) | — |
 | L | Route length | m |
-| ΣK | Sum of minor-loss coefficients along the segment | — (sim UI uses 0; component losses are F6–F9) |
+| ΣK | Sum of minor-loss coefficients along the segment | — (route bends F17 + stated minorK; component losses are F6–F9) |
 | ρ, v | Density, velocity (F1/F5) | kg/m³, m/s |
 
 Reference: Darcy–Weisbach equation (White, *Fluid Mechanics*; Cengel &
@@ -335,8 +335,9 @@ pumps in a group must agree; unnamed ports are assumed along path flow).
 Reported equivalent heads are flow-weighted so they balance at the
 operating point:
 $H_{eq} = \sum_j Q_j\,\Delta p_j / (Q_{tot}\,\rho g)$ over pumps (resp.
-losses) of the focus circuit. Junction elements themselves carry no
-path loss in this model (Assumptions.md A29–A31).
+losses) of the focus circuit, including branch junction-end losses
+(F17) in the loss tally. Junction elements carry no *interior* path
+loss, but branch streams charge junction-end losses (F17).
 
 Reference: junction pressure/head equality + continuity at junctions
 (Kirchhoff analogy for hydraulic networks); parallel-branch flow split
@@ -344,6 +345,40 @@ by equal branch head loss (standard network hydraulics, e.g. Crane
 TP-410). Validation: independent Python — series 2 pumps
 Q=39.151 m³/h; parallel loads Qtot=39.358 → 29.062/10.296 m³/h;
 parallel pumps 28.888 m³/h each (tests §8).
+
+
+## F17. Fitting losses — route bends, tee through-paths, junction ends — Implemented
+
+Implemented in `js/sim.js` (`bendWeight`, bend minor-K in
+`computeConnections`, `teeKForPorts`/`junctionK`, junction-end losses in
+`evaluatePath`) and `js/equipment.js` (tee `runKFactor`). Three fitting
+loss mechanisms, all of the F6 form $\Delta p = K\,\rho v^2/2$ at the
+velocity of the pipe/stream concerned:
+
+1. **Route bends.** Every direction change in a connection's derived
+   route polyline (duplicate/collinear vertices removed) is weighted by
+   turn angle: $w = \theta/90°$ (90° elbow $w=1$, 45° $w=0.5$). The pipe's
+   $\Sigma K$ in F4 gains $K_{bend} \cdot w$ with $K_{bend}$ from the sim
+   bar (Off 0 / Flanged 90° 0.3 / Threaded 90° 1.5; default flanged).
+   A 90° bend in otherwise straight DN50 at 5 m³/h adds
+   $0.3 \times 249.7 \approx 74.9$ Pa (validation, tests §9).
+2. **Tee through-path.** An inline tee charges by the ports the flow
+   uses: through the `branch` port $K = $ branch coefficient (default
+   1.5), straight `in`→`out` $K = $ run coefficient (default 0.5) —
+   per-instance editable (`kFactor` / `runKFactor`). Applies in series
+   paths and in manual evaluation.
+3. **Junction ends (parallel sections).** Each branch stream charges a
+   junction-end loss at both junctions it touches, by the port it uses
+   there (branch port vs run port, same coefficients as (2)), at branch
+   velocity. Trunk ends charge nothing — the splitting/merging losses
+   belong to the branch streams. Validation (tests §8, Python): with
+   run K=0.5 at both ends (total 1.0/branch) the parallel-load operating
+   point moves Qtot 39.358 → 39.070 m³/h.
+
+Reference: resistance coefficients for 90° elbows (flanged ≈0.3,
+threaded ≈1.5) and tee branch/run losses are the standard published
+values (Crane TP-410; Cengel & Cimbala minor-loss tables). See
+Assumptions.md A32/A33 for the modelling simplifications.
 
 ## F13. Legacy helpers (pre-existing `PID_CALC` seam) — Legacy helper
 

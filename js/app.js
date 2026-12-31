@@ -225,6 +225,7 @@
       fluidId: $('sim-fluid').value, temperatureC: +$('sim-temp').value,
       flowM3h: +$('sim-flow').value, roughnessMm: +$('sim-rough').value, minorK: 0,
       solveOperatingPoint: $('sim-mode') && $('sim-mode').value === 'solve',
+      bendK: $('sim-bendk') ? +$('sim-bendk').value : 0.3,
       scaleMmPerUnit: scaleDefault ? window.PID_SIM.DEFAULT_SCALE_MM_PER_UNIT : editor.scaleMmPerUnit,
       defaultDiameterMm: window.PID_SIM.DEFAULT_DIAMETER_MM
     });
@@ -251,7 +252,7 @@
     var selected = result.results.filter(function (r) { return r.id === editor.selectedConnId && !r.skipped; })[0];
     if (selected) {
       text += ' · selected ' + selected.id + ': DN' + selected.diameterMm + (selected.estimatedDiameter ? '*' : '') +
-        ' L=' + simFmt(selected.lengthM, 1) + ' m v=' + simFmt(selected.velocityMps, 2) + ' m/s Re=' +
+        ' L=' + simFmt(selected.lengthM, 1) + ' m' + (selected.bendWeight > 0 ? ' bends=' + simFmt(selected.bendWeight, 1) : '') + ' v=' + simFmt(selected.velocityMps, 2) + ' m/s Re=' +
         Math.round(selected.reynolds).toLocaleString() + ' Δp=' + simFmt(selected.pressureDropPa / 1000, 2) + ' kPa';
     }
     if (result.warnings.length) text += ' · ⚠ ' + result.warnings.join(' ');
@@ -324,6 +325,7 @@
   $('sim-fluid').addEventListener('change', refreshLiveSim);
   $('sim-rough').addEventListener('change', refreshLiveSim);
   if ($('sim-mode')) $('sim-mode').addEventListener('change', refreshLiveSim);
+  if ($('sim-bendk')) $('sim-bendk').addEventListener('change', refreshLiveSim);
 
   /* ---------- inspector ---------- */
   function systemSelectMarkup(id, current, emptyLabel) {

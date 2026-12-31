@@ -307,7 +307,9 @@ tested claim.
   flow to every completed pipe in Manual mode (split across a supported parallel
   section) — or, in Solve-with-pump mode, finds the operating point against the
   system curve for series pumps or a supported parallel section (route length from the derived polyline × drawing
-  scale; diameter from the pipe's DN tag, defaulting explicitly to DN50 with a
+  scale, plus route-bend fitting losses per drawn 90° corner — sim-bar
+  selectable Flanged/Threaded/Off — and tee/junction-end losses by
+  through-path, Formula.md F17; diameter from the pipe's DN tag, defaulting explicitly to DN50 with a
   warning), animates flow dashes at speed ∝ velocity, and reads out ΣΔp and the
   selected pipe's v/Re/Δp live as sliders move. Water properties come from a
   saturated-liquid table (`js/fluids.js`); glycol/brine/refrigerant selections fail

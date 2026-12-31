@@ -120,6 +120,13 @@
           <option value="0.26">Galvanised iron · 0.26 mm</option>
         </select>
       </label>
+      <label>Pipe bends
+        <select id="sim-bendk" aria-label="Route bend loss coefficient" title="Loss per weighted 90° bend in the drawn pipe route (angle/90 per corner)">
+          <option value="0">Off</option>
+          <option value="0.3" selected>Flanged 90° · K 0.3/bend</option>
+          <option value="1.5">Threaded 90° · K 1.5/bend</option>
+        </select>
+      </label>
       <span id="sim-readout" role="status">Live sim off. Draw pipes (add DN tags with the DN tool for real diameters), then press ▶ Live sim. Glycol/brine/refrigerant properties need the Phase 1 CoolProp integration and fail explicitly until then.</span>
     </div>
     <footer class="statusbar">
@@ -144,8 +151,8 @@
 <script src="js/editor.js?v=20261231-pump-curve-v1"></script>
 <script src="js/calc.js"></script>
 <script src="js/fluids.js?v=20261231-pump-curve-v1"></script>
-<script src="js/equipment.js?v=20261231-pump-curve-v1"></script>
-<script src="js/sim.js?v=20261231-topology-v1"></script>
-<script src="js/app.js?v=20261231-topology-v1"></script>
+<script src="js/equipment.js?v=20261231-fittings-v1"></script>
+<script src="js/sim.js?v=20261231-fittings-v1"></script>
+<script src="js/app.js?v=20261231-fittings-v1"></script>
 </body>
 </html>
