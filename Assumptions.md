@@ -481,6 +481,77 @@ dependency order. The model assumptions, all enforced in code:
   branches, with an explicit warning that mass is not conserved at
   the junctions. Solve mode is the mass-conserving path.
 
+## A43. External QA round hardening (2026-12-31, Gemini PR #34 audit)
+
+Findings #1–#17 + lows from the external QA report, each verified by
+reproduction before fixing; locks in tests §61. Semantics added or
+tightened (all failures explicit, never silent substitution):
+
+- **Parallel-pump solves run in junction-head space.** The old
+  total-flow probe at Q=0 evaluated branch flows at Hb=0, which
+  depicted branches cannot serve when loss(maxQ) − H(maxQ) < 0, so
+  solvable circuits aborted (339/500 false failures in the QA sweep).
+  The root Hb lies in the branch net-head intersection
+  [max net(lo), min(0, min net(hi))]; G(Hb) = Σ branch flows − trunk
+  flow is bisected there. No root inside the intersection → explicit
+  beyond-range failure, never extrapolated.
+- **Registration is refused mid-run** (`registerCalculation` /
+  `unregisterCalculation` while the scheduler is running), matching
+  reentrant runAll/runCalculation refusal: a deleted calculation can
+  no longer execute later in the same runAll and write provenance.
+  Multi-output registration is atomic (dependency unions roll back
+  on failure); baseline restore on unregister only applies when the
+  live dependency list is still exactly that calculation's union, so
+  a stale baseline can never clobber a re-registered property.
+- **Writes are atomic at registry level too.** Before writing, the
+  scheduler pre-validates every output (constraints/type via
+  `validateValue`, dependency freshness, existence, and the
+  not-applicable-output rule re-checked after `run()`), snapshots
+  prior values, and rolls back earlier writes if a later write still
+  fails. Result objects are read exactly once per output (getter
+  TOCTOU). A freshness refusal re-stales owned valid outputs
+  (provenance = the calculation, or manual/null), so forged writes
+  behind a not-applicable-no-value input cannot survive a runAll.
+- **Hostile values return {ok:false}.** `validateValue`/`setValue`/
+  `setCalculatedValue`/`setStatus`/`setDependencies` never throw on
+  throwing-Proxy values or calculation ids; `plainDataProblem`
+  probes one absent key's descriptor so empty-keyed
+  throwing-getOwnPropertyDescriptor proxies are rejected instead of
+  stored as `{}`; cloning no longer falls back to the live hostile
+  reference.
+- **Stated sim parameters are strict.** `glycolVolPct`, `minorK` and
+  `bendK` accept only genuine finite numbers ≥ 0 when present
+  (''/false/[]/negative/garbage fail loudly; the Batch G
+  degrade-bendK-to-0 lock is superseded). `defaultDiameterMm:
+  Infinity` falls back to DN50. Pipes whose Darcy evaluation
+  overflows warn explicitly and the solver treats them as
+  unevaluable at that flow — a skipped pipe can no longer pass a
+  0 = 0 residual as a solved operating point. Manual passive-theta
+  splits verify bracket reach and mass conservation before
+  reporting branch flows, else warn and withhold them.
+- **Numerics.** Bisection compares residual SIGNS (no product
+  underflow) with a relative stop (tiny flows solve); midpoints are
+  overflow-safe. The parametric pump curve evaluates in the
+  algebraically identical ratio form
+  H = H_rated·(ratio − (ratio−1)(Q/Q_rated)²), exact at extreme
+  rated flows and at the ratio→1 endpoint. `bendWeight` uses
+  normalized direction components (finite at 1e200 coordinates) and
+  drops non-finite points. `connIdCompare` compares digit runs as
+  strings (no Infinity−Infinity). `pipeVelocity` divides by the
+  radius twice when the squared area overflows (no false 0 at
+  d=1e160 mm).
+- **Conversions.** The below-absolute-zero refusal also covers the
+  same-unit shortcut, and tolerance-straddling values clamp ONTO
+  absolute zero (never negative K). Linear and temperature
+  conversions retry in a scaled order when an intermediate
+  overflows/underflows a finite true result. The metric flow
+  coefficient factor is now the exact-definition value
+  1.1560992283536566 (was derived from rounded 14.5038 psi/bar).
+  `setDependencies` with an identical set is a no-op (no stale wave).
+- **Fluids.** The Melinder EG freeze fit is clamped at 0 °C (it
+  returned +0.000285 °C at 0 vol%, rejecting T=0 °C liquid states);
+  aqueous glycol never freezes above pure water's 0 °C.
+
 ## Unverified items (explicit)
 
 1. Transitional-regime friction (2300 < Re < 4000) uses a linear blend (A20) — inherently uncertain regime physics.

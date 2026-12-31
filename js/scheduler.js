@@ -153,6 +153,12 @@
 
     function registerCalculationImpl(id, def) {
       if (!usable) return fail('scheduler has no valid registry');
+      /* QA round: registration changes mid-run are refused (like
+       * reentrant runAll/runCalculation) — an unregister fired from
+       * inside another calculation's run() used to leave the deleted
+       * calculation executing later in the same runAll, writing
+       * provenance for a calculation that no longer exists. */
+      if (running) return fail('scheduler is already running (registration changes refused during execution)');
       if (!isNonEmptyString(id)) return fail('calculation id must be a non-empty string');
       if (calcById[id]) return fail('calculation "' + id + '" is already registered');
       if (!def || typeof def !== 'object') return fail('calculation "' + safeLabel(id) + '" needs a definition {inputs, outputs, run}');
@@ -192,12 +198,29 @@
        * restores exactly the dependencies that predate this
        * calculation (BF-11: stale inputs from a replaced calculation
        * otherwise block or cycle-block its successor forever). */
+      var pendingDeps = outputs.map(function (o) {
+        var cur = registry.getProperty(o);
+        return { output: o, prior: (cur.dependsOn || []).slice(),
+          union: dedupeStrings((cur.dependsOn || []).concat(inputs)),
+          hadBaseline: baselineDeps[o] !== undefined };
+      });
+      var appliedDeps = [];
       for (i = 0; i < outputs.length; i++) {
-        var cur = registry.getProperty(outputs[i]);
-        if (baselineDeps[outputs[i]] === undefined) baselineDeps[outputs[i]] = (cur.dependsOn || []).slice();
-        var union = dedupeStrings((cur.dependsOn || []).concat(inputs));
-        var res = registry.setDependencies(outputs[i], union);
-        if (!res || !res.ok) return fail('calculation "' + id + '": could not declare dependencies of "' + outputs[i] + '": ' + (res && res.error));
+        var pend = pendingDeps[i];
+        if (!pend.hadBaseline) baselineDeps[pend.output] = pend.prior.slice();
+        var res = registry.setDependencies(pend.output, pend.union);
+        if (!res || !res.ok) {
+          /* QA round: roll back earlier outputs' dependency unions
+           * and clear baselines captured by this failed registration —
+           * a refused calculation must leave no mutation behind. */
+          appliedDeps.forEach(function (pd) {
+            try { registry.setDependencies(pd.output, pd.prior.slice()); } catch (e) { /* best effort */ }
+            if (!pd.hadBaseline) delete baselineDeps[pd.output];
+          });
+          if (!pend.hadBaseline) delete baselineDeps[pend.output];
+          return fail('calculation "' + id + '": could not declare dependencies of "' + pend.output + '": ' + (res && res.error));
+        }
+        appliedDeps.push(pend);
       }
       var calc = { id: id, inputs: inputs, outputs: outputs, run: def.run, lastSnapshot: null, lastOutputs: null };
       calcs.push(calc);
@@ -208,6 +231,7 @@
 
     function unregisterCalculation(id) {
       if (!usable) return fail('scheduler has no valid registry');
+      if (running) return fail('scheduler is already running (registration changes refused during execution)');
       var calc = (typeof id === 'string' && calcById[id]) || null;
       if (!calc) return fail('unknown calculation "' + safeLabel(id) + '"');
       calcs = calcs.filter(function (c) { return c !== calc; });
@@ -220,7 +244,23 @@
          * never reads. Existing values keep their provenance
          * (lastCalculationId) as history. */
         if (baselineDeps[o] !== undefined) {
-          try { registry.setDependencies(o, baselineDeps[o].slice()); } catch (e) { /* property may be gone; unregistration already succeeded */ }
+          /* Restore only when the current dependency list is still
+           * exactly this calculation's union (baseline + inputs).
+           * If the property was unregistered and re-registered (or
+           * externally rewired) meanwhile, the stale baseline belongs
+           * to a previous incarnation and restoring it would clobber
+           * the live property's dependencies (QA round). */
+          var recNow = null;
+          try { recNow = registry.getProperty(o); } catch (e) { recNow = null; }
+          if (recNow) {
+            var expectedDeps = dedupeStrings(baselineDeps[o].concat(calc.inputs));
+            var curDepsNow = recNow.dependsOn || [];
+            var intactUnion = curDepsNow.length === expectedDeps.length &&
+              expectedDeps.every(function (d) { return curDepsNow.indexOf(d) >= 0; });
+            if (intactUnion) {
+              try { registry.setDependencies(o, baselineDeps[o].slice()); } catch (e) { /* property may be gone; unregistration already succeeded */ }
+            }
+          }
           delete baselineDeps[o];
         }
       });
@@ -267,6 +307,25 @@
         trace.reason = reason || null;
         return record(trace);
       }
+      /* QA round: a freshness refusal must not leave this
+       * calculation's outputs sitting 'valid' behind bad inputs —
+       * an outside write carrying this calculation's id (forged
+       * provenance) onto an output whose declared input is
+       * not-applicable-with-no-stored-value otherwise survives
+       * runAll untouched, because registry stale-propagation only
+       * fires on transitions. Re-stale owned valid outputs whose
+       * provenance is this calculation (or manual/null). */
+      function staleForgedOutputs() {
+        calc.outputs.forEach(function (o) {
+          try {
+            var orecF = registry.getProperty(o);
+            if (orecF && orecF.status === 'valid' &&
+                (orecF.lastCalculationId === calc.id || orecF.lastCalculationId == null)) {
+              registry.setStatus(o, 'stale');
+            }
+          } catch (e) { /* trace already records the refusal */ }
+        });
+      }
       /* 0. Outputs unregistered since registration can never be
        * written — an error trace, distinct from a cycle skip
        * (audit A1: the not-in-order check below would otherwise
@@ -299,8 +358,9 @@
       /* 2. Freshness re-check (A36): inputs must be valid/not-applicable. */
       for (var ii = 0; ii < calc.inputs.length; ii++) {
         var irec = registry.getProperty(calc.inputs[ii]);
-        if (!irec) return finish('skipped', 'input "' + calc.inputs[ii] + '" is not registered');
+        if (!irec) { staleForgedOutputs(); return finish('skipped', 'input "' + calc.inputs[ii] + '" is not registered'); }
         if (irec.status !== 'valid' && irec.status !== 'not-applicable') {
+          staleForgedOutputs();
           return finish('skipped', 'input "' + calc.inputs[ii] + '" is ' + irec.status);
         }
         /* BF-04 at declaration level (10x audit R5): a declared
@@ -310,6 +370,7 @@
          * it. The ctx.get read guard remains as defence in depth
          * for inputs mutated mid-run. */
         if (irec.status === 'not-applicable' && !irec.hasValue) {
+          staleForgedOutputs();
           return finish('skipped', 'input "' + calc.inputs[ii] + '" is not-applicable with no stored value');
         }
       }
@@ -427,8 +488,9 @@
         } else if (result && typeof result === 'object' && !Array.isArray(result) && typeof result.then !== 'function') {
           calc.outputs.forEach(function (o) {
             if (Object.prototype.hasOwnProperty.call(result, o)) {
-              var pv = resultProblem(o, result[o]);
-              if (pv) errors.push(pv); else values[o] = result[o];
+              var rv = result[o]; /* QA round: read ONCE — a second read could return a Promise that bypasses swallowThenable */
+              var pv = resultProblem(o, rv);
+              if (pv) errors.push(pv); else values[o] = rv;
             } else {
               errors.push('multi-output calculation "' + calc.id + '" did not return output "' + o + '"');
             }
@@ -437,20 +499,73 @@
           if (result && typeof result.then === 'function') swallowThenable(result);
           errors.push('multi-output calculation "' + calc.id + '" must return an object keyed by output id');
         }
+        /* 6a. Pre-validate against the registry contract BEFORE any
+         * write (QA round): value constraints/type, dependency
+         * freshness, output existence, and the not-applicable output
+         * rule RE-CHECKED after the run (an impure run() can set its
+         * own output not-applicable mid-run; step 2b ran before it).
+         * Without this, a registry-level rejection on a later output
+         * left earlier outputs holding new values — a half-new block
+         * marked error, trace included. */
+        if (!errors.length) {
+          calc.outputs.forEach(function (o) {
+            var recPre = null;
+            try { recPre = registry.getProperty(o); } catch (e) { recPre = null; }
+            if (!recPre) { errors.push('output "' + o + '" is not registered'); return; }
+            if (recPre.status === 'not-applicable') {
+              errors.push('output "' + o + '" is not-applicable (set during the run) — refusing to overwrite it with a calculated value');
+              return;
+            }
+            if (typeof registry.validateValue === 'function') {
+              var chkPre = registry.validateValue(o, values[o]);
+              if (!chkPre || !chkPre.ok) {
+                errors.push('writing "' + o + '": ' + (chkPre && chkPre.error ? chkPre.error : 'validation failed'));
+              }
+            }
+            (recPre.dependsOn || []).forEach(function (depId) {
+              var depRecPre = registry.getProperty(depId);
+              if (!depRecPre) errors.push('writing "' + o + '": dependency "' + depId + '" is not registered');
+              else if (depRecPre.status !== 'valid' && depRecPre.status !== 'not-applicable') {
+                errors.push('writing "' + o + '": dependency "' + depId + '" is ' + depRecPre.status);
+              }
+            });
+          });
+        }
         /* 6. Write through the registry contract (freshness + validation
          * + provenance all enforced there) — only once every output
-         * has validated. */
+         * has validated. Prior values are snapshotted so a failed
+         * write mid-block rolls earlier outputs back (best effort:
+         * a previous absence cannot be un-written, but the error
+         * marking below still applies to the whole block). */
         if (!errors.length) {
+          var prevSnapshots = Object.create(null);
+          calc.outputs.forEach(function (o) {
+            var r0 = registry.getProperty(o);
+            prevSnapshots[o] = r0 ? { hasValue: !!r0.hasValue, value: clonePlain(r0.value) } : null;
+          });
+          var writtenOutputs = [];
           calc.outputs.forEach(function (o) {
             var w = registry.setCalculatedValue(o, values[o], calc.id);
             if (!w || !w.ok) {
               errors.push('writing "' + o + '": ' + (w && w.error ? w.error : 'unknown write failure'));
             } else {
+              writtenOutputs.push(o);
               var orec2 = registry.getProperty(o);
               trace.outputs[o] = { value: clonePlain(values[o]), unit: orec2 ? orec2.unit : null };
               if (w.unchanged) trace.unchanged = true;
             }
           });
+          if (errors.length) {
+            writtenOutputs.forEach(function (o) {
+              var pv = prevSnapshots[o];
+              if (pv && pv.hasValue) {
+                try {
+                  var rb = registry.setCalculatedValue(o, clonePlain(pv.value), calc.id);
+                  if (rb && rb.ok) delete trace.outputs[o];
+                } catch (e) { /* best-effort rollback */ }
+              }
+            });
+          }
         }
         if (!errors.length) {
           /* Remember exactly what was written so the unchanged-skip
@@ -529,6 +644,9 @@
       var results = [], counts = { ok: 0, error: 0, skipped: 0 };
       try {
         ordered.forEach(function (entry) {
+          /* Defence in depth (QA round): never execute a calculation
+           * that is no longer the registered incarnation for its id. */
+          if (calcById[entry.calc.id] !== entry.calc) return;
           var t = attemptSafe(entry.calc, graph);
           results.push(t);
           counts[t.status] = (counts[t.status] || 0) + 1;

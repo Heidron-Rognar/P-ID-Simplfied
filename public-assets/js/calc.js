@@ -24,8 +24,19 @@
   function pipeVelocity(flowM3h, diaMm) {
     var q = strictNum(flowM3h), d = strictNum(diaMm);
     if (!Number.isFinite(q) || !Number.isFinite(d) || q < 0 || d <= 0) return null;
-    var area = Math.PI * Math.pow(d / 1000 / 2, 2);   // m^2
-    var v = (q / 3600) / area;
+    var radius = d / 1000 / 2;   // m
+    var area = Math.PI * radius * radius;   // m^2
+    var v;
+    if (Number.isFinite(area) && area > 0) {
+      v = (q / 3600) / area;
+    } else {
+      /* QA round: d=1e160 mm squares the radius past 1e308, so the
+       * naive area is Infinity and v collapsed to a false 0. Divide
+       * by the radius twice instead — same quotient, no intermediate
+       * overflow (result may legitimately underflow toward 0 only
+       * when the true velocity is below double range). */
+      v = ((q / 3600) / Math.PI) / radius / radius;
+    }
     return Number.isFinite(v) ? v : null; /* overflow/underflow (area→0) degrades to null, never Infinity/NaN (R5) */
   }
 

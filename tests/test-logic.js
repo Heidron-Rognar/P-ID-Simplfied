@@ -2484,8 +2484,8 @@ var pipe16 = tEdge13('c1', 'elP', 'discharge', 'elC', 'in', 10, 'DN80');
 ok(SIM.computeConnections([pipe16], Object.assign({}, topoBase12, { flowM3h: Symbol('f') })).ok === false,
   'computeConnections degrades a Symbol flowM3h to the set-a-flow error (Batch G)');
 var ccBend16 = SIM.computeConnections([pipe16], Object.assign({}, topoBase12, { bendK: Symbol('b') }));
-ok(ccBend16.ok && ccBend16.results.length === 1 && !ccBend16.results[0].skipped,
-  'computeConnections degrades a Symbol bendK to 0 and still computes (Batch G)');
+ok(ccBend16.ok === false && /bendK/.test(ccBend16.error || ''),
+  'computeConnections rejects a non-numeric bendK loudly instead of degrading to 0 (QA round, supersedes Batch G degrade-to-0)');
 var ccNull16 = SIM.computeConnections([null, pipe16], topoBase12);
 var ccSym16 = SIM.computeConnections(Symbol('i'), topoBase12);
 ok(ccNull16.ok && ccNull16.results[0].skipped && !ccNull16.results[1].skipped && ccSym16.ok && ccSym16.results.length === 0,
@@ -3631,7 +3631,7 @@ for (var i57 = 1; i57 <= 50; i57++) {
 reg57b.setValue('r0', 9);
 var stale57 = 0;
 for (var j57 = 1; j57 <= 50; j57++) if (reg57b.getProperty('r' + j57).status === 'stale') stale57++;
-ok(stale57 === 50, 'stale cascade intact after transition-only propagation (BF-05 lock)');
+ok(stale57 === 50, 'stale cascade intact under full-BFS propagation (BF-05 lock; transition-only variant reverted, audit R4)');
 
 /* §58 Brute-force BF-04/09/10/11/12 (scheduler): not-applicable
  * inputs with no stored value refuse the run (no phantom
@@ -3818,6 +3818,205 @@ var s60 = SCHED.createScheduler(r60);
 var hostile60 = new Proxy({}, { get: function () { throw new Error('hostile'); } });
 ok(s60.traceFor(hostile60) === null && s60.traceFor(42) === null && s60.traceFor(null) === null,
   'traceFor returns null for non-string/hostile ids, never throws (R6 lock)');
+
+/* §61 External QA round (Gemini, PR #34 comment 2026-12-31) — parallel
+ * depicted solves in junction-head space; hostile-proxy writes return
+ * {ok:false}; registration refused mid-run; forged outputs behind
+ * n/a-no-value inputs re-staled on freshness refusal; strict stated
+ * parameters (glycol/minorK/bendK); overflow pipes warn and never
+ * fabricate a solved point; conversion absolutes; pump-curve ratio
+ * form at extremes; atomic multi-output writes incl. registry-level
+ * rejection and mid-run n/a outputs; baseline restore incarnation
+ * guard; registration rollback; freeze clamp at 0 vol%. */
+function tEdge61(id, a, pa, b, pb, lenM, dn) {
+  return { id: id, sizeDN: dn || 'DN50', floating: false, fromEl: a, fromPort: pa, toEl: b, toPort: pb,
+    points: [{ x: 0, y: 0 }, { x: lenM * 100, y: 0 }] };
+}
+var pts61 = [{ qM3h: 5, hM: 32 }, { qM3h: 15, hM: 28 }, { qM3h: 25, hM: 20 }];
+var eng61 = { curveSource: 'points', pumpCurvePoints: pts61, efficiency: 0.72 };
+var parItems61 = [
+  tEdge61('b1a', 'el10', 'out', 'el1', 'suction', 2.5), tEdge61('b1b', 'el1', 'discharge', 'el11', 'in', 2.5),
+  tEdge61('b2a', 'el10', 'out', 'el2', 'suction', 2.5), tEdge61('b2b', 'el2', 'discharge', 'el11', 'in', 2.5),
+  tEdge61('t1', 'el11', 'out', 'el4', 'in', 10), tEdge61('t2', 'el4', 'out', 'el10', 'in', 10)];
+var parEls61 = [
+  { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1', eng: eng61 },
+  { uid: 'el2', symbolId: 'centrifugal-pump', tag: 'P2', eng: { curveSource: 'points', pumpCurvePoints: pts61, efficiency: 0.72 } },
+  { uid: 'el4', symbolId: 'wye-strainer', tag: 'S' },
+  { uid: 'el10', symbolId: 'tee', tag: 'JS' }, { uid: 'el11', symbolId: 'tee', tag: 'JD' }];
+var qa1Res = SIM.computeSystem(parItems61, parEls61, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var qa1FlowSum = qa1Res.operatingPoint && qa1Res.operatingPoint.branchFlowsM3h ?
+  qa1Res.operatingPoint.branchFlowsM3h.reduce(function (a, f) { return a + f; }, 0) : NaN;
+ok(qa1Res.operatingPoint && qa1Res.operatingPoint.solved &&
+  Math.abs(qa1FlowSum - qa1Res.operatingPoint.flowM3h) <= Math.max(1e-3, qa1Res.operatingPoint.flowM3h * 1e-6),
+  'depicted parallel pumps solve in junction-head space, branch flows sum to trunk flow (QA #1 lock)');
+
+var reg61 = DEPS.createRegistry();
+reg61.registerProperty({ id: 'x', classification: 'input', dataType: 'any' });
+reg61.registerProperty({ id: 'o', classification: 'derived', dataType: 'any' });
+var pGpo61 = new Proxy({}, { getPrototypeOf: function () { throw new Error('gpo'); } });
+var pOk61 = new Proxy({}, { ownKeys: function () { throw new Error('ownKeys'); },
+  getOwnPropertyDescriptor: function () { return { enumerable: true, configurable: true }; } });
+var pGopd61 = new Proxy({}, { getOwnPropertyDescriptor: function () { throw new Error('gopd'); } });
+function noThrow61(fn) { try { return fn(); } catch (e) { return { ok: 'THREW', error: e.message }; } }
+var qa2a = noThrow61(function () { return reg61.validateValue('x', pGpo61); });
+var qa2b = noThrow61(function () { return reg61.setValue('x', pOk61); });
+var qa2c = noThrow61(function () { return reg61.setCalculatedValue('o', pGpo61, 'c'); });
+var qa2d = noThrow61(function () { return reg61.setCalculatedValue('o', 1, pOk61); });
+var qa2e = noThrow61(function () { return reg61.registerProperty({ id: 'pp61', classification: 'input', dataType: 'any', value: pGopd61 }); });
+var qa2f = noThrow61(function () { return reg61.registerProperty({ id: 'pp62', classification: 'input', dataType: 'any', ownerId: pGopd61 }); });
+ok(qa2a.ok === false && qa2b.ok === false && qa2c.ok === false && qa2d.ok === false && qa2e.ok === false && qa2f.ok === false &&
+  reg61.getProperty('pp61') === null && reg61.getProperty('pp62') === null,
+  'throwing-Proxy values/calculationIds/definitions return {ok:false}, never throw or store mangled {} (QA #2 lock)');
+
+var reg61b = reg58();
+reg61b.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+reg61b.registerProperty({ id: 'o1', classification: 'derived', dataType: 'number' });
+reg61b.registerProperty({ id: 'o2', classification: 'derived', dataType: 'number' });
+var s61b = SCHED.createScheduler(reg61b);
+var unregDuringRun61 = null;
+s61b.registerCalculation('c2', { inputs: ['a'], outputs: ['o2'], run: function (ctx) { return ctx.get('a') + 10; } });
+s61b.registerCalculation('c1', { inputs: ['a'], outputs: ['o1'], run: function (ctx) {
+  unregDuringRun61 = s61b.unregisterCalculation('c2'); return ctx.get('a') + 1; } });
+s61b.runAll();
+ok(unregDuringRun61 && unregDuringRun61.ok === false && /running/.test(unregDuringRun61.error || '') &&
+  s61b.listCalculations().length === 2 && reg61b.getValue('o2') === 11,
+  'unregister during a run is refused; the still-registered calc runs legitimately (QA #3 lock)');
+
+var reg61c = reg58();
+reg61c.registerProperty({ id: 'd1', classification: 'input', dataType: 'number', defaultValue: 5, status: 'not-applicable' });
+reg61c.registerProperty({ id: 'd2', classification: 'derived', dataType: 'number', dependsOn: ['d1'] });
+var s61c = SCHED.createScheduler(reg61c);
+s61c.registerCalculation('c2', { inputs: ['d1'], outputs: ['d2'], run: function (ctx) { return ctx.get('d1') * 2; } });
+reg61c.setCalculatedValue('d2', 777, 'c2');
+s61c.runAll();
+ok(reg61c.getProperty('d2').status === 'stale',
+  'forged valid output behind an n/a-no-value input is re-staled on freshness refusal (QA #4 lock)');
+
+var ccItems61 = [{ id: 'c1', sizeDN: 'DN50', floating: false, fromEl: 'el1', toEl: 'el2', points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] }];
+ok(SIM.computeConnections(ccItems61, { fluidId: 'ethylene-glycol', temperatureC: 20, glycolVolPct: '',
+    flowM3h: 10, scaleMmPerUnit: 10, defaultDiameterMm: 50 }).ok === false &&
+  SIM.computeConnections(ccItems61, Object.assign({}, topoBase12, { minorK: '' })).ok === false &&
+  SIM.computeConnections(ccItems61, Object.assign({}, topoBase12, { minorK: false })).ok === false &&
+  SIM.computeConnections(ccItems61, Object.assign({}, topoBase12, { bendK: -5 })).ok === false &&
+  SIM.computeConnections(ccItems61, Object.assign({}, topoBase12, { bendK: 'abc' })).ok === false,
+  "glycolVolPct:'' / minorK:''|false / bendK:-5|'abc' fail loudly, never coerce to 0 (QA #5/#9 lock)");
+
+var ccOver61 = SIM.computeConnections(
+  [{ id: 'c1', sizeDN: 'DN5', floating: false, fromEl: 'el1', toEl: 'el2', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }],
+  { fluidId: 'water', temperatureC: 20, flowM3h: 1e155, scaleMmPerUnit: 10, defaultDiameterMm: 50 });
+var endpoint61 = SIM.computeSystem(
+  [tEdge61('c1', 'el1', 'discharge', 'el2', 'in', 10), tEdge61('c2', 'el2', 'out', 'el1', 'suction', 10)],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P', eng: { curveSource: 'points', efficiency: 0.7,
+      pumpCurvePoints: [{ qM3h: 0, hM: 1e10 }, { qM3h: 1e155, hM: 0 }] } },
+   { uid: 'el2', symbolId: 'chiller', tag: 'CH' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var passiveTheta61 = SIM.computeSystem([
+    tEdge61('b1a', 'el10', 'out', 'el1', 'in', 1), tEdge61('b1b', 'el1', 'out', 'el11', 'in', 1),
+    tEdge61('b2a', 'el10', 'out', 'el2', 'in', 1), tEdge61('b2b', 'el2', 'out', 'el11', 'in', 1),
+    tEdge61('t1', 'el11', 'out', 'el10', 'in', 1)],
+  [{ uid: 'el1', symbolId: 'chiller', tag: 'C1', eng: { ratedFlowM3h: 1, ratedDpKpa: 1e10 } },
+   { uid: 'el2', symbolId: 'chiller', tag: 'C2', eng: { ratedFlowM3h: 1, ratedDpKpa: 1e10 } },
+   { uid: 'el10', symbolId: 'tee', tag: 'JS' }, { uid: 'el11', symbolId: 'tee', tag: 'JD' }],
+  Object.assign({}, topoBase12, { flowM3h: 1e15 }));
+ok(ccOver61.warnings.some(function (w) { return /could not be evaluated/.test(w); }) &&
+  endpoint61.operatingPoint && endpoint61.operatingPoint.solved === false &&
+  passiveTheta61.branchFlowsM3h === null &&
+  passiveTheta61.warnings.some(function (w) { return /cannot be determined/.test(w); }),
+  'overflow pipes warn + never fabricate a solved point; exhausted manual split warns and withholds branch flows (QA #6 lock)');
+
+ok(DEPS.convert(-500, '°C', '°C').ok === false && DEPS.convert(-1, 'K', 'K').ok === false &&
+  DEPS.convert(-500, '°F', '°F').ok === false && DEPS.convert(-273.15 - 5e-10, '°C', 'K').value === 0 &&
+  DEPS.convert(1e306, 'kW', 'MW').ok && DEPS.convert(1e306, 'kW', 'MW').value === 1e303 &&
+  DEPS.convert(1e308, '°F', '°C').ok && Number.isFinite(DEPS.convert(1e308, '°F', '°C').value) &&
+  DEPS.convert(1e-322, 'mm', 'cm').value > 0 &&
+  Math.abs(DEPS.convert(10, 'm³/h/√bar', 'gpm/√psi').value - 11.560992283536566) < 1e-9,
+  'same-unit below-absolute-zero refused; tolerance clamps onto 0 K; overflow-safe conversions; exact Kv factor (QA #7/QL lock)');
+
+var range61 = EQUIP.pumpCurveRange({ ratedHeadM: 50, shutoffRatio: 1 + 1e-12, ratedFlowM3h: 7.5858 });
+ok(range61 && EQUIP.pumpHeadAt({ ratedHeadM: 50, shutoffRatio: 1 + 1e-12, ratedFlowM3h: 7.5858 }, range61.maxQ) === 0 &&
+  EQUIP.pumpHeadAt({ ratedHeadM: 10, shutoffRatio: 1.25, ratedFlowM3h: 1e-200 }, 0) === 12.5 &&
+  EQUIP.pumpHeadAt({ ratedHeadM: 10, shutoffRatio: 1.25, ratedFlowM3h: 1e-200 }, 1e-200) === 10 &&
+  EQUIP.pumpHeadAt({ ratedHeadM: 10, shutoffRatio: 1.25, ratedFlowM3h: 1e200 }, 1e200) === 10 &&
+  EQUIP.pumpHeadAt({ ratedHeadM: 10, shutoffRatio: 1.25, ratedFlowM3h: 1e200 }, 0) === 12.5,
+  'parametric pump head in ratio form: endpoint ~0 at ratio→1, extreme rated flows exact (QA #8 lock)');
+
+var tiny61 = SIM.computeSystem(
+  [tEdge61('c1', 'el1', 'discharge', 'el2', 'in', 10), tEdge61('c2', 'el2', 'out', 'el1', 'suction', 10)],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P', eng: { ratedFlowM3h: 1e-8, ratedHeadM: 10, shutoffRatio: 1.25 } },
+   { uid: 'el2', symbolId: 'chiller', tag: 'CH' }],
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(tiny61.operatingPoint && tiny61.operatingPoint.solved === true &&
+  SIM.bendWeight([{ x: 0, y: 0 }, { x: 1e200, y: 0 }, { x: 1e200, y: 1e200 }]) === 1 &&
+  SIM.bendWeight([{ x: NaN, y: 0 }, { x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }]) === 1,
+  'tiny-flow (1e-8) operating point solves; bendWeight survives 1e200 coords and leading NaN points (QA #10/#11 lock)');
+
+var reg61d = reg58();
+reg61d.registerProperty({ id: 'x', classification: 'input', dataType: 'number', defaultValue: 1 });
+reg61d.registerProperty({ id: 'o1', classification: 'derived', dataType: 'number', dependsOn: ['x'] });
+reg61d.registerProperty({ id: 'o2', classification: 'derived', dataType: 'number' });
+var s61d = SCHED.createScheduler(reg61d);
+var realSetDeps61 = reg61d.setDependencies;
+reg61d.setDependencies = function (oid, deps) {
+  if (oid === 'o2') return { ok: false, error: 'forced failure for lock' };
+  return realSetDeps61(oid, deps);
+};
+var regFail61 = s61d.registerCalculation('cm', { inputs: ['x'], outputs: ['o1', 'o2'],
+  run: function () { return { o1: 1, o2: 2 }; } });
+reg61d.setDependencies = realSetDeps61;
+var regRetry61 = s61d.registerCalculation('cm2', { inputs: ['x'], outputs: ['o1', 'o2'],
+  run: function () { return { o1: 1, o2: 2 }; } });
+ok(regFail61.ok === false && JSON.stringify(reg61d.getProperty('o1').dependsOn) === '["x"]' &&
+  regRetry61.ok === true,
+  'failed multi-output registration rolls back dependency unions and baselines (QA #12 lock)');
+
+var reg61e = reg58();
+reg61e.registerProperty({ id: 'o1', classification: 'derived', dataType: 'any' });
+reg61e.registerProperty({ id: 'o2', classification: 'derived', dataType: 'any' });
+var s61e = SCHED.createScheduler(reg61e);
+var reads61 = 0;
+var evil61 = {};
+Object.defineProperty(evil61, 'o1', { enumerable: true, get: function () {
+  reads61++; return reads61 === 1 ? 42 : Promise.reject(new Error('sneaky')); } });
+s61e.registerCalculation('cm', { inputs: [], outputs: ['o1', 'o2'], run: function () { return evil61; } });
+s61e.runAll();
+ok(reads61 === 1 && reg61e.getProperty('o1').status === 'error',
+  'multi-output result values read exactly once — getter TOCTOU cannot smuggle a Promise (QA #13 lock)');
+
+var reg61f = reg58();
+reg61f.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+reg61f.registerProperty({ id: 'o1', classification: 'derived', dataType: 'number' });
+reg61f.registerProperty({ id: 'o2', classification: 'derived', dataType: 'number', constraints: { max: 10 } });
+reg61f.registerProperty({ id: 'o3', classification: 'derived', dataType: 'number' });
+var s61f = SCHED.createScheduler(reg61f);
+var stage61 = 1;
+s61f.registerCalculation('cm', { inputs: ['a'], outputs: ['o1', 'o2'], run: function () {
+  return stage61 === 1 ? { o1: 100, o2: 5 } : { o1: 999, o2: 50 }; } });
+s61f.registerCalculation('cna', { inputs: ['a'], outputs: ['o3'], run: function (ctx) {
+  reg61f.setStatus('o3', 'not-applicable'); return 50; } });
+s61f.runAll();
+stage61 = 2; reg61f.setValue('a', 2); s61f.runAll();
+var trace61 = s61f.traceFor('o2');
+ok(reg61f.getValue('o1') === 100 && reg61f.getProperty('o1').status === 'error' &&
+  reg61f.getValue('o2') === 5 && (!trace61 || !trace61.outputs || trace61.outputs.o1 === undefined) &&
+  reg61f.getProperty('o3').status === 'not-applicable',
+  'registry-level rejection writes NOTHING (atomic block, clean trace); mid-run n/a output refusal holds (QA #14/#15 lock)');
+
+var reg61g = reg58();
+reg61g.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 1 });
+reg61g.registerProperty({ id: 'c', classification: 'input', dataType: 'number', defaultValue: 1 });
+reg61g.registerProperty({ id: 'o', classification: 'derived', dataType: 'number', dependsOn: ['a'] });
+var s61g = SCHED.createScheduler(reg61g);
+s61g.registerCalculation('calc1', { inputs: ['a'], outputs: ['o'], run: function (ctx) { return ctx.get('a'); } });
+reg61g.unregisterProperty('o');
+reg61g.registerProperty({ id: 'o', classification: 'derived', dataType: 'number', dependsOn: ['c'] });
+s61g.unregisterCalculation('calc1');
+var eg61 = FLUIDS.properties('ethylene-glycol', { temperatureC: 0, concentration: 0 });
+ok(JSON.stringify(reg61g.getProperty('o').dependsOn) === '["c"]' &&
+  eg61.ok && eg61.freezingPointC === 0 &&
+  CALC.pipeVelocity(100, 1e160) > 0 && CALC.reynolds(100, 1e160, 998, 0.001) > 0 &&
+  SIM.computeConnections([{ id: 'c1', floating: false, fromEl: 'el1', toEl: 'el2', points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] }],
+    { fluidId: 'water', temperatureC: 20, flowM3h: 10, scaleMmPerUnit: 10, defaultDiameterMm: Infinity }).computedCount === 1,
+  'stale baseline cannot clobber a re-registered property; EG 0vol% freezes at 0; huge-diameter velocity/reynolds nonzero; Infinity default diameter falls back (QA #16/#17/QL lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

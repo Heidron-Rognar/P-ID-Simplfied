@@ -132,6 +132,11 @@
     }
     var dT = (tempC + 273.15) - model.TbaseK, dx = massFrac - model.xbase;
     var freezeC = melinderPoly(model.freeze, 0, dx);
+    /* QA round: the EG freeze polynomial extrapolated to 0 vol%
+     * returns +0.000285 °C, rejecting liquid water-range states such
+     * as T=0 °C at 0 vol%. Pure water freezes at 0 °C and aqueous
+     * glycol never freezes above it — clamp the fit at 0. */
+    if (massFrac === 0 || freezeC > 0) freezeC = 0;
     if (tempC < freezeC) {
       return { ok: false, error: fluid.name + ' is below its freezing point (' + freezeC.toFixed(1) +
         ' °C at this concentration) — slush/ice, no liquid properties.' };
