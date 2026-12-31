@@ -3342,6 +3342,31 @@ ok(Math.abs(orif46.orificeTapK - 40.31) < 0.05 && Math.abs(orif46.permanentLossR
   Math.abs(orif46.kFactor - 29.45) < 0.06,
   'orifice tap/permanent K at beta=0.5 match hand calculation from ISO 5167 form (R25 lock)');
 
+/* §47 Audit R26 golden tests — published worked examples (expected
+ * values come from the sources, fetched 2026-12-31, tolerances set
+ * BEFORE running):
+ *  - 300 L/min water, 100 m x 50 mm commercial steel: v=2.55 m/s,
+ *    Re=126,800, Colebrook f=0.02135, dp=1.38 bar (Proxom worked ex.)
+ *  - Moody/Haaland table at Re=1e5: smooth 0.0180, e/D 1e-4/1e-3/1e-2
+ *    -> 0.0185/0.0222/0.0385; fluids-library HAALAND(1e5, eD) digits
+ *    0.0182651 / 0.0385385.
+ *  - HVAC 500 rule: 100 GPM x 10F = 500,000 BTU/h (146.54 kW). */
+var gold47 = CALC.pipePressureDrop({ flowM3h: 18, diameterMm: 50, lengthM: 100, density: 998.2,
+  dynamicViscosity: 0.001002, minorK: 0, roughnessMm: 0.045 });
+function within47(x, e, rel) { return Math.abs(x - e) <= rel * Math.abs(e); }
+ok(within47(gold47.velocityMps, 2.55, 0.01) && within47(gold47.reynolds, 126800, 0.015) &&
+  within47(gold47.frictionFactor, 0.02135, 0.02) && within47(gold47.pressureDropPa, 138000, 0.025),
+  'published worked example reproduces: v/Re/f/dp (R26 golden lock)');
+ok(within47(CALC.frictionFactor(100000, 100, 0), 0.0180, 0.02) &&
+  within47(CALC.frictionFactor(100000, 100, 0.1), 0.0222, 0.02) &&
+  within47(CALC.frictionFactor(100000, 100, 0.01), 0.0182651, 0.002) &&
+  within47(CALC.frictionFactor(100000, 100, 1.0), 0.0385385, 0.002),
+  'Haaland matches published table + library digits at Re=1e5 (R26 golden lock)');
+var props47 = FLUIDS.properties('water', { temperatureC: 10 });
+var kw47 = (100 / 4.40287) / 3600 * props47.densityKgM3 * props47.cpJkgK * (10 * 5 / 9) / 1000;
+ok(within47(kw47, 146.536, 0.015),
+  '500-rule golden: 100 GPM x 10F through our property chain = 500,000 BTU/h within 1.5% (R26 golden lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
