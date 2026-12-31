@@ -124,3 +124,26 @@ lock (test-logic section) → commit. Read before modifying the registry.
   `String(...)` (identical output for strings). Public APIs never
   throw on malformed input. (Fuzz: ~2,900 garbage checks + 600-op
   model invariants, all held.)
+
+## Tertiary audit batch 2 (2026-12-31, §12b)
+
+- **SMALL-01 Null-prototype ids/units threw TypeError.** Symptom:
+  `convert`/`getValueIn`/`setValue`/`registerProperty` with
+  `Object.create(null)` units threw (bare `String()` throws on
+  null-prototype objects); a listener throwing one broke dispatch
+  for later listeners. Extension found while fixing: a listener
+  throwing an object whose `message` getter throws escaped into the
+  mutating caller and aborted the queue (error recording read
+  `e.message` inside the catch). Fix: `safeLabel()` at every error
+  site; `safeErrorMessage()` wraps message extraction; dispatch
+  continues and records `<object>` / `<unreadable error>`. Assumption
+  A36 wording updated. Test lock: §12b. Commit: this commit.
+- **SMALL-04 Metric flow coefficient missing; rps/Hz confusion.**
+  Symptom: no `m³/h/√bar` unit existed (only US `gpm/√psi`), so
+  Kv→Cv conversion was impossible; `rps`→`Hz` looked like a gap.
+  Fix: `m³/h/√bar` added (`flow-coefficient` dimension, factor
+  11.559837 = 4.40287/√0.1450377 vs `gpm/√psi`). rps↔Hz stays an
+  explicit dimension mismatch by design (F-07: revolutions ≠
+  cycles; a shaft-speed module may equate them explicitly, the
+  registry must not guess) — comment added at the factor table.
+  Test lock: §12b round-trip + mismatch. Commit: this commit.

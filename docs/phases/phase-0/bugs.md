@@ -32,3 +32,77 @@ each was fixed. Read before touching editor duplicate/undo/load paths.
   Phase 4 — load **must** clear, never just mark stale.
 - **B0-7 No port-property id scheme.** Ports have no property ids yet
   (`Research.md` names this the first next step — Phase 4 naming).
+
+## Tertiary audit batch 2 (2026-12-31, §12b) — Gemini report items
+
+- **CRIT-06 / SEMI-02 `loadJSON` junk numerics + reference aliasing.**
+  Symptom: file values `x:null, y:'abc', w:'wide', h:NaN` were stored
+  verbatim; `eng` objects and unknown extension fields were stored
+  by reference (mutating the source object after load mutated the
+  drawing); `toJSON()` returned live arrays (pushing to the result
+  grew the drawing). Cause: raw `x: e.x` copies, `w: e.w || 80`
+  truthiness, `el.eng = e.eng`, shallow `copyUnknownFields`, live
+  references in `toJSON`. Fix: finite-number sanitisation for
+  x/y/w/h/ports (existing house style), `snapRotation()`, port dir
+  whitelist (N/E/S/W), `deepCopyValue()` (JSON round-trip; editor
+  state is JSON-safe — undo snapshots already rely on it) for eng,
+  unknown fields and `toJSON` output. Test lock: §12b.
+  Commit: this commit.
+- **SEMI-06 Dimension anchor segment overflow.** Symptom: an anchor
+  with `segment: 9` on a 2-segment route silently detached to the
+  stored coordinates (no crash — verified by probe). Fix:
+  `_resolveDimensionPoint` clamps the segment to the last segment
+  and persists the clamp, so the anchor stays attached and saved
+  files self-heal. Test lock: §12b (real pump→chiller route).
+  Commit: this commit.
+- **SEMI-03 Arbitrary-angle rotation silently wrong.** Symptom: a
+  hand-edited `rotation: 45` rendered rotated (SVG transform) but
+  `portWorld` returned the unrotated offset and `rotateDir`
+  returned `undefined`, so connections routed to wrong points. The
+  UI only offers 0/90/180/270 (app.js dropdown) and Manhattan
+  routing is quarter-turn by design. Fix: `snapRotation()` at load;
+  nearest-quarter-turn snapping + non-finite guards in
+  `rotateDir`/`rotatePoint`. Test lock: §12b. Commit: this commit.
+- **SEMI-01 Palette HTML injection surface + no CSP.** Symptom:
+  palette built symbol names into `innerHTML` unescaped (latent —
+  library data is authored in-repo); `_headers` carried no CSP.
+  Fix: `escapeHtml(s.name)` in `buildPalette`; `_headers` gains CSP
+  (`script-src 'self'` — verified against sources: no inline
+  handlers, no `eval`, no external fetches in js/ or index.html;
+  NOT browser-tested in the sandbox — check console on first
+  deploy) plus nosniff/framing/referrer/permissions headers.
+  Commit: this commit.
+- **SEMI-08 Pump-curve editor silent reject.** Symptom:
+  `pcSavePoints` dropped invalid curve points with no feedback
+  (the input just snapped back). Fix: `setStatus(...)` states the
+  rules (flow ≥ 0, head ≥ 0, one head per flow value) and that the
+  previous curve was kept. App-layer only — no headless lock;
+  verified by code read (labelled unverified per the no-promises
+  rule). Commit: this commit.
+- **SMALL-06 `tintWhite` colour parsing.** Symptom: `#fff` tinted
+  to `#e0e2ff`, `rgb(200,0,0)` to `#e0e0e0` (parseInt accidents).
+  Fix: `#rgb` expansion, `#rrggbb`, `rgb()` parsing; unparseable
+  colours returned unchanged instead of silently greying.
+  Test lock: §12b. Commit: this commit.
+- **SMALL-07 Whole repo was the web root.** Symptom:
+  `assets.directory = "."` published docs/tests/tools/assets
+  sources and ZIPs. Fix: `public-assets/` allowlist (index.html,
+  _headers, css/, js/) byte-copied from sources, locked by the §12b
+  sync test; `_headers` sets no-cache HTML + 1 h/SWR for css/js
+  (relying on `?v=` busting). See `docs/phase-0-deploy.md`. The
+  deploy itself was not run from the sandbox. Commit: this commit.
+- **CRIT-07 (app half) Sim items never carried connection system.**
+  Symptom: `refreshLiveSim` built sim items without `system`, so
+  the batch-1 electrical skip in `computeConnections` had nothing
+  to key on from the app. Fix: `system: c.system` pass-through.
+  Commit: this commit. (Hydraulics half: phase-5 bugs.md.)
+- **SEMI-07 Dependencies/graph unwired; sim-bar state not
+  persisted.** Verified as stated — already tracked as B0-5/B0-6
+  (Phase 4 adoption). No change this batch; audit loop closed by
+  reference.
+- **SEMI-04 Micro-jog double-count: REFUTED by probe.** Two facing
+  ports 30 px apart route to 2 straight points (simplify collapses
+  the collinear stubs crossing each other); `bendWeight = 0`. No
+  phantom bends in the aligned case. (Related: non-finite route
+  points yield 0 bends silently in `bendWeight` — app inputs are
+  editor-routed finite points; noted, not changed.)

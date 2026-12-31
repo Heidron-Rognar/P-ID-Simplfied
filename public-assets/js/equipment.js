@@ -1,0 +1,315 @@
+/* Engineering component data — first data inside the symbols (Phase 1-2).
+ *
+ * Pure and DOM-free (window.PID_EQUIPMENT / module.exports). A component
+ * TYPE (chiller, pump, cooling tower, FCU, AHU, ACU, heat exchanger,
+ * valves, strainer, accessories) carries rated/default engineering data
+ * and a calculation kind. Types auto-match placed symbols where a curated
+ * or imported symbol represents them, and can be assigned explicitly to
+ * any placed element (element.engType, with per-instance overrides in
+ * element.eng) — engineering identity is structured data, independent of
+ * the artwork. All formulas/assumptions are registered in Formula.md and
+ * Assumptions.md; keep them in sync (AGENTS.md §4).
+ *
+ * Defaults below are typical catalogue-class starting values, editable per
+ * placed instance in the inspector. They are starting points for
+ * engineering review, not vendor data for a specific model.
+ */
+(function (global) {
+  'use strict';
+
+  var G = 9.80665;               // gravitational acceleration, m/s2
+  var ORIFICE_CD = 0.61;         // sharp-edged orifice discharge coefficient [-]
+  var GPM_PER_M3H = 4.40287;     // US gal/min per m3/h
+  var PA_PER_PSI = 6894.757;
+
+  function F(key, label, unit) { return { key: key, label: label, unit: unit }; }
+
+  var TYPES = [
+    { id: 'chiller', label: 'Chiller', kind: 'rated-dp',
+      matchSymbols: ['chiller'],
+      fields: [F('capacityKw', 'Rated cooling capacity', 'kW'), F('ratedFlowM3h', 'Rated flow', 'm³/h'),
+               F('ratedDpKpa', 'Rated pressure drop (evaporator)', 'kPa'), F('cop', 'Rated COP', '—')],
+      defaults: { capacityKw: 350, ratedFlowM3h: 50, ratedDpKpa: 50, cop: 5.0 } },
+    { id: 'pump-centrifugal', label: 'Pump (centrifugal)', kind: 'pump-curve',
+      matchSymbols: ['centrifugal-pump'],
+      fields: [F('ratedFlowM3h', 'Rated flow', 'm³/h'), F('ratedHeadM', 'Rated head', 'm'),
+               F('shutoffRatio', 'Shutoff / rated head', '—'), F('efficiency', 'Efficiency at duty (assumed const.)', '—')],
+      defaults: { ratedFlowM3h: 20, ratedHeadM: 35, shutoffRatio: 1.25, efficiency: 0.65,
+        curveSource: 'parametric', pumpCurvePoints: [], curveLabel: '' } },
+    { id: 'pump-pd', label: 'Pump (positive displacement)', kind: 'pump-pd',
+      matchSymbols: ['pd-pump', 'gear-pump', 'screw-pump', 'diaphragm-pump', 'reciprocating-pump'],
+      fields: [F('ratedFlowM3h', 'Rated flow', 'm³/h'), F('ratedPressureRiseKpa', 'Rated pressure rise', 'kPa'),
+               F('efficiency', 'Efficiency (assumed const.)', '—')],
+      defaults: { ratedFlowM3h: 10, ratedPressureRiseKpa: 400, efficiency: 0.7 } },
+    { id: 'cooling-tower', label: 'Cooling tower', kind: 'rated-dp',
+      matchSymbols: [], matchName: /cooling tower/i,
+      fields: [F('heatRejectionKw', 'Rated heat rejection', 'kW'), F('ratedFlowM3h', 'Rated water flow', 'm³/h'),
+               F('ratedDpKpa', 'Rated pressure drop (spray system)', 'kPa'), F('fanPowerKw', 'Fan power', 'kW')],
+      defaults: { heatRejectionKw: 500, ratedFlowM3h: 60, ratedDpKpa: 40, fanPowerKw: 15 } },
+    { id: 'fcu', label: 'Fan coil unit (FCU)', kind: 'rated-dp',
+      matchSymbols: ['fan-coil-unit'],
+      fields: [F('capacityKw', 'Rated cooling capacity', 'kW'), F('ratedFlowM3h', 'Rated water flow', 'm³/h'),
+               F('ratedDpKpa', 'Rated coil pressure drop', 'kPa'), F('airFlowM3h', 'Rated air flow', 'm³/h')],
+      defaults: { capacityKw: 5, ratedFlowM3h: 0.9, ratedDpKpa: 30, airFlowM3h: 600 } },
+    { id: 'ahu', label: 'Air handling unit (AHU)', kind: 'rated-dp',
+      matchSymbols: ['air-handling-unit'],
+      fields: [F('capacityKw', 'Rated coil capacity', 'kW'), F('ratedFlowM3h', 'Rated water flow', 'm³/h'),
+               F('ratedDpKpa', 'Rated coil pressure drop', 'kPa'), F('airFlowM3h', 'Rated air flow', 'm³/h')],
+      defaults: { capacityKw: 50, ratedFlowM3h: 8, ratedDpKpa: 50, airFlowM3h: 5000 } },
+    { id: 'acu', label: 'Air conditioning unit (ACU)', kind: 'rated-dp',
+      matchSymbols: ['air-conditioning-unit'],
+      fields: [F('capacityKw', 'Rated cooling capacity', 'kW'), F('ratedFlowM3h', 'Rated flow (hydronic variant)', 'm³/h'),
+               F('ratedDpKpa', 'Rated pressure drop (hydronic variant)', 'kPa'), F('cop', 'Rated COP', '—')],
+      defaults: { capacityKw: 10, ratedFlowM3h: 3, ratedDpKpa: 25, cop: 3.2 } },
+    { id: 'heat-exchanger', label: 'Heat exchanger / coil', kind: 'rated-dp',
+      matchSymbols: ['heat-exchanger', 'plate-heat-exchanger', 'air-cooler'],
+      fields: [F('ratedFlowM3h', 'Rated flow (one side)', 'm³/h'), F('ratedDpKpa', 'Rated pressure drop (one side)', 'kPa')],
+      defaults: { ratedFlowM3h: 10, ratedDpKpa: 30 } },
+    { id: 'valve-gate', label: 'Valve — gate type', kind: 'k-factor',
+      matchSymbols: ['gate-valve', 'motor-valve'],
+      fields: [F('kFactor', 'Loss coefficient K (fully open)', '—')], defaults: { kFactor: 0.15 } },
+    { id: 'valve-globe', label: 'Valve — globe type', kind: 'k-factor',
+      matchSymbols: ['globe-valve'],
+      fields: [F('kFactor', 'Loss coefficient K (fully open)', '—')], defaults: { kFactor: 10 } },
+    { id: 'valve-ball', label: 'Valve — ball type', kind: 'k-factor',
+      matchSymbols: ['ball-valve'],
+      fields: [F('kFactor', 'Loss coefficient K (fully open)', '—')], defaults: { kFactor: 0.05 } },
+    { id: 'valve-butterfly', label: 'Valve — butterfly', kind: 'k-factor',
+      matchSymbols: ['butterfly-valve'],
+      fields: [F('kFactor', 'Loss coefficient K (fully open)', '—')], defaults: { kFactor: 0.3 } },
+    { id: 'valve-check', label: 'Valve — check (non-return)', kind: 'k-factor',
+      matchSymbols: ['check-valve', 'swing-check-valve', 'dual-plate-check-valve', 'lift-check-valve'],
+      fields: [F('kFactor', 'Loss coefficient K (fully open)', '—')], defaults: { kFactor: 2.0 } },
+    { id: 'valve-generic', label: 'Valve — generic', kind: 'k-factor',
+      matchSymbols: ['plug-valve', 'diaphragm-valve', 'solenoid-valve', 'three-way-valve'],
+      fields: [F('kFactor', 'Loss coefficient K (fully open)', '—')], defaults: { kFactor: 1.0 } },
+    { id: 'valve-control', label: 'Control valve', kind: 'control-valve',
+      matchSymbols: ['control-valve'],
+      fields: [F('cv', 'Flow coefficient Cv (US)', 'gpm/√psi')], defaults: { cv: 25 } },
+    { id: 'strainer', label: 'Strainer (clean)', kind: 'k-factor',
+      matchSymbols: ['wye-strainer', 'filter'], matchName: /strainer/i,
+      fields: [F('kFactor', 'Loss coefficient K (clean)', '—')], defaults: { kFactor: 3 } },
+    { id: 'elbow', label: 'Elbow 90° (flanged)', kind: 'k-factor',
+      matchSymbols: ['elbow'],
+      fields: [F('kFactor', 'Loss coefficient K', '—')], defaults: { kFactor: 0.3 } },
+    { id: 'tee', label: 'Tee (branch path)', kind: 'k-factor',
+      matchSymbols: ['tee'],
+      fields: [F('kFactor', 'Loss coefficient K (branch path)', '—'), F('runKFactor', 'Loss coefficient K (run through)', '—')],
+      defaults: { kFactor: 1.5, runKFactor: 0.5 } },
+    { id: 'reducer', label: 'Reducer / expander', kind: 'k-factor',
+      matchSymbols: ['reducer'],
+      fields: [F('kFactor', 'Loss coefficient K', '—')], defaults: { kFactor: 0.5 } },
+    { id: 'orifice-plate', label: 'Orifice plate', kind: 'orifice',
+      matchSymbols: ['orifice-plate', 'flow-meter'],
+      fields: [F('betaRatio', 'Diameter ratio β = d/D', '—')], defaults: { betaRatio: 0.5 } }
+  ];
+
+  function byId(id) {
+    for (var i = 0; i < TYPES.length; i++) if (TYPES[i].id === id) return TYPES[i];
+    return null;
+  }
+
+  /* Resolve the component type for a placed element:
+   * explicit el.engType ('none' => null) wins; otherwise auto-match by
+   * symbolId, then by symbol name. `el` may carry symbolName for the
+   * keyword rules (the shell passes it from the library). */
+  function resolveTypeId(el) {
+    if (!el) return null;
+    if (el.engType === 'none') return null;
+    if (el.engType && byId(el.engType)) return el.engType;
+    for (var i = 0; i < TYPES.length; i++) {
+      if (TYPES[i].matchSymbols.indexOf(el.symbolId) >= 0) return TYPES[i].id;
+    }
+    var name = el.symbolName || '';
+    for (var j = 0; j < TYPES.length; j++) {
+      if (TYPES[j].matchName && TYPES[j].matchName.test(name)) return TYPES[j].id;
+    }
+    return null;
+  }
+
+  /* User-depicted pump curves (v1): a centrifugal pump's head curve can
+   * come from (a) the parametric rated-point model ('parametric', the
+   * fallback for pumps without their own datasheet curve), (b) points the
+   * user plots/types themselves ('points', stored per instance as
+   * eng.pumpCurvePoints = [{qM3h, hM}, ...] in canonical m³/h and m), or
+   * (c) 'none' (no curve — manual-flow mode only). Depicted curves are
+   * piecewise-linearly interpolated and NEVER extrapolated (Formula.md
+   * F14; Assumptions.md A25–A28). eng.curveLabel is free-text provenance
+   * (speed/trim as depicted), stored but not used in calculations in v1. */
+  function cleanPumpCurvePoints(raw) {
+    if (!Array.isArray(raw)) return null;
+    var pts = [];
+    for (var i = 0; i < raw.length; i++) {
+      var p = raw[i];
+      if (!p || typeof p !== 'object') return null;
+      var q = num(p.qM3h != null ? p.qM3h : p.q), h = num(p.hM != null ? p.hM : p.h);
+      if (q == null || h == null || q < 0 || h < 0) return null;
+      pts.push({ qM3h: q, hM: h });
+    }
+    pts.sort(function (a, b) { return a.qM3h - b.qM3h; });
+    var out = [];
+    for (var j = 0; j < pts.length; j++) {
+      var last = out[out.length - 1];
+      if (last && last.qM3h === pts[j].qM3h) {
+        if (last.hM !== pts[j].hM) return null; /* same flow, two heads: ambiguous */
+        continue;
+      }
+      out.push(pts[j]);
+    }
+    return out;
+  }
+
+  /* Strict form for calculation: at least 2 points with distinct flows. */
+  function sanitizePumpCurve(raw) {
+    var pts = cleanPumpCurvePoints(raw);
+    return pts && pts.length >= 2 ? pts : null;
+  }
+
+  function pumpCurveProblem(values) {
+    if (!values) return 'pump data not set';
+    var src = values.curveSource || 'parametric';
+    if (src === 'none') return 'no pump curve set (curve source: none)';
+    if (src === 'points') {
+      return sanitizePumpCurve(values.pumpCurvePoints) ? null
+        : 'depicted pump curve needs at least 2 valid points with distinct flows (Q ≥ 0, H ≥ 0)';
+    }
+    if (src !== 'parametric') return 'unknown pump curve source "' + src + '"';
+    var rQ = num(values.ratedFlowM3h), rH = num(values.ratedHeadM), ratio = num(values.shutoffRatio);
+    if (!(rQ > 0) || !(rH > 0) || !(ratio >= 1)) {
+      return 'parametric pump curve needs rated flow > 0, rated head > 0 and shutoff ratio ≥ 1';
+    }
+    return null;
+  }
+
+  function pumpCurveRange(values) {
+    if (pumpCurveProblem(values)) return null;
+    var src = values.curveSource || 'parametric';
+    if (src === 'points') {
+      var pts = sanitizePumpCurve(values.pumpCurvePoints);
+      return { minQ: pts[0].qM3h, maxQ: pts[pts.length - 1].qM3h, source: src };
+    }
+    var ratio = num(values.shutoffRatio);
+    return { minQ: 0, source: src,
+      maxQ: ratio > 1 ? num(values.ratedFlowM3h) * Math.sqrt(ratio / (ratio - 1)) : Infinity };
+  }
+
+  /* Head [m] at flow Q [m³/h] from the selected curve source, or null
+   * when outside the available/depicted range (no extrapolation). */
+  function pumpHeadAt(values, Q) {
+    Q = num(Q);
+    if (Q == null || Q < 0 || pumpCurveProblem(values)) return null;
+    var src = values.curveSource || 'parametric';
+    if (src === 'points') {
+      var pts = sanitizePumpCurve(values.pumpCurvePoints);
+      if (Q < pts[0].qM3h || Q > pts[pts.length - 1].qM3h) return null;
+      for (var i = 0; i < pts.length - 1; i++) {
+        if (Q <= pts[i + 1].qM3h) {
+          var a = pts[i], b = pts[i + 1];
+          return a.hM + (b.hM - a.hM) * (Q - a.qM3h) / (b.qM3h - a.qM3h);
+        }
+      }
+      return pts[pts.length - 1].hM;
+    }
+    var rH = num(values.ratedHeadM), ratio = num(values.shutoffRatio), rQ = num(values.ratedFlowM3h);
+    var h0 = ratio * rH, curveK = (h0 - rH) / (rQ * rQ);
+    var head = h0 - curveK * Q * Q;
+    return head >= 0 ? head : null;
+  }
+
+  function valuesFor(el) {
+    var type = byId(resolveTypeId(el));
+    if (!type) return null;
+    var values = {};
+    Object.keys(type.defaults).forEach(function (k) { values[k] = type.defaults[k]; });
+    if (el.eng) Object.keys(el.eng).forEach(function (k) {
+      var v = el.eng[k];
+      if (Object.prototype.hasOwnProperty.call(type.defaults, k) && typeof v === 'number' && Number.isFinite(v)) values[k] = v;
+    });
+    if (type.id === 'pump-centrifugal') {
+      var src = el.eng && el.eng.curveSource;
+      values.curveSource = (src === 'points' || src === 'none' || src === 'parametric') ? src : 'parametric';
+      var pts = cleanPumpCurvePoints(el.eng && el.eng.pumpCurvePoints);
+      values.pumpCurvePoints = pts ? pts.map(function (p) { return { qM3h: p.qM3h, hM: p.hM }; }) : [];
+      values.curveLabel = el.eng && typeof el.eng.curveLabel === 'string' ? el.eng.curveLabel.slice(0, 80) : '';
+    }
+    return { type: type, values: values };
+  }
+
+  function skipped(reason) { return { skipped: true, skipReason: reason }; }
+  function num(v) { var n = +v; return Number.isFinite(n) ? n : null; }
+
+  /* evaluateComponent(typeId, values, ctx) — ctx: {flowM3h, densityKgM3,
+   * velocityMps|null}. Returns pressureDropPa for losses, or for pumps
+   * headM + pressureRisePa + shaftPowerKw; rated kinds also flowRatio.
+   * Formulas: see Formula.md (F6–F12). */
+  function evaluateComponent(typeId, values, ctx) {
+    var type = byId(typeId);
+    if (!type) return skipped('unknown component type');
+    values = values || {};
+    ctx = ctx || {};
+    var Q = num(ctx.flowM3h), rho = num(ctx.densityKgM3), v = ctx.velocityMps == null ? null : num(ctx.velocityMps);
+    if (!(Q > 0) || !(rho > 0)) return skipped('simulation flow/density not set');
+    if (type.kind === 'rated-dp') {
+      var ratedQ = num(values.ratedFlowM3h), ratedDp = num(values.ratedDpKpa);
+      if (!(ratedQ > 0) || !(ratedDp >= 0)) return skipped('rated flow / pressure drop not set');
+      return { kind: type.kind, pressureDropPa: ratedDp * 1000 * Math.pow(Q / ratedQ, 2),
+        flowRatio: Q / ratedQ };
+    }
+    if (type.kind === 'k-factor' || type.kind === 'orifice') {
+      var K;
+      if (type.kind === 'orifice') {
+        var beta = num(values.betaRatio);
+        if (!(beta > 0 && beta < 1)) return skipped('orifice β must be between 0 and 1');
+        K = (1 - Math.pow(beta, 4)) / (ORIFICE_CD * ORIFICE_CD * Math.pow(beta, 4));
+      } else {
+        K = num(values.kFactor);
+        if (!(K >= 0)) return skipped('K factor not set');
+      }
+      if (v == null || !(v >= 0)) return skipped('no adjacent completed pipe to take velocity from');
+      return { kind: type.kind, kFactor: K, pressureDropPa: K * rho * v * v / 2 };
+    }
+    if (type.kind === 'control-valve') {
+      var cv = num(values.cv);
+      if (!(cv > 0)) return skipped('Cv not set');
+      var qGpm = Q * GPM_PER_M3H;
+      var sg = rho / 1000;
+      var dpPa = sg * Math.pow(qGpm / cv, 2) * PA_PER_PSI;
+      var equivK = v != null && v > 0 ? dpPa / (rho * v * v / 2) : null;
+      return { kind: type.kind, pressureDropPa: dpPa, kFactor: equivK };
+    }
+    if (type.kind === 'pump-curve') {
+      var eta = num(values.efficiency);
+      if (!(eta > 0 && eta <= 1)) return skipped('pump efficiency (0–1] required');
+      var problem = pumpCurveProblem(values);
+      if (problem) return skipped(problem);
+      var src = values.curveSource || 'parametric';
+      var headM = pumpHeadAt(values, Q);
+      if (headM == null || !(headM > 0)) {
+        return skipped(src === 'points'
+          ? 'operating flow is outside the depicted pump curve range — no extrapolation (see Formula.md F14)'
+          : 'operating flow is outside the pump curve (head ≤ 0)');
+      }
+      var risePa = rho * G * headM;
+      return { kind: type.kind, curveSource: src, headM: headM, pressureRisePa: risePa,
+        shaftPowerKw: (Q / 3600) * risePa / eta / 1000,
+        flowRatio: src === 'parametric' ? Q / num(values.ratedFlowM3h) : null };
+    }
+    if (type.kind === 'pump-pd') {
+      var pdRise = num(values.ratedPressureRiseKpa), pdEta = num(values.efficiency);
+      if (!(pdRise > 0) || !(pdEta > 0 && pdEta <= 1)) return skipped('PD pump rise/efficiency not set');
+      var pdPa = pdRise * 1000;
+      return { kind: type.kind, pressureRisePa: pdPa, headM: pdPa / (rho * G),
+        shaftPowerKw: (Q / 3600) * pdPa / pdEta / 1000,
+        flowRatio: num(values.ratedFlowM3h) > 0 ? Q / num(values.ratedFlowM3h) : null };
+    }
+    return skipped('unsupported component kind');
+  }
+
+  var api = { TYPES: TYPES, byId: byId, resolveTypeId: resolveTypeId, valuesFor: valuesFor,
+    evaluateComponent: evaluateComponent, cleanPumpCurvePoints: cleanPumpCurvePoints,
+    sanitizePumpCurve: sanitizePumpCurve, pumpCurveProblem: pumpCurveProblem,
+    pumpCurveRange: pumpCurveRange, pumpHeadAt: pumpHeadAt,
+    ORIFICE_CD: ORIFICE_CD, G: G };
+  global.PID_EQUIPMENT = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

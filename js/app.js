@@ -81,7 +81,7 @@
           '<defs><linearGradient id="' + paletteGradientId + '" x1="0%" y1="0%" x2="0%" y2="100%">' +
             '<stop offset="0%" stop-color="' + themeSolidSecondary + '"/><stop offset="100%" stop-color="' + themeSolid + '"/>' +
           '</linearGradient></defs>' + themedSymbol + '</svg>' +
-        '<span>' + s.name + '</span>';
+        '<span>' + escapeHtml(s.name) + '</span>';
       item.addEventListener('dragstart', function (e) {
         e.dataTransfer.setData('application/x-pid-symbol', s.id);
         e.dataTransfer.setData('text/plain', s.id);
@@ -213,7 +213,7 @@
     if (!simLive) return;
     var scaleDefault = !(Number.isFinite(+editor.scaleMmPerUnit) && +editor.scaleMmPerUnit > 0);
     var items = editor.connections.map(function (c) {
-      return { id: c.id, sizeDN: c.sizeDN, floating: !c.toEl, fromEl: c.fromEl, toEl: c.toEl,
+      return { id: c.id, sizeDN: c.sizeDN, floating: !c.toEl, fromEl: c.fromEl, toEl: c.toEl, system: c.system,
         fromPort: c.fromPort, toPort: c.toPort, points: editor.connectionPoints(c) };
     });
     var simElements = editor.elements.map(function (el) {
@@ -567,7 +567,10 @@
       };
       var pcSavePoints = function (pts) {
         var cleaned = window.PID_EQUIPMENT.cleanPumpCurvePoints(pts);
-        if (!cleaned) { renderInspector(); return; }
+        if (!cleaned) {
+          setStatus('Pump curve points rejected — every point needs flow ≥ 0 and head ≥ 0 (finite numbers), with one head per flow value. Previous curve kept.');
+          renderInspector(); return;
+        }
         editor.pushUndo();
         if (!el.eng) el.eng = {};
         el.eng.curveSource = 'points';

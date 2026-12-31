@@ -15,12 +15,15 @@
     var order = ['N', 'E', 'S', 'W'];
     var i = order.indexOf(dir);
     if (i < 0) return dir;
-    return order[(i + ((rot / 90) % 4 + 4) % 4) % 4];
+    /* Manhattan routing only knows quarter-turns: snap any other
+     * angle to the nearest one instead of returning undefined. */
+    var steps = Number.isFinite(+rot) ? Math.round(+rot / 90) : 0;
+    return order[(i + ((steps % 4) + 4) % 4) % 4];
   }
 
   function rotatePoint(px, py, w, h, rot) {
     // Rotate point (px,py) inside a w×h box by rot degrees about its centre.
-    var cx = w / 2, cy = h / 2, dx = px - cx, dy = py - cy, r = ((rot % 360) + 360) % 360;
+    var cx = w / 2, cy = h / 2, dx = px - cx, dy = py - cy, r = Number.isFinite(+rot) ? ((Math.round(+rot / 90) * 90) % 360 + 360) % 360 : 0; /* quarter-turns only */
     if (r === 0) return { x: px, y: py };
     if (r === 90) return { x: cx - dy, y: cy + dx };
     if (r === 180) return { x: cx - dx, y: cy - dy };

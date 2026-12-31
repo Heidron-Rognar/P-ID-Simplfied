@@ -1778,5 +1778,100 @@ ok(parFab.ok && parFab.operatingPoint && parFab.operatingPoint.solved === false 
   /residual|final evaluation/.test(parFab.operatingPoint.reason || ''),
   'fabricated parallel-pumps point below depicted curve range rejected by residual check (CRIT-02 residual)');
 
+
+/* 12b. Tertiary audit batch 2 — deps hostile input, editor load/save, deploy sync. */
+var NP12 = Object.create(null);
+var regNpThrew = false, npOk = true;
+try {
+  var rNp = DEPS.createRegistry();
+  [DEPS.convert(1, NP12, 'mm'), DEPS.convert(1, 'mm', NP12), DEPS.convertDelta(1, NP12, 'K'),
+   rNp.registerProperty({ id: 'pnp', classification: 'input', unit: NP12 }),
+   rNp.registerProperty({ id: NP12, classification: 'input', unit: 'mm' }),
+   rNp.getValueIn(NP12, 'mm'), rNp.setValue(NP12, 2)].forEach(function (r) {
+    if (!r || r.ok !== false) npOk = false;
+  });
+  if (rNp.getProperty(NP12) !== null) npOk = false;
+} catch (e) { regNpThrew = true; }
+ok(!regNpThrew && npOk, 'null-prototype ids/units return {ok:false}/null, never throw (SMALL-01)');
+var kvCv12 = DEPS.convert(10, 'm³/h/√bar', 'gpm/√psi');
+var cvKv12 = DEPS.convert(kvCv12.value, 'gpm/√psi', 'm³/h/√bar');
+ok(kvCv12.ok && Math.abs(kvCv12.value - 115.598) < 0.01 && cvKv12.ok && Math.abs(cvKv12.value - 10) < 1e-6,
+  'metric flow coefficient m³/h/√bar converts to/from US Cv (SMALL-04)');
+var rpsHz12 = DEPS.convert(5, 'rps', 'Hz');
+ok(rpsHz12.ok === false && /dimension mismatch/.test(rpsHz12.error),
+  'rps↔Hz stays an explicit dimension mismatch by design (F-07 semantics, SMALL-04)');
+var regListen12 = DEPS.createRegistry();
+regListen12.registerProperty({ id: 'lnp', classification: 'input', unit: 'mm' });
+regListen12.subscribe(function () { throw NP12; });
+var listenSecond12 = false;
+regListen12.subscribe(function () { listenSecond12 = true; });
+var listenRes12 = regListen12.setValue('lnp', 5);
+ok(listenRes12.ok && listenSecond12 && regListen12.listenerErrors.length === 1 &&
+  regListen12.listenerErrors[0].error === '<object>',
+  'listener throwing a null-prototype object cannot break dispatch (SMALL-01)');
+var evilMsg12 = {};
+Object.defineProperty(evilMsg12, 'message', { get: function () { throw new Error('poison'); } });
+var regEvil12 = DEPS.createRegistry();
+regEvil12.registerProperty({ id: 'e1', classification: 'input', unit: 'mm' });
+regEvil12.subscribe(function () { throw evilMsg12; });
+var evilSecond12 = false;
+regEvil12.subscribe(function () { evilSecond12 = true; });
+var evilThrew12 = false;
+try { regEvil12.setValue('e1', 7); regEvil12.setValue('e1', 8); } catch (e) { evilThrew12 = true; }
+ok(!evilThrew12 && evilSecond12 && regEvil12.listenerErrors.length === 2 &&
+  regEvil12.listenerErrors[0].error === '<unreadable error>',
+  'listener error with throwing message getter cannot break dispatch or the caller (SMALL-01)');
+function makeEditorStub12() {
+  var ed = Object.create(Editor.prototype);
+  ed.elements = []; ed.connections = []; ed.texts = []; ed.dimensions = [];
+  ed._uid = 1; ed._connUid = 1; ed._textUid = 1; ed._dimensionUid = 1;
+  ed._undo = []; ed._redo = []; ed.snap = false; ed.gridSize = 10; ed.sheetScale = 50;
+  ed.selectedId = null; ed.selectedIds = []; ed.selectedConnId = null;
+  ed.selectedTextId = null; ed.selectedTextIds = []; ed.selectedPort = null; ed.selectedDimensionId = null;
+  ed.render = function () {}; ed.onChange = function () {}; ed.onSelect = function () {};
+  ed.onStatus = function () {}; ed.fit = function () {};
+  return ed;
+}
+var ed12 = makeEditorStub12();
+var srcEng12 = { nested: { a: 1 }, list: [1, 2] };
+ed12.loadJSON({ elements: [{ uid: 'elX', symbolId: 'no-such-symbol', x: null, y: 'abc', w: 'wide', h: NaN, rotation: 45, eng: srcEng12 }], connections: [], texts: [], dimensions: [] });
+var el12 = ed12.elements[0];
+ok(el12.x === 0 && el12.y === 0 && el12.w === 80 && el12.h === 80 && el12.rotation === 90,
+  'loadJSON sanitises junk numerics and snaps rotation to a quarter-turn (CRIT-06, SEMI-03)');
+srcEng12.nested.a = 99; srcEng12.list.push(3);
+ok(el12.eng.nested.a === 1 && el12.eng.list.length === 2,
+  'loadJSON deep-copies eng data — source mutation cannot alias editor state (CRIT-06)');
+var json12 = ed12.toJSON();
+json12.elements.push({ uid: 'elInjected' }); json12.elements[0].eng.nested.a = 55;
+ok(ed12.elements.length === 1 && ed12.elements[0].eng.nested.a === 1,
+  'toJSON returns deep copies, not live editor state (CRIT-06/SEMI-02)');
+var edDim12 = makeEditorStub12();
+edDim12.loadJSON({
+  elements: [{ uid: 'el1', symbolId: 'centrifugal-pump', x: 100, y: 100 }, { uid: 'el2', symbolId: 'chiller', x: 500, y: 100 }],
+  connections: [{ id: 'c1', fromEl: 'el1', fromPort: 'discharge', toEl: 'el2', toPort: 'in', sizeDN: 'DN50' }],
+  texts: [],
+  dimensions: [{ id: 'dim1', x1: 1, y1: 2, x2: 3, y2: 4, anchor1: { type: 'connection', connId: 'c1', segment: 9, t: 0.5 } }] });
+var dimPts12 = edDim12._connectionPoints(edDim12.connections[0]);
+var dimResolved12 = edDim12._resolveDimensionPoint(edDim12.dimensions[0], 1);
+var dimLast12 = dimPts12[dimPts12.length - 1], dimPrev12 = dimPts12[dimPts12.length - 2];
+ok(edDim12.dimensions[0].anchor1.segment === dimPts12.length - 2 &&
+  Math.abs(dimResolved12.x - (dimPrev12.x + dimLast12.x) / 2) < 1e-9 &&
+  Math.abs(dimResolved12.y - (dimPrev12.y + dimLast12.y) / 2) < 1e-9,
+  'out-of-range dimension segment clamps to the last segment (SEMI-06)');
+ok(Editor.colorizeMarkup('<rect fill="#ffffff"/>', '#fff').indexOf('fill="#ffffff"') >= 0 &&
+  Editor.colorizeMarkup('<rect fill="#ffffff"/>', '#202020').indexOf('fill="#e4e4e4"') >= 0 &&
+  Editor.colorizeMarkup('<rect fill="#ffffff"/>', 'rgb(200, 0, 0)').indexOf('fill="#f8e0e0"') >= 0,
+  'tintWhite handles #fff, #rrggbb and rgb() colours (SMALL-06)');
+ok(RT.rotateDir('N', 45) === 'E' && RT.rotateDir('N', 'junk') === 'N' && RT.rotateDir('E', 450) === 'S' &&
+  Math.abs(RT.rotatePoint(80, 30, 80, 60, 45).x - 40) < 1e-9,
+  'rotateDir/rotatePoint snap non-quarter-turns instead of undefined/identity (SEMI-03)');
+var fs12 = require('fs');
+var deployFiles12 = ['index.html', '_headers', 'css/style.css'];
+['app', 'calc', 'deps', 'editor', 'equinor-symbols', 'equipment', 'fluids', 'graph', 'iso10628-symbols', 'legacy-symbols', 'routing', 'sim', 'symbols'].forEach(function (n) { deployFiles12.push('js/' + n + '.js'); });
+ok(deployFiles12.every(function (f) {
+  try { return fs12.readFileSync('public-assets/' + f, 'utf8') === fs12.readFileSync(f, 'utf8'); }
+  catch (e) { return false; }
+}), 'public-assets/ copies are byte-identical to served sources (SMALL-07) — re-copy after editing html/css/js');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

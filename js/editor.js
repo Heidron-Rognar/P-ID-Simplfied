@@ -38,10 +38,19 @@
   }
 
   function tintWhite(color, ratio) {
-    var hex = color.replace('#', ''), n = parseInt(hex, 16);
-    var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-    function c(v) { return Math.round(v + (255 - v) * ratio).toString(16).padStart(2, '0'); }
-    return '#' + c(r) + c(g) + c(b);
+    /* Accept #rgb, #rrggbb and rgb(r,g,b). Anything else is returned
+     * unchanged: previously parseInt() on '#fff'/'rgb(...)' silently
+     * produced a grey-blue tint of the wrong colour entirely. */
+    var hex = typeof color === 'string' ? color.replace(/^#/, '').trim() : '';
+    if (/^[0-9a-fA-F]{3}$/.test(hex)) hex = hex.replace(/./g, function (ch) { return ch + ch; });
+    function tintChannel(v) { return Math.round(v + (255 - v) * ratio).toString(16).padStart(2, '0'); }
+    if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+      var n = parseInt(hex, 16);
+      return '#' + tintChannel((n >> 16) & 255) + tintChannel((n >> 8) & 255) + tintChannel(n & 255);
+    }
+    var rgb = typeof color === 'string' && color.match(/^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i);
+    if (rgb) return '#' + tintChannel(+rgb[1]) + tintChannel(+rgb[2]) + tintChannel(+rgb[3]);
+    return color;
   }
 
   function colorizeMarkup(markup, color, paleOverride, solidOverride) {
@@ -104,11 +113,30 @@
    * host application attaches) so a save/load round-trip is lossless for
    * extension data. Known fields keep their sanitised values above, and
    * prototype-polluting keys are never copied. */
+  /* Deep copy for extension/eng data: live references meant mutating
+   * the loaded source object (or a toJSON() result) silently mutated
+   * the drawing. Editor state is JSON-safe by design (undo snapshots
+   * are JSON), so a round-trip copy is exact for modelled data. */
+  function deepCopyValue(value) {
+    if (value === null || typeof value !== 'object') return value;
+    try { return JSON.parse(JSON.stringify(value)); }
+    catch (e) { return value; } /* non-JSON-safe extension data: keep the reference */
+  }
+
+  /* Manhattan routing + quarter-turn UI: rotation is always a
+   * multiple of 90°. Hand-edited files may say otherwise — snap on
+   * load so ports/connections never silently misplace. */
+  function snapRotation(value) {
+    var r = +value;
+    if (!Number.isFinite(r)) return 0;
+    return ((Math.round(r / 90) * 90) % 360 + 360) % 360;
+  }
+
   function copyUnknownFields(source, target, handled) {
     if (!source || typeof source !== 'object') return;
     Object.keys(source).forEach(function (key) {
       if (handled[key] || key === '__proto__' || key === 'constructor' || key === 'prototype') return;
-      target[key] = source[key];
+      target[key] = deepCopyValue(source[key]);
     });
   }
 
@@ -498,7 +526,14 @@
     if (!anchor) return { x: dimension[xKey], y: dimension[yKey] };
     if (anchor.type === 'connection') {
       var connection = this.connections.filter(function (item) { return item.id === anchor.connId; })[0];
-      var points = connection && this._connectionPoints(connection), p0 = points && points[anchor.segment], p1 = points && points[anchor.segment + 1];
+      var points = connection && this._connectionPoints(connection);
+      if (points && points.length >= 2 && Number.isFinite(anchor.segment)) {
+        /* Routes change length when ports move: clamp an out-of-range
+         * segment to the last segment instead of silently detaching
+         * to stored coordinates, and persist the clamp. */
+        anchor.segment = Math.max(0, Math.min(Math.floor(anchor.segment), points.length - 2));
+      }
+      var p0 = points && points[anchor.segment], p1 = points && points[anchor.segment + 1];
       if (p0 && p1) return { x: p0.x + (p1.x - p0.x) * anchor.t, y: p0.y + (p1.y - p0.y) * anchor.t };
       return { x: dimension[xKey], y: dimension[yKey] };
     }
@@ -827,8 +862,12 @@
 
   /* ---------- serialisation ---------- */
   Editor.prototype.toJSON = function () {
-    return { app: 'P-ID-Simplfied', version: 1, elements: this.elements, connections: this.connections, texts: this.texts,
-      dimensions: this.dimensions || [], scaleMmPerUnit: this.scaleMmPerUnit || null, sheetScale: this.sheetScale || 50 };
+    /* Deep copies: callers (save/export) must not alias live editor
+     * state — pushing into the returned arrays previously grew the
+     * drawing. (Undo uses _snapshot(), not toJSON, so this is safe.) */
+    return { app: 'P-ID-Simplfied', version: 1, elements: deepCopyValue(this.elements), connections: deepCopyValue(this.connections),
+      texts: deepCopyValue(this.texts), dimensions: deepCopyValue(this.dimensions || []),
+      scaleMmPerUnit: this.scaleMmPerUnit || null, sheetScale: this.sheetScale || 50 };
   };
   Editor.prototype.loadJSON = function (data) {
     this._pushUndo();
@@ -837,19 +876,22 @@
     this._dimensionUid = this._dimensionUid || 1;
     this.elements = (data.elements || []).map(function (e) {
       var sym = SYM.byId(e.symbolId);
-      var el = { uid: e.uid || ('el' + (this._uid++)), symbolId: e.symbolId, x: e.x, y: e.y,
-                 rotation: e.rotation || 0, tag: e.tag || '', label: e.label || (sym ? sym.name : ''),
+      var el = { uid: e.uid || ('el' + (this._uid++)), symbolId: e.symbolId,
+                 x: Number.isFinite(+e.x) ? +e.x : 0, y: Number.isFinite(+e.y) ? +e.y : 0,
+                 rotation: snapRotation(e.rotation), tag: e.tag || '', label: e.label || (sym ? sym.name : ''),
                  labelOffsetX: Number.isFinite(+e.labelOffsetX) ? +e.labelOffsetX : 0,
                  labelOffsetY: Number.isFinite(+e.labelOffsetY) ? +e.labelOffsetY : 0,
-                 w: sym ? sym.w : (e.w || 80), h: sym ? sym.h : (e.h || 80) };
+                 w: sym ? sym.w : (Number.isFinite(+e.w) && +e.w > 0 ? +e.w : 80),
+                 h: sym ? sym.h : (Number.isFinite(+e.h) && +e.h > 0 ? +e.h : 80) };
       if (Array.isArray(e.ports)) el.ports = e.ports.map(function (p) {
-        var port = { id: String(p.id), x: +p.x, y: +p.y, dir: p.dir };
+        var port = { id: String(p.id), x: Number.isFinite(+p.x) ? +p.x : 0, y: Number.isFinite(+p.y) ? +p.y : 0,
+          dir: ['N', 'E', 'S', 'W'].indexOf(p.dir) >= 0 ? p.dir : 'E' };
         copyUnknownFields(p, port, { id: 1, x: 1, y: 1, dir: 1 });
         return port;
       });
       if (SYSTEM_MAP[e.system]) el.system = e.system;
       if (typeof e.engType === 'string' && e.engType) el.engType = e.engType;
-      if (e.eng && typeof e.eng === 'object' && !Array.isArray(e.eng)) el.eng = e.eng;
+      if (e.eng && typeof e.eng === 'object' && !Array.isArray(e.eng)) el.eng = deepCopyValue(e.eng);
       copyUnknownFields(e, el, { uid: 1, symbolId: 1, x: 1, y: 1, rotation: 1, tag: 1, label: 1,
         labelOffsetX: 1, labelOffsetY: 1, w: 1, h: 1, ports: 1, system: 1, engType: 1, eng: 1 });
       return el;

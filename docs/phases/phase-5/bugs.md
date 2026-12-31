@@ -118,3 +118,12 @@ filed here — they are the calculation layer Phase 5 builds on.)
   explicitly guarded and commented).
 - Test lock: §12 orificeDp checks.
 - Commit: this commit.
+
+## Tertiary audit batch 2 (2026-12-31) — verified, no code change
+
+- **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports
+  30 px and 100 px apart → simplified 2-point route, bendWeight 0
+  (no micro-jog double-count). A true U-turn counts 2.0 — two
+  elbows' worth, accepted as modelled. NaN points yield 0 bends
+  silently; app inputs are editor-routed finite points. No change.
+  (Editor-side refuted entry: phase-0 bugs.md.)

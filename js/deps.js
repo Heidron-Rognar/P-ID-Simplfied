@@ -76,6 +76,7 @@
     'L/min': { system: 'metric', dimension: 'flow' },
     'm/s': { system: 'metric', dimension: 'velocity' },
     'Pa': { system: 'metric', dimension: 'pressure' }, 'kPa': { system: 'metric', dimension: 'pressure' },
+    'm³/h/√bar': { system: 'metric', dimension: 'flow-coefficient' },
     'MPa': { system: 'metric', dimension: 'pressure' }, 'bar': { system: 'metric', dimension: 'pressure' },
     'mbar': { system: 'metric', dimension: 'pressure' },
     '°C': { system: 'metric', dimension: 'temperature' }, 'K': { system: 'metric', dimension: 'temperature' },
@@ -136,6 +137,22 @@
     return typeof unit === 'string' && Object.prototype.hasOwnProperty.call(UNITS, unit);
   }
 
+  /* Guarded stringifier for error messages: bare String() itself
+   * throws on null-prototype objects (no toString/valueOf) — hostile
+   * input must produce an {ok:false}, never an exception. */
+  function safeLabel(value) {
+    try { return String(value); }
+    catch (e) { return '<' + typeof value + '>'; }
+  }
+
+  /* Listener-error text: reading .message can itself throw (hostile
+   * getter) — that must never escape the catch handler, break
+   * dispatch for later listeners, or reach the mutating caller. */
+  function safeErrorMessage(err) {
+    try { var m = err && err.message; return safeLabel(m ? m : err); }
+    catch (ignored) { return '<unreadable error>'; }
+  }
+
   function unitSystemOf(unit) { return isKnownUnit(unit) ? UNITS[unit].system : null; }
 
   /* Allowed setStatus transitions (same-status is a no-op). Writes via
@@ -173,7 +190,11 @@
     'acceleration': { 'm/s²': 1, 'm/s2': 1 },
     'angle': { '°': 1 },
     'dimensionless': { '—': 1, '%': 0.01, 'kg/kg': 1, 'lb/lb': 1 },
-    'flow-coefficient': { 'gpm/√psi': 1 },
+    /* Metric flow coefficient: m3/h/√bar. Exact factor vs US Cv:
+     * 1 m3/h/√bar = 4.40287 gpm / √(0.1450377 psi) = 11.5598... gpm/√psi. */
+    'flow-coefficient': { 'm³/h/√bar': 11.559837, 'gpm/√psi': 1 },
+    /* Rotational speed dimension is distinct from frequency (F-07):
+     * Hz counts cycles/s; rps counts revolutions/s. No auto-equivalence. */
     'mass-flow': { 'kg/s': 1, 'g/s': 0.001, 'lb/s': 0.45359237 },
     'specific-energy': { 'J/kg': 1, 'kJ/kg': 1000, 'BTU/lb': 1055.05585 / 0.45359237 },
     'specific-heat': { 'J/(kg·K)': 1, 'kJ/(kg·K)': 1000, 'BTU/(lb·°F)': 1055.05585 / (0.45359237 * 5 / 9) },
@@ -187,12 +208,12 @@
       return { ok: false, error: 'convert: value must be a finite number' };
     }
     var v = value;
-    if (!isKnownUnit(fromUnit)) return { ok: false, error: 'convert: unknown from-unit "' + String(fromUnit) + '"' };
-    if (!isKnownUnit(toUnit)) return { ok: false, error: 'convert: unknown to-unit "' + String(toUnit) + '"' };
+    if (!isKnownUnit(fromUnit)) return { ok: false, error: 'convert: unknown from-unit "' + safeLabel(fromUnit) + '"' };
+    if (!isKnownUnit(toUnit)) return { ok: false, error: 'convert: unknown to-unit "' + safeLabel(toUnit) + '"' };
     if (fromUnit === toUnit) return { ok: true, value: v, fromUnit: fromUnit, toUnit: toUnit };
     var dim = UNITS[fromUnit].dimension;
     if (UNITS[toUnit].dimension !== dim) {
-      return { ok: false, error: 'convert: dimension mismatch (' + String(fromUnit) + ' is ' + dim + ', ' + String(toUnit) + ' is ' + UNITS[toUnit].dimension + ')' };
+      return { ok: false, error: 'convert: dimension mismatch (' + safeLabel(fromUnit) + ' is ' + dim + ', ' + safeLabel(toUnit) + ' is ' + UNITS[toUnit].dimension + ')' };
     }
     if (dim === 'temperature') {
       var c = fromUnit === '°C' ? v : (fromUnit === 'K' ? v - 273.15 : (v - 32) * 5 / 9);
@@ -214,12 +235,12 @@
     if (typeof value !== 'number' || !Number.isFinite(value)) {
       return { ok: false, error: 'convertDelta: value must be a finite number' };
     }
-    if (!isKnownUnit(fromUnit)) return { ok: false, error: 'convertDelta: unknown from-unit "' + String(fromUnit) + '"' };
-    if (!isKnownUnit(toUnit)) return { ok: false, error: 'convertDelta: unknown to-unit "' + String(toUnit) + '"' };
+    if (!isKnownUnit(fromUnit)) return { ok: false, error: 'convertDelta: unknown from-unit "' + safeLabel(fromUnit) + '"' };
+    if (!isKnownUnit(toUnit)) return { ok: false, error: 'convertDelta: unknown to-unit "' + safeLabel(toUnit) + '"' };
     if (fromUnit === toUnit) return { ok: true, value: value, fromUnit: fromUnit, toUnit: toUnit };
     var dim = UNITS[fromUnit].dimension;
     if (UNITS[toUnit].dimension !== dim) {
-      return { ok: false, error: 'convertDelta: dimension mismatch (' + String(fromUnit) + ' is ' + dim + ', ' + String(toUnit) + ' is ' + UNITS[toUnit].dimension + ')' };
+      return { ok: false, error: 'convertDelta: dimension mismatch (' + safeLabel(fromUnit) + ' is ' + dim + ', ' + safeLabel(toUnit) + ' is ' + UNITS[toUnit].dimension + ')' };
     }
     if (dim === 'temperature') {
       var cDelta = fromUnit === '°F' ? value * 5 / 9 : value;
@@ -456,7 +477,7 @@
             try {
               entry.fn(eventCopyForListener(evt));
             } catch (e) {
-              listenerErrors.push({ type: evt.type, id: evt.id, error: String(e && e.message ? e.message : e) });
+              listenerErrors.push({ type: evt.type, id: evt.id, error: safeErrorMessage(e) });
               if (listenerErrors.length > 100) listenerErrors.shift();
             }
           }
@@ -527,7 +548,7 @@
       }
       var unit = def.unit != null ? def.unit : null;
       if (unit !== null && !isKnownUnit(unit)) {
-        return { ok: false, error: 'unknown unit "' + String(unit) + '" (metric primary, imperial secondary — see PID_DEPS.UNITS)' };
+        return { ok: false, error: 'unknown unit "' + safeLabel(unit) + '" (metric primary, imperial secondary — see PID_DEPS.UNITS)' };
       }
       var dependsOn = def.dependsOn != null ? def.dependsOn : def.depends_on;
       var deps = [];
@@ -672,7 +693,7 @@
      * (on-demand; stored values are never rewritten). */
     function getValueIn(id, targetUnit) {
       var rec = (typeof id === 'string' && props[id]) ? props[id] : null;
-      if (!rec) return { ok: false, error: 'unknown property "' + String(id) + '"' };
+      if (!rec) return { ok: false, error: 'unknown property "' + safeLabel(id) + '"' };
       if (!rec.hasValue && !rec.hasDefault) return { ok: false, error: 'property "' + id + '" has no value to convert' };
       if (!rec.unit) return { ok: false, error: 'property "' + id + '" declares no unit to convert from' };
       var v = rec.hasValue ? rec.value : rec.defaultValue;
@@ -683,14 +704,14 @@
 
     function validateValue(id, value) {
       var rec = (typeof id === 'string' && props[id]) ? props[id] : null;
-      if (!rec) return { ok: false, error: 'unknown property "' + String(id) + '"' };
+      if (!rec) return { ok: false, error: 'unknown property "' + safeLabel(id) + '"' };
       var problem = valueProblem(value, rec.dataType, rec.constraints);
       return problem ? { ok: false, error: 'invalid value for "' + id + '": ' + problem } : { ok: true };
     }
 
     function setValue(id, value) {
       var rec = (typeof id === 'string' && props[id]) ? props[id] : null;
-      if (!rec) return { ok: false, error: 'unknown property "' + String(id) + '"' };
+      if (!rec) return { ok: false, error: 'unknown property "' + safeLabel(id) + '"' };
       if (rec.classification === 'constant') {
         return { ok: false, error: 'property "' + id + '" is a constant and cannot be changed' };
       }
@@ -719,7 +740,7 @@
      * staleness propagates to dependents. */
     function setCalculatedValue(id, value, calculationId) {
       var rec = (typeof id === 'string' && props[id]) ? props[id] : null;
-      if (!rec) return { ok: false, error: 'unknown property "' + String(id) + '"' };
+      if (!rec) return { ok: false, error: 'unknown property "' + safeLabel(id) + '"' };
       if (rec.classification !== 'derived') {
         return { ok: false, error: 'property "' + id + '" is ' + rec.classification + ' — setCalculatedValue writes derived properties only' };
       }
@@ -775,7 +796,7 @@
 
     function setStatus(id, status) {
       var rec = (typeof id === 'string' && props[id]) ? props[id] : null;
-      if (!rec) return { ok: false, error: 'unknown property "' + String(id) + '"' };
+      if (!rec) return { ok: false, error: 'unknown property "' + safeLabel(id) + '"' };
       if (STATUSES.indexOf(status) < 0) {
         return { ok: false, error: 'status must be one of ' + STATUSES.join(', ') };
       }
@@ -806,7 +827,7 @@
 
     function resetValue(id) {
       var rec = (typeof id === 'string' && props[id]) ? props[id] : null;
-      if (!rec) return { ok: false, error: 'unknown property "' + String(id) + '"' };
+      if (!rec) return { ok: false, error: 'unknown property "' + safeLabel(id) + '"' };
       if (rec.classification === 'constant') {
         return { ok: false, error: 'property "' + id + '" is a constant and cannot be reset' };
       }
@@ -829,7 +850,7 @@
 
     function unregisterProperty(id) {
       var rec = (typeof id === 'string' && props[id]) ? props[id] : null;
-      if (!rec) return { ok: false, error: 'unknown property "' + String(id) + '"' };
+      if (!rec) return { ok: false, error: 'unknown property "' + safeLabel(id) + '"' };
       if (rec.classification === 'constant') {
         return { ok: false, error: 'property "' + id + '" is a constant and cannot be unregistered' };
       }
@@ -861,7 +882,7 @@
      * from the old dependency set. */
     function setDependencies(id, newDeps) {
       var rec = (typeof id === 'string' && props[id]) ? props[id] : null;
-      if (!rec) return { ok: false, error: 'unknown property "' + String(id) + '"' };
+      if (!rec) return { ok: false, error: 'unknown property "' + safeLabel(id) + '"' };
       if (rec.classification === 'constant') {
         return { ok: false, error: 'property "' + id + '" is a constant — its dependencies cannot change' };
       }
