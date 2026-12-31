@@ -2741,6 +2741,35 @@ for (var m25 = 0; m25 < 20000; m25++) bigLoadEls25.push({ uid: 'e' + m25, symbol
 bigLoadEd25.loadJSON({ elements: bigLoadEls25, connections: [], texts: [], dimensions: [] });
 ok(bigLoadEd25.elements.length === 20000, 'editor loads a 20k-element drawing (R13 lock)');
 
+/* §26 Audit round 14 — cross-module integration seams. */
+var props26 = FLUIDS.properties('water', { temperatureC: 20 });
+var direct26 = CALC.pipePressureDrop({ flowM3h: 5, diameterMm: 50, lengthM: 10, roughnessMm: 0.045,
+  density: props26.densityKgM3, dynamicViscosity: props26.dynamicViscosityPaS, minorK: 0 });
+var simPipe26 = SIM.computeConnections(solveItems,
+  Object.assign({}, solveBase, { solveOperatingPoint: false })).results.filter(function (r) { return r.id === 'c1'; })[0];
+var manualAtQ26 = SIM.computeSystem(solveItems, solveElements(undefined),
+  Object.assign({}, solveBase, { solveOperatingPoint: false, flowM3h: paraSolved.operatingPoint.flowM3h }));
+ok(simPipe26.pressureDropPa === direct26.pressureDropPa &&
+  Math.abs(manualAtQ26.totals.netPa - paraSolved.totals.netPa) < 1e-6,
+  'sim pipe Δp is bit-identical to direct CALC+FLUIDS, and manual@Q* reproduces the solved point (R14 lock)');
+var reg26 = DEPS.createRegistry();
+reg26.registerProperty({ id: 'a', name: 'A', classification: 'input' });
+reg26.registerProperty({ id: 'b', name: 'B', classification: 'derived', dependsOn: ['a'] });
+reg26.registerProperty({ id: 'c', name: 'C', classification: 'derived', dependsOn: ['b'] });
+var viaReg26 = GRAPH.fromRegistry(reg26);
+var gpm26 = DEPS.convert(1, 'gpm', 'm³/h').value;
+ok(JSON.stringify(viaReg26.order) === JSON.stringify(['a', 'b', 'c']) &&
+  Math.abs(gpm26 - 1 / 4.40287) / (1 / 4.40287) < 1e-6,
+  'GRAPH.fromRegistry matches GRAPH.build; DEPS gpm factor agrees with CALC 4.40287 (R14 lock)');
+var indexHtml26 = fs12.readFileSync(__dirname + '/../index.html', 'utf8');
+function scriptPos26(src) { return indexHtml26.indexOf('src="js/' + src + '"'); }
+ok(scriptPos26('symbols.js') >= 0 &&
+  scriptPos26('symbols.js') < scriptPos26('legacy-symbols.js') &&
+  scriptPos26('symbols.js') < scriptPos26('equinor-symbols.js') &&
+  scriptPos26('symbols.js') < scriptPos26('iso10628-symbols.js') &&
+  scriptPos26('editor.js') < scriptPos26('app.js'),
+  'index.html loads symbols.js before its satellite libraries and editor before app (load-order contract) (R14 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips

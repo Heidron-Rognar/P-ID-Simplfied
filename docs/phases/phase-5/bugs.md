@@ -336,3 +336,16 @@ Several findings were leftovers/regressions of the Sonnet batches.
   determinism: shuffled inputs give identical per-pipe values
   and bit-identical solved flows; grand totals may differ ~1 ULP
   (FP addition order — accepted, tolerance-locked) (§20).
+
+- **Audit rounds 9–14 (2026-12-30, ten-round campaign).**
+  R9 editor state machine: loadJSON atomicity, undo cap, delete/
+  undo fidelity verified (§21; SYMBOLS deliberately unfrozen —
+  satellite libraries push at load). R10 solver topologies:
+  rings/series solve, islands/self-loops/degenerate curves refuse
+  with reasons (§22). R11 units: 39 absolute conversions match
+  their definitions (§23). R12: duplicate connections in files
+  now dropped at load like addConnection (§24). R13 scale: 50k
+  graph ring, 10k deps chain, 200-pipe solve, 20k-element load
+  all correct (§25). R14 integration: sim≡direct CALC+FLUIDS
+  bit-exact, manual@Q* reproduces solved points, registry↔graph
+  equivalence, script load-order contract (§26).
