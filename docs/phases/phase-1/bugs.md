@@ -147,3 +147,17 @@ lock (test-logic section) → commit. Read before modifying the registry.
   cycles; a shaft-speed module may equate them explicitly, the
   registry must not guess) — comment added at the factor table.
   Test lock: §12b round-trip + mismatch. Commit: this commit.
+
+## Sonnet tertiary audit batch A (2026-12-31, §13)
+
+- **Kv→Cv factor was 10× too large (own bug from batch 2, SMALL-04).**
+  Symptom: `convert(1,'m³/h/√bar','gpm/√psi')` returned 11.559837;
+  correct is 1.1560998745 (4.40287/√14.5038; published Cv ≈ 1.156 Kv).
+  Cause: the derivation comment put 14.50377/100 = 0.1450377 under
+  the root instead of 14.50377. The batch-2 lock asserted a
+  round-trip (10 → 115.598 → 10), which passes for ANY factor and
+  therefore locked the wrong value. Fix: factor corrected; §12b
+  lock corrected to the absolute value and §13 adds an independent
+  absolute check (1 → 1.1561). Lesson recorded: round-trip tests
+  cannot validate conversion factors — lock absolute values
+  against an independent expectation. Commit: this commit.

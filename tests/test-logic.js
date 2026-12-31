@@ -505,8 +505,9 @@ var strainerResult = EQUIP.evaluateComponent('strainer', { kFactor: 3 },
 ok(Math.abs(strainerResult.pressureDropPa - 749.18) < 3, 'clean strainer K=3 loss matches independent calculation');
 var orificeResult = EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0.5 },
   { flowM3h: 5, densityKgM3: 998.2, velocityMps: V50 });
-ok(Math.abs(orificeResult.kFactor - 40.3117) < 0.05 && Math.abs(orificeResult.pressureDropPa - 10066.9) < 60,
-  'orifice plate K(beta=0.5, Cd=0.61) and loss match independent calculation');
+ok(Math.abs(orificeResult.orificeTapK - 40.3117) < 0.05 &&
+  Math.abs(orificeResult.kFactor - 29.45) < 0.1 && Math.abs(orificeResult.pressureDropPa - 7355) < 60,
+  'orifice plate permanent-loss K(beta=0.5, Cd=0.61) and loss match independent calculation (tap K reported separately)');
 var cvResult = EQUIP.evaluateComponent('valve-control', { cv: 25 },
   { flowM3h: 5, densityKgM3: 998.2, velocityMps: V50 });
 ok(Math.abs(cvResult.pressureDropPa - 5336.6) < 30, 'control-valve Cv conversion matches independent calculation');
@@ -1795,7 +1796,7 @@ try {
 ok(!regNpThrew && npOk, 'null-prototype ids/units return {ok:false}/null, never throw (SMALL-01)');
 var kvCv12 = DEPS.convert(10, 'm³/h/√bar', 'gpm/√psi');
 var cvKv12 = DEPS.convert(kvCv12.value, 'gpm/√psi', 'm³/h/√bar');
-ok(kvCv12.ok && Math.abs(kvCv12.value - 115.598) < 0.01 && cvKv12.ok && Math.abs(cvKv12.value - 10) < 1e-6,
+ok(kvCv12.ok && Math.abs(kvCv12.value - 11.561) < 0.01 && cvKv12.ok && Math.abs(cvKv12.value - 10) < 1e-6,
   'metric flow coefficient m³/h/√bar converts to/from US Cv (SMALL-04)');
 var rpsHz12 = DEPS.convert(5, 'rps', 'Hz');
 ok(rpsHz12.ok === false && /dimension mismatch/.test(rpsHz12.error),
@@ -1872,6 +1873,114 @@ ok(deployFiles12.every(function (f) {
   try { return fs12.readFileSync('public-assets/' + f, 'utf8') === fs12.readFileSync(f, 'utf8'); }
   catch (e) { return false; }
 }), 'public-assets/ copies are byte-identical to served sources (SMALL-07) — re-copy after editing html/css/js');
+
+
+/* 13. Sonnet tertiary audit batch A — engineering numbers (real-module probes). */
+ok(Math.abs(DEPS.convert(1, 'm³/h/√bar', 'gpm/√psi').value - 1.1561) < 0.0005,
+  'Kv->Cv factor is 1.1561 (published Cv = 1.156 Kv), not 10x too large (Sonnet F01)');
+var orifice13 = EQUIP.evaluateComponent('orifice-plate', { betaRatio: 0.5 },
+  { flowM3h: 5, densityKgM3: 998.2, velocityMps: V50 });
+ok(Math.abs(orifice13.orificeTapK - 40.31) < 0.05 && Math.abs(orifice13.kFactor - 29.45) < 0.1 &&
+  Math.abs(orifice13.permanentLossRatio - 0.7307) < 0.002 &&
+  Math.abs(orifice13.pressureDropPa - orifice13.kFactor * 998.2 * V50 * V50 / 2) < 1e-6 * orifice13.pressureDropPa,
+  'orifice loss uses ISO permanent-loss K (29.45 at beta=0.5); tap K reported separately (Sonnet F06)');
+ok(EQUIP.resolveTypeId({ symbolId: 'flow-meter' }) == null,
+  'flow-meter symbol is not auto-matched to orifice-plate (Sonnet F14)');
+var risingCurve13 = [{ qM3h: 0, hM: 50 }, { qM3h: 10, hM: 40 }, { qM3h: 20, hM: 60 }];
+var slightCurve13 = [{ qM3h: 0, hM: 50 }, { qM3h: 10, hM: 40 }, { qM3h: 20, hM: 40.01 }];
+ok(/non-monotonic/.test(EQUIP.pumpCurveProblem({ curveSource: 'points', pumpCurvePoints: risingCurve13 }) || '') &&
+  EQUIP.pumpCurveProblem({ curveSource: 'points', pumpCurvePoints: slightCurve13 }) === null,
+  'non-monotonic depicted pump curves are rejected beyond digitising noise (Sonnet F13)');
+var negVals13 = EQUIP.valuesFor({ symbolId: 'chiller', eng: { capacityKw: -5, cop: -1, ratedDpKpa: -3 } });
+var effVals13 = EQUIP.valuesFor({ symbolId: 'centrifugal-pump', eng: { efficiency: 2 } });
+ok(negVals13.values.capacityKw >= 0 && negVals13.values.cop >= 0 && negVals13.values.ratedDpKpa >= 0 &&
+  effVals13.values.efficiency <= 1 && EQUIP.valueInRange('efficiency', 0.8) === true && EQUIP.valueInRange('efficiency', 1.5) === false,
+  'equipment overrides outside sane ranges fall back to defaults (Sonnet Low)');
+var defCopy13 = EQUIP.defaultValues('valve-globe');
+defCopy13.kFactor = 999;
+ok(EQUIP.defaultValues('valve-globe').kFactor === 10 && EQUIP.defaultValues('nope-type') === null,
+  'defaultValues returns an independent copy per type (eng-type reset)');
+ok(CALC.pipeVelocity(10, -50) === null && CALC.pipeVelocity(-5, 50) === null && CALC.pipeVelocity(Infinity, 50) === null &&
+  CALC.pipeVelocity(10, 50) > 1 &&
+  CALC.reynolds(1, 50, -998.2, 1.002) === null &&
+  CALC.pipePressureDrop({ flowM3h: 10, diameterMm: 50, lengthM: Infinity, roughnessMm: 0.045, density: 998.2, dynamicViscosity: 1.002e-3 }) === null &&
+  CALC.frictionFactor(100000, 50, NaN) === null && CALC.frictionFactor(100000, 50, -0.5) === null &&
+  CALC.frictionFactor(100000, 50, undefined) === CALC.frictionFactor(100000, 50, 0),
+  'calc helpers reject impossible inputs instead of inventing numbers (Sonnet Lows)');
+var steamItem13 = SIM.computeConnections([{ id: 's1', system: 'steam', sizeDN: 'DN50', floating: false, fromEl: 'a', toEl: 'b', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }],
+  { fluidId: 'water', temperatureC: 20, flowM3h: 10, scaleMmPerUnit: 10 });
+var procItem13 = SIM.computeConnections([{ id: 's2', system: 'process', sizeDN: 'DN50', floating: false, fromEl: 'a', toEl: 'b', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }],
+  { fluidId: 'water', temperatureC: 20, flowM3h: 10, scaleMmPerUnit: 10 });
+ok(steamItem13.ok && steamItem13.computedCount === 0 && /steam/.test(steamItem13.results[0].skipReason) &&
+  procItem13.ok && procItem13.computedCount === 1,
+  'steam/air/gas/drain lines are skipped with a reason, never calculated as water (Sonnet F05)');
+function tEdge13(id, a, pa, b, pb, lenM, dn) {
+  return { id: id, sizeDN: dn || 'DN50', floating: false, fromEl: a, fromPort: pa, toEl: b, toPort: pb,
+    points: [{ x: 0, y: 0 }, { x: lenM * 100, y: 0 }] };
+}
+var looseRes13 = SIM.computeSystem([
+  tEdge13('c1', 'elP', 'discharge', 'elC', 'in', 10), tEdge13('c2', 'elC', 'out', 'elP', 'suction', 10)],
+  [{ uid: 'elP', symbolId: 'centrifugal-pump' }, { uid: 'elC', symbolId: 'chiller' },
+   { uid: 'elLooseC', symbolId: 'chiller' }, { uid: 'elLooseP', symbolId: 'centrifugal-pump' }], topoBase12);
+var looseBy13 = {};
+(looseRes13.components || []).forEach(function (c) { looseBy13[c.uid] = c; });
+ok(looseBy13.elLooseC && looseBy13.elLooseC.skipped && looseBy13.elLooseP && looseBy13.elLooseP.skipped &&
+  Math.abs(looseRes13.totals.componentDpPa - 2000) < 1 &&
+  looseRes13.warnings.some(function (w) { return /not connected/.test(w); }),
+  'unconnected equipment is excluded from totals with an explicit warning (Sonnet F03)');
+var natRes13 = SIM.computeSystem([
+  tEdge13('c10', 'el1', 'discharge', 'el2', 'in', 10, 'DN50'),
+  tEdge13('c2', 'el2', 'out', 'el3', 'in', 10, 'DN100')],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'el2', symbolId: 'globe-valve' }, { uid: 'el3', symbolId: 'chiller' }], topoBase12);
+var natValve13 = (natRes13.components || []).filter(function (c) { return c.uid === 'el2'; })[0];
+var natExpect13 = EQUIP.evaluateComponent('valve-globe', { kFactor: 10 },
+  { flowM3h: 10, densityKgM3: 998.2, velocityMps: CALC.pipeVelocity(10, 100) });
+ok(natValve13 && Math.abs(natValve13.pressureDropPa - natExpect13.pressureDropPa) < 1 &&
+  natRes13.warnings.some(function (w) { return /velocity of pipe c2 used/.test(w); }),
+  'component velocity source uses natural id order (c2 before c10) (Sonnet F12)');
+var teeK0Res13 = SIM.computeSystem([
+  tEdge13('c1', 'el1', 'discharge', 'elT', 'in', 5),
+  tEdge13('c2', 'elT', 'branch', 'el3', 'in', 5)],
+  [{ uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'elT', symbolId: 'tee', eng: { kFactor: 0, runKFactor: 0.5 } }, { uid: 'el3', symbolId: 'chiller' }], topoBase12);
+var teeK0Comp13 = (teeK0Res13.components || []).filter(function (c) { return c.uid === 'elT'; })[0];
+ok(teeK0Comp13 && !teeK0Comp13.skipped && teeK0Comp13.pressureDropPa === 0,
+  'tee branch K of 0 is honoured, not replaced by 1.5 (Sonnet Low)');
+var solve0Res13 = SIM.computeSystem([
+  tEdge13('c1', 'elP', 'discharge', 'elC', 'in', 10), tEdge13('c2', 'elC', 'out', 'elP', 'suction', 10)],
+  [{ uid: 'elP', symbolId: 'centrifugal-pump' }, { uid: 'elC', symbolId: 'chiller' }],
+  Object.assign({}, topoBase12, { flowM3h: 0, solveOperatingPoint: true }));
+ok(solve0Res13.ok && solve0Res13.operatingPoint.solved && solve0Res13.operatingPoint.flowM3h > 0 &&
+  Math.abs(solve0Res13.operatingPoint.headM - solve0Res13.operatingPoint.systemHeadM) < 0.01,
+  'solve mode finds its own flow even when the manual flow slider is 0 (Sonnet F16)');
+var pdItems13 = [tEdge13('c1', 'elPD', 'discharge', 'elC', 'in', 10), tEdge13('c2', 'elC', 'out', 'elPD', 'suction', 10)];
+var pdEls13 = [{ uid: 'elPD', symbolId: 'centrifugal-pump', engType: 'pump-pd' }, { uid: 'elC', symbolId: 'chiller' }];
+var pdSolve13 = SIM.computeSystem(pdItems13, pdEls13, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var pdManual13 = SIM.computeSystem(pdItems13, pdEls13, topoBase12);
+ok(pdSolve13.operatingPoint.solved && pdSolve13.operatingPoint.flowM3h === 10 &&
+  pdSolve13.operatingPoint.source === 'pd-fixed-flow' &&
+  Math.abs(pdSolve13.operatingPoint.headM - pdSolve13.operatingPoint.systemHeadM) < 1e-6 &&
+  pdManual13.totals.pumpRisePa === 0 &&
+  pdManual13.warnings.some(function (w) { return /fixed-flow/.test(w); }),
+  'PD pump solves as fixed flow at rated displacement; manual totals exclude its rise (Sonnet F07)');
+var thetaItems13 = [
+  tEdge13('b1a', 'el10', 'out', 'el1', 'suction', 5), tEdge13('b1b', 'el1', 'discharge', 'el11', 'in', 5),
+  tEdge13('b2a', 'el10', 'out', 'el2', 'suction', 5), tEdge13('b2b', 'el2', 'discharge', 'el11', 'in', 5),
+  tEdge13('t1', 'el11', 'out', 'el4', 'in', 5), tEdge13('t2', 'el4', 'out', 'el10', 'in', 5)];
+var thetaEls13 = [{ uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'el2', symbolId: 'centrifugal-pump' },
+  { uid: 'el4', symbolId: 'wye-strainer' }, { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' }];
+var thetaRes13 = SIM.computeSystem(thetaItems13, thetaEls13, Object.assign({}, topoBase12, { flowM3h: 20 }));
+var thetaAllPipeDp13 = 0, thetaPumpRiseOne13 = null;
+thetaRes13.pipe.results.forEach(function (r) { if (!r.skipped) thetaAllPipeDp13 += r.pressureDropPa; });
+(thetaRes13.components || []).forEach(function (c) { if (c.uid === 'el1') thetaPumpRiseOne13 = c.pressureRisePa; });
+ok(thetaRes13.branchFlowsM3h && thetaRes13.totals.pipeDpPa < thetaAllPipeDp13 &&
+  Math.abs(thetaRes13.totals.pumpRisePa - thetaPumpRiseOne13) < 1e-6 && Math.abs(thetaRes13.totals.netPa) < 1,
+  'parallel totals follow one path (trunk + first branch) and reconcile (Sonnet F04)');
+var signsBack13 = SIM.computeSystem([
+  tEdge13('c1', 'elP', 'discharge', 'elC', 'in', 10), tEdge13('c2', 'elP', 'suction', 'elC', 'out', 10)],
+  [{ uid: 'elP', symbolId: 'centrifugal-pump' }, { uid: 'elC', symbolId: 'chiller' }], topoBase12);
+ok(signsBack13.flowSignsByConnection && signsBack13.flowSignsByConnection.c1 === 1 &&
+  signsBack13.flowSignsByConnection.c2 === -1,
+  'flow signs follow solved direction, not drawing order (Sonnet F11)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

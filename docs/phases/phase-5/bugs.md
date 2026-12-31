@@ -127,3 +127,81 @@ filed here — they are the calculation layer Phase 5 builds on.)
   elbows' worth, accepted as modelled. NaN points yield 0 bends
   silently; app inputs are editor-routed finite points. No change.
   (Editor-side refuted entry: phase-0 bugs.md.)
+
+## Sonnet tertiary audit batch A (2026-12-31, §13) — engineering numbers
+
+Static-read audit (claudesonnet5.6.html); every claim re-probed
+against the real modules before fixing.
+
+- **F03 Unconnected equipment polluted totals.** Symptom: a loose
+  chiller (no pipe) added 2,000 Pa and a loose pump 41.6 m rise to
+  the totals, evaluated at the global flow. Cause: `evaluateAtFlow`
+  fell back to `pipe.flowM3h` for components with no incident pipe.
+  Fix: components with no computed incident pipe are skipped with
+  an explicit warning. Lock: §13. Commit: this commit.
+- **F04 Parallel totals double-counted.** Symptom: ΣΔp summed both
+  parallel branches and both parallel pump heads (209 kPa rise for
+  two 10.7 m pumps); net never reconciled. Fix: totals describe one
+  path (trunk + first branch, A39); probe net ≈ 0.00002 Pa on the
+  §13 topology. Lock: §13. Commit: this commit.
+- **F05 Steam/air/gas/drain/signal lines calculated as water.**
+  Symptom: only `electrical` was skipped; a steam line got water
+  Δp. Cause: skip was electrical-only. Fix: hydraulic allowlist
+  (untagged/process/cooling-water) in `computeConnections` +
+  `detectTopology`; everything else skipped with a reason (A39).
+  Lock: §13. Commit: this commit.
+- **F06/F07 (sim halves) — see equipment entries below; PD solve.**
+  PD pumps were solved as constant pressure rise (centrifugal
+  physics inverted): probe solved a 400 kPa PD pump at 63.5 m³/h.
+  Fix: series fixed-flow solve at rated displacement
+  (`source: 'pd-fixed-flow'`), parallel/mixed PD fails explicitly,
+  manual totals exclude PD rise with a warning (A14/F11 rewritten).
+  Lock: §13. Commit: this commit.
+- **F12 Velocity source string-sort.** Symptom: with pipes `c10`
+  (DN50) and `c2` (DN100) at a valve, lexicographic sort picked
+  `c10` — 16× Δp error. Fix: natural id order (`c2` before `c10`);
+  A38 wording updated. Lock: §13. Commit: this commit.
+- **F13 Non-monotonic depicted curves accepted.** Symptom: heads
+  rising with flow passed `cleanPumpCurvePoints`/`pumpCurveProblem`;
+  bisection could silently return one of several roots. Fix:
+  `pumpCurveProblem` rejects rises beyond digitising noise
+  (0.05 m / 0.1% of max head). Lock: §13. Commit: this commit.
+- **F16 Solve mode blocked at manual flow 0.** Symptom: flow slider
+  at 0 → "Set a positive volumetric flow" even in Solve mode.
+  Fix: solve mode substitutes a pump rated flow (else 1 m³/h) for
+  the initial display evaluation. Lock: §13. Commit: this commit.
+- **Orifice permanent loss (F06).** Symptom: K from the tap formula
+  (40.3 at β=0.5) was charged as system loss — ~37% overstatement.
+  Fix: ISO 5167 permanent-loss ratio (K_perm ≈ 29.45 at β=0.5);
+  tap K and ratio reported on the result (F9/A17 updated).
+  Lock: §13 (+ corrected §6 lock). Commit: this commit.
+- **Flow-meter auto-matched to orifice (F14).** Symptom: the
+  `flow-meter` symbol resolved to `orifice-plate` (β=0.5, K≈29.5)
+  even for mag/ultrasonic meters. Fix: removed from
+  `matchSymbols`; assign orifice type explicitly when wanted.
+  Lock: §13. Commit: this commit.
+- **Calc impossible inputs (Low).** `pipeVelocity(10,-50)` returned
+  a positive velocity; negative flow → negative velocity; infinite
+  length → infinite Δp; junk roughness silently → smooth pipe.
+  Fix: finite/positive guards in `pipeVelocity`/`reynolds`/
+  `pipePressureDrop`/`frictionFactor` (omitted roughness still
+  means smooth, documented in F3). Lock: §13. Commit: this commit.
+- **Equipment overrides unrange-checked (Low).** Symptom:
+  `valuesFor` accepted capacityKw −5, cop −1, efficiency 2.
+  Fix: `FIELD_RANGES` + `valueInRange` in `valuesFor` (out-of-range
+  falls back to default); `defaultValues()` helper added for the
+  inspector type-reset (app wiring in batch C). Lock: §13.
+  Commit: this commit.
+- **Tee branch K=0 replaced by 1.5 (Low, was Verify).** Symptom:
+  `numOr` required > 0, so a stored branch K of 0 became 1.5
+  (1,498 Pa probe). Fix: `numOr` accepts ≥ 0. Lock: §13.
+  Commit: this commit.
+- **F15 Port identity ignored in circuit graph (Verify).**
+  Verified as stated and already documented: the graph is
+  element-based (A29/A31); multi-circuit elements make patterns
+  unsupported and fail explicitly. Port-pair graph construction is
+  Phase 4/5 work (B0-7). No change.
+- **F17 No closed/isolated valve state (Low).** Verified: valves
+  are fully-open K/Cv only; check valves pass either direction in
+  the solver. Opening-%/closed states are Phase 5 feature work —
+  logged here as a known limitation, not changed in this batch.

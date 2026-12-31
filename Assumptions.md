@@ -99,8 +99,17 @@ equipment schedule.
   shutoff head = 1.25 × rated head (**VERIFY** ratio per pump), constant
   efficiency η (no efficiency curve). Flows beyond the curve's zero-head
   point are reported as "outside pump curve", never extrapolated silently.
-- **A14 — PD pump idealisation.** Constant pressure rise at any flow
-  (ideal positive displacement); real slip/relief behaviour not modelled.
+- **A14 — PD pump fixed-flow model.** A positive-displacement pump
+  delivers (≈) constant *flow* (its displacement × speed =
+  `ratedFlowM3h`); the system sets the pressure. Solve mode therefore
+  imposes Q = ratedFlowM3h and reports the system head there
+  (series circuits only; parallel sections fail explicitly, mixed
+  pump types fail explicitly). Manual mode reports no PD rise
+  (excluded from totals, with a warning) — previously a constant
+  pressure rise was modelled, which is centrifugal-pump physics
+  inverted (Sonnet audit F07). Slip vs pressure and relief-valve
+  behaviour are not modelled; `ratedPressureRiseKpa` is the relief
+  rating, informational only.
 - **A15 — Control-valve equation regime.** F8 assumes liquid, non-choked,
   incompressible service with SG = ρ/1000, standard US Cv definition.
   Cavitation, flashing, choked flow, and valve inherent characteristics vs
@@ -126,14 +135,16 @@ for any valve credited in a calculation.
 | Elbow 90° (flanged symbol) | 0.3 | 0.3 flanged · ~1.5 threaded | A threaded elbow needs a manual K edit |
 | Tee (branch path) | 1.5 | ~1.5 branch · ~0.5 run | Single K assumes branch-path flow |
 | Reducer/expander | 0.5 | 0.15–0.5 | Direction/size-ratio dependent; placeholder |
-| Orifice plate | β = 0.5 → K ≈ 40.3 | β-driven (F9) | **A17:** Cd = 0.61 constant (sharp-edged) |
+| Orifice plate | β = 0.5 → K_perm ≈ 29.5 (tap K ≈ 40.3) | β-driven (F9) | **A17:** Cd = 0.61 constant (sharp-edged) |
 
 - **A16 — Strainer state.** K is the *clean* value. No fouling factor,
   mesh area ratio, or Δp-vs-blockage curve is modelled; the user raises K
   manually to represent fouling allowance.
 - **A17 — Orifice discharge coefficient.** Cd = 0.61 constant regardless of
   β/Re/tap arrangement. Refine per ISO 5167 if orifice metering accuracy
-  is ever credited.
+  is ever credited. The loss charged to the system is the *permanent*
+  (unrecovered) loss: K_perm = K_tap × ISO 5167 ratio (F9), not the
+  tap differential.
 - **A18 — Rating utilisation thresholds.** `flowRatio` (F12) flags are
   interpretive only: < 0.70 "low vs rated", > 1.30 "high vs rated". These
   are agent-chosen review aids, not physical limits or standards.
@@ -331,7 +342,7 @@ warning.
 
 In unsolved/reporting evaluation (`evaluateAtFlow`), a component's
 velocity (and flow) come from its incident computed pipe with the
-lowest connection id — deterministic and independent of drawing/
+lowest connection id in natural order (`c2` before `c10`) — deterministic and independent of drawing/
 items order (previously first-in-items, so reordering pipes could
 change a valve Δp by an order of magnitude across a reducer —
 tertiary audit CRIT-03). When incident pipes disagree on velocity
@@ -339,6 +350,23 @@ the evaluation warns explicitly and the component loss is
 approximate. Solver path evaluation uses the predecessor edge along
 the traversed path; junction-end losses use the exact edge attached
 to the junction end in both solver and reporting paths.
+
+## A39. Parallel totals, flow signs, and hydraulic systems (2026-12-31)
+
+In a parallel section, reported totals (pipe/component/pump/net)
+describe ONE path — trunk + first branch — so the net balance
+reconciles along a single route; summing both branches and both
+parallel pump heads double-counted (Sonnet audit F04). Junction tee
+losses enter totals via the tee component evaluation (solver path
+heads charge junction K separately — the two views can differ
+slightly by velocity source). `flowSignsByConnection` reports signed
+flow direction per connection (+1 = fromEl→toEl) from topology
+traversal oriented by the first pump's discharge port; flow
+animation uses it instead of drawing order. Only true liquid lines
+enter hydraulics: untagged connections count as process lines;
+tagged steam / instrument-air / fuel-gas / drain / electrical lines
+are skipped with an explicit reason (`computeConnections`) and
+excluded from the circuit graph — never calculated as water.
 
 ## Unverified items (explicit)
 

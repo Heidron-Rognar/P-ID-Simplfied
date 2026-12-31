@@ -190,9 +190,12 @@
     'acceleration': { 'm/s²': 1, 'm/s2': 1 },
     'angle': { '°': 1 },
     'dimensionless': { '—': 1, '%': 0.01, 'kg/kg': 1, 'lb/lb': 1 },
-    /* Metric flow coefficient: m3/h/√bar. Exact factor vs US Cv:
-     * 1 m3/h/√bar = 4.40287 gpm / √(0.1450377 psi) = 11.5598... gpm/√psi. */
-    'flow-coefficient': { 'm³/h/√bar': 11.559837, 'gpm/√psi': 1 },
+    /* Metric flow coefficient: m³/h/√bar. Factor vs US Cv:
+     * 1 m³/h/√bar = 4.40287 gpm / √14.5038 psi = 1.15610 gpm/√psi
+     * (published Cv ≈ 1.156 × Kv). An earlier 11.559837 value put
+     * 0.1450377 (= 14.50377/100) under the root — 10× too large;
+     * caught by tertiary audit round 2 (Sonnet F01). */
+    'flow-coefficient': { 'm³/h/√bar': 1.1560998745, 'gpm/√psi': 1 },
     /* Rotational speed dimension is distinct from frequency (F-07):
      * Hz counts cycles/s; rps counts revolutions/s. No auto-equivalence. */
     'mass-flow': { 'kg/s': 1, 'g/s': 0.001, 'lb/s': 0.45359237 },

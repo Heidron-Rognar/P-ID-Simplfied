@@ -69,6 +69,8 @@ Re = 10⁵). Regimes: laminar $f = 64/Re$ for $Re \le 2300$; linear blend betwee
 $64/Re$ and Haaland for $2300 < Re < 4000$; Haaland above 4000 (see
 Assumptions.md A20). Returns null for invalid input (non-positive or
 non-finite $Re$/$D$, roughness term $\ge 1$, non-finite result).
+Roughness: omitted = smooth ($\varepsilon = 0$); present-but-invalid
+(negative/non-finite) returns null rather than silently smoothing.
 
 ## F4. Pipe pressure drop — Darcy–Weisbach (+ minor losses) — Implemented
 
@@ -143,7 +145,7 @@ Implemented in `js/equipment.js` (kind `rated-dp`).
 | Q | Current circuit flow (simulator setting) | m³/h |
 
 Reference: quadratic (turbulent) pressure-drop scaling used by coil/equipment
-catalogues. See Assumptions.md A11.
+catalogues. Turbulent-regime scaling (see Assumptions.md A20).
 
 ## F8. Control-valve pressure drop from Cv — Implemented
 
@@ -170,18 +172,24 @@ non-choked assumption — see Assumptions.md A15).
 
 ## F9. Orifice-plate loss coefficient — Implemented
 
-Implemented in `js/equipment.js` (kind `orifice`). Loss coefficient of a
-sharp-edged orifice plate from the diameter ratio, then F6:
+Implemented in `js/equipment.js` (kind `orifice`). Tap loss
+coefficient of a sharp-edged orifice plate from the diameter ratio,
+converted to the *permanent* (unrecovered) loss the system actually
+sees (ISO 5167), then F6:
 
 ```
-K = (1 − β⁴) / (Cd² · β⁴),   β = d/D,   Cd = 0.61
-Δp = K · ρ·v²/2
+K_tap = (1 − β⁴) / (Cd² · β⁴),   β = d/D,   Cd = 0.61
+K_perm = K_tap · (√(1−β⁴(1−Cd²)) − Cd·β²) / (√(1−β⁴(1−Cd²)) + Cd·β²)
+Δp = K_perm · ρ·v²/2
 ```
+
+At β = 0.5, Cd = 0.61: K_tap ≈ 40.3, ratio ≈ 0.731, K_perm ≈ 29.5.
+Using K_tap as the system loss overstates orifice loss by ~37%.
 
 | Symbol | Meaning | Unit |
 | --- | --- | --- |
 | β | Orifice-to-pipe diameter ratio (per-instance property `betaRatio`) | — |
-| Cd | Discharge coefficient (assumed constant, see Assumptions.md A16) | — |
+| Cd | Discharge coefficient (assumed constant, see Assumptions.md A17) | — |
 | K | Orifice loss coefficient | — |
 
 Reference: standard orifice loss/vena-contracta relation (Crane TP-410;
@@ -216,14 +224,20 @@ without their own datasheet curve. User-depicted curves are F14.
 
 ## F11. Positive-displacement pump — Implemented
 
-Implemented in `js/equipment.js` (kind `pump-pd`). Ideal-PD assumption
-(constant pressure rise, see Assumptions.md A14):
+Implemented in `js/equipment.js` (kind `pump-pd`). Fixed-flow
+model (see Assumptions.md A14): a PD pump delivers (≈) its rated
+flow and the system sets the pressure — the inverse of a centrifugal
+curve. There is no local pressure rise to report:
 
 ```
-Δp_rise = ratedPressureRiseKpa · 1000   [Pa]
-H = Δp_rise / (ρ·g)                     [m, reported]
-P_shaft = Q · Δp_rise / η               [W, Q in m³/s]
+Q_op = ratedFlowM3h                      [solve mode imposes this]
+H_op = system head at Q_op               [reported as the operating head]
 ```
+
+`ratedPressureRiseKpa` is the relief rating (informational only, not
+enforced). Manual mode reports Δp_rise = null (excluded from totals);
+shaft power is not computed for PD pumps (it needs the system-set
+rise, which manual mode does not know locally).
 
 ## F12. Flow ratio (rating utilisation indicator) — Implemented
 

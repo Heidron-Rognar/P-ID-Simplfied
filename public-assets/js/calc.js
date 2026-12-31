@@ -12,10 +12,14 @@
 (function (global) {
   'use strict';
 
+  /* Mean velocity [m/s]. Returns null for impossible inputs
+   * (negative/non-finite flow, non-positive/non-finite diameter)
+   * instead of silently returning a signed or infinite velocity. */
   function pipeVelocity(flowM3h, diaMm) {
-    var area = Math.PI * Math.pow(diaMm / 1000 / 2, 2);   // m^2
-    var flowM3s = flowM3h / 3600;
-    return area > 0 ? flowM3s / area : 0;                  // m/s
+    var q = +flowM3h, d = +diaMm;
+    if (!Number.isFinite(q) || !Number.isFinite(d) || q < 0 || d <= 0) return null;
+    var area = Math.PI * Math.pow(d / 1000 / 2, 2);   // m^2
+    return (q / 3600) / area;
   }
 
   // Reynolds number for a liquid (density kg/m^3, viscosity mPa·s).
@@ -24,8 +28,9 @@
   function reynolds(flowM3h, diaMm, density, viscosityMillipascalSeconds) {
     var v = pipeVelocity(flowM3h, diaMm);
     var mu = viscosityMillipascalSeconds / 1000;           // Pa·s
-    if (!(mu > 0) || !Number.isFinite(mu)) return null;
-    var re = (density * v * (diaMm / 1000)) / mu;
+    var rho = +density;
+    if (v == null || !(mu > 0) || !Number.isFinite(mu) || !(rho > 0) || !Number.isFinite(rho)) return null;
+    var re = (rho * v * (diaMm / 1000)) / mu;
     return Number.isFinite(re) ? re : null;
   }
 
@@ -52,7 +57,14 @@
    * Re ≈ 6.9) and under-predicts laminar friction by orders of
    * magnitude — hence the regime branches. */
   function frictionFactor(reynoldsNumber, diameterMm, roughnessMm) {
-    var Re = +reynoldsNumber, D = +diameterMm, eps = Math.max(0, +roughnessMm || 0);
+    var Re = +reynoldsNumber, D = +diameterMm;
+    /* Roughness: omitted (null/undefined) means smooth (ε = 0, the
+     * historic default); present-but-invalid (NaN, non-finite,
+     * negative, junk string) is rejected instead of silently
+     * becoming a smooth pipe. */
+    var eps;
+    if (roughnessMm == null) eps = 0;
+    else { eps = +roughnessMm; if (!Number.isFinite(eps) || eps < 0) return null; }
     if (!Number.isFinite(Re) || !Number.isFinite(D) || Re <= 0 || D <= 0) return null;
     if (Re <= 2300) return 64 / Re;
     var term = Math.pow((eps / D) / 3.7, 1.11) + 6.9 / Re;
@@ -75,9 +87,12 @@
     var flowM3h = +input.flowM3h, diaMm = +input.diameterMm, lengthM = +input.lengthM;
     var rho = +input.density, mu = +input.dynamicViscosity;
     var minorK = input.minorK === undefined ? 0 : +input.minorK;
-    if (!(flowM3h > 0) || !(diaMm > 0) || !(lengthM >= 0) || !(rho > 0) || !(mu > 0)) return null;
+    if (!(flowM3h > 0) || !(diaMm > 0) || !(lengthM >= 0) || !(rho > 0) || !(mu > 0) ||
+        !Number.isFinite(flowM3h) || !Number.isFinite(diaMm) || !Number.isFinite(lengthM) ||
+        !Number.isFinite(rho) || !Number.isFinite(mu)) return null;
     if (!Number.isFinite(minorK) || minorK < 0) return null; /* negative minor loss = energy creation */
     var velocity = pipeVelocity(flowM3h, diaMm);
+    if (velocity == null) return null;
     var D = diaMm / 1000;
     var Re = rho * velocity * D / mu;
     var f = frictionFactor(Re, diaMm, input.roughnessMm);

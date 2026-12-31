@@ -100,7 +100,7 @@
       matchSymbols: ['reducer'],
       fields: [F('kFactor', 'Loss coefficient K', '—')], defaults: { kFactor: 0.5 } },
     { id: 'orifice-plate', label: 'Orifice plate', kind: 'orifice',
-      matchSymbols: ['orifice-plate', 'flow-meter'],
+      matchSymbols: ['orifice-plate'], // flow-meter deliberately NOT auto-matched: most flow meters are low-loss devices
       fields: [F('betaRatio', 'Diameter ratio β = d/D', '—')], defaults: { betaRatio: 0.5 } }
   ];
 
@@ -170,8 +170,20 @@
     var src = values.curveSource || 'parametric';
     if (src === 'none') return 'no pump curve set (curve source: none)';
     if (src === 'points') {
-      return sanitizePumpCurve(values.pumpCurvePoints) ? null
-        : 'depicted pump curve needs at least 2 valid points with distinct flows (Q ≥ 0, H ≥ 0)';
+      var pts = sanitizePumpCurve(values.pumpCurvePoints);
+      if (!pts) return 'depicted pump curve needs at least 2 valid points with distinct flows (Q ≥ 0, H ≥ 0)';
+      /* A non-monotonic curve can cross the system curve more than
+       * once; bisection would silently return one root. Reject
+       * rises beyond digitising noise (0.05 m / 0.1% of max head). */
+      var maxH = 0;
+      pts.forEach(function (p) { if (p.hM > maxH) maxH = p.hM; });
+      var tol = Math.max(0.05, maxH * 0.001);
+      for (var pi = 1; pi < pts.length; pi++) {
+        if (pts[pi].hM > pts[pi - 1].hM + tol) {
+          return 'depicted pump curve head must not increase with flow (non-monotonic curve — operating point would be ambiguous)';
+        }
+      }
+      return null;
     }
     if (src !== 'parametric') return 'unknown pump curve source "' + src + '"';
     var rQ = num(values.ratedFlowM3h), rH = num(values.ratedHeadM), ratio = num(values.shutoffRatio);
@@ -216,6 +228,32 @@
     return head >= 0 ? head : null;
   }
 
+  /* Per-field sanity ranges for stored overrides: any finite number
+   * used to be accepted (negative capacity, efficiency 2). Values
+   * outside their range fall back to the type default in valuesFor.
+   * Unknown keys have no range (permissive) — new fields opt in here. */
+  var FIELD_RANGES = {
+    capacityKw: [0, Infinity], cop: [0, Infinity], ratedFlowM3h: [0, Infinity],
+    ratedDpKpa: [0, Infinity], ratedHeadM: [0, Infinity], shutoffRatio: [0, Infinity],
+    efficiency: [0, 1], fanPowerKw: [0, Infinity], heatRejectionKw: [0, Infinity],
+    airFlowM3h: [0, Infinity], kFactor: [0, Infinity], runKFactor: [0, Infinity],
+    cv: [0, Infinity], betaRatio: [0, 1], ratedPressureRiseKpa: [0, Infinity]
+  };
+  function valueInRange(key, v) {
+    var r = FIELD_RANGES[key];
+    return !r || (typeof v === 'number' && Number.isFinite(v) && v >= r[0] && v <= r[1]);
+  }
+  /* Deep copy of a type's defaults ({} for unknown/null type). Used by
+   * the inspector when the component type changes: the new type must
+   * start from ITS defaults, never inherit the previous type's values. */
+  function defaultValues(typeId) {
+    var type = byId(typeId);
+    if (!type) return null;
+    var out = {};
+    Object.keys(type.defaults).forEach(function (k) { out[k] = JSON.parse(JSON.stringify(type.defaults[k])); });
+    return out;
+  }
+
   function valuesFor(el) {
     var type = byId(resolveTypeId(el));
     if (!type) return null;
@@ -223,7 +261,7 @@
     Object.keys(type.defaults).forEach(function (k) { values[k] = type.defaults[k]; });
     if (el.eng) Object.keys(el.eng).forEach(function (k) {
       var v = el.eng[k];
-      if (Object.prototype.hasOwnProperty.call(type.defaults, k) && typeof v === 'number' && Number.isFinite(v)) values[k] = v;
+      if (Object.prototype.hasOwnProperty.call(type.defaults, k) && typeof v === 'number' && Number.isFinite(v) && valueInRange(k, v)) values[k] = v;
     });
     if (type.id === 'pump-centrifugal') {
       var src = el.eng && el.eng.curveSource;
@@ -256,17 +294,26 @@
         flowRatio: Q / ratedQ };
     }
     if (type.kind === 'k-factor' || type.kind === 'orifice') {
-      var K;
+      var K, tapK = null, permRatio = null;
       if (type.kind === 'orifice') {
         var beta = num(values.betaRatio);
         if (!(beta > 0 && beta < 1)) return skipped('orifice β must be between 0 and 1');
-        K = (1 - Math.pow(beta, 4)) / (ORIFICE_CD * ORIFICE_CD * Math.pow(beta, 4));
+        var b4 = Math.pow(beta, 4);
+        tapK = (1 - b4) / (ORIFICE_CD * ORIFICE_CD * b4);
+        /* Permanent (unrecovered) loss, ISO 5167 — the tap differential
+         * overstates the loss the system actually sees (F9). */
+        var cTerm = ORIFICE_CD * beta * beta;
+        var root = Math.sqrt(1 - b4 * (1 - ORIFICE_CD * ORIFICE_CD));
+        permRatio = (root - cTerm) / (root + cTerm);
+        K = tapK * permRatio;
       } else {
         K = num(values.kFactor);
         if (!(K >= 0)) return skipped('K factor not set');
       }
       if (v == null || !(v >= 0)) return skipped('no adjacent completed pipe to take velocity from');
-      return { kind: type.kind, kFactor: K, pressureDropPa: K * rho * v * v / 2 };
+      var out = { kind: type.kind, kFactor: K, pressureDropPa: K * rho * v * v / 2 };
+      if (tapK != null) { out.orificeTapK = tapK; out.permanentLossRatio = permRatio; }
+      return out;
     }
     if (type.kind === 'control-valve') {
       var cv = num(values.cv);
@@ -295,17 +342,23 @@
         flowRatio: src === 'parametric' ? Q / num(values.ratedFlowM3h) : null };
     }
     if (type.kind === 'pump-pd') {
-      var pdRise = num(values.ratedPressureRiseKpa), pdEta = num(values.efficiency);
-      if (!(pdRise > 0) || !(pdEta > 0 && pdEta <= 1)) return skipped('PD pump rise/efficiency not set');
-      var pdPa = pdRise * 1000;
-      return { kind: type.kind, pressureRisePa: pdPa, headM: pdPa / (rho * G),
-        shaftPowerKw: (Q / 3600) * pdPa / pdEta / 1000,
+      /* Fixed-flow model (F11/A14): a PD pump delivers (≈) its rated
+       * flow and the system sets the pressure — there is no local
+       * pressure rise to report (ratedPressureRiseKpa is the relief
+       * rating, informational only). Rise/head/shaft power are null;
+       * sim excludes PD rise from manual totals and imposes rated
+       * flow in solve mode. */
+      var pdEta2 = num(values.efficiency);
+      if (pdEta2 != null && !(pdEta2 > 0 && pdEta2 <= 1)) return skipped('PD pump efficiency must be in (0, 1]');
+      return { kind: type.kind, pressureRisePa: null, headM: null,
+        ratedFlowM3h: num(values.ratedFlowM3h),
         flowRatio: num(values.ratedFlowM3h) > 0 ? Q / num(values.ratedFlowM3h) : null };
     }
     return skipped('unsupported component kind');
   }
 
   var api = { TYPES: TYPES, byId: byId, resolveTypeId: resolveTypeId, valuesFor: valuesFor,
+    valueInRange: valueInRange, defaultValues: defaultValues, FIELD_RANGES: FIELD_RANGES,
     evaluateComponent: evaluateComponent, cleanPumpCurvePoints: cleanPumpCurvePoints,
     sanitizePumpCurve: sanitizePumpCurve, pumpCurveProblem: pumpCurveProblem,
     pumpCurveRange: pumpCurveRange, pumpHeadAt: pumpHeadAt,
