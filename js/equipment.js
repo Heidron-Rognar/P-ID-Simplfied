@@ -176,6 +176,11 @@
   }
 
   function pumpCurveProblem(values) {
+    try { return pumpCurveProblemImpl(values); }
+    catch (e) { return 'pump data unreadable'; } /* audit R22: hostile values degrade to a problem, never a throw */
+  }
+
+  function pumpCurveProblemImpl(values) {
     if (!values) return 'pump data not set';
     var src = values.curveSource || 'parametric';
     if (src === 'none') return 'no pump curve set (curve source: none)';
@@ -255,8 +260,11 @@
     cv: [0, Infinity], betaRatio: [0, 1], ratedPressureRiseKpa: [0, Infinity]
   };
   function valueInRange(key, v) {
-    var r = FIELD_RANGES[key];
-    return !r || (typeof v === 'number' && Number.isFinite(v) && v >= r[0] && v <= r[1]);
+    if (typeof key !== 'string') return true; /* audit R22: junk keys are unconstrained, never throw */
+    try {
+      var r = FIELD_RANGES[key];
+      return !r || (typeof v === 'number' && Number.isFinite(v) && v >= r[0] && v <= r[1]);
+    } catch (e) { return true; }
   }
   /* Deep copy of a type's defaults ({} for unknown/null type). Used by
    * the inspector when the component type changes: the new type must
@@ -305,6 +313,11 @@
    * headM + pressureRisePa + shaftPowerKw; rated kinds also flowRatio.
    * Formulas: see Formula.md (F6–F12). */
   function evaluateComponent(typeId, values, ctx) {
+    try { return evaluateComponentImpl(typeId, values, ctx); }
+    catch (e) { return skipped('component data unreadable'); } /* audit R22: hostile getters/Proxies in values/ctx degrade to a skip */
+  }
+
+  function evaluateComponentImpl(typeId, values, ctx) {
     /* Audit R17: computed magnitudes must stay finite — a 1e308 rated
      * value passes the ≥0 gates but overflows the ×1000 / rho·g·H scalings. */
     function finish(out) {

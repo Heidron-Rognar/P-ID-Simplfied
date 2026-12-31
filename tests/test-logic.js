@@ -2970,6 +2970,24 @@ ok(junkThrew34 === false && Array.isArray(junkRoute34) &&
   RT34.pointsToPath(null) === '' && typeof RT34.pointsToPath([{ x: Symbol('s'), y: undefined }]) === 'string',
   'routing degrades on null/Symbol junk geometry instead of throwing (R21 lock)');
 
+/* §35 Audit round 22 — mega-fuzz incl. BigInt/Proxy/getter traps across
+ * every module API (~9000 calls): zero throws, zero non-finite leaks.
+ * Defects fixed: frictionFactor subnormal-Re overflow (64/Re → Inf),
+ * parseDN/velocityByConnection/evaluateComponent/pumpCurveProblem
+ * throw sites, polylineLength/bendWeight NaN propagation, routing
+ * dirVec/rotatePoint/portWorld key-coercion throws. */
+ok(CALC.frictionFactor(1e-320, 50, 0) === null,
+  'frictionFactor with subnormal Reynolds returns null, not Infinity (R22 lock)');
+ok(SIM.parseDN(Object.create(null)) === null && SIM.parseDN(Symbol('dn')) === null &&
+  SIM.polylineLength([null, { x: 3, y: 4 }, 'junk']) === 0 &&
+  Number.isFinite(SIM.polylineLength([{ x: 0, y: 0 }, { x: NaN, y: 1 }, { x: 3, y: 4 }])),
+  'parseDN/polylineLength degrade on junk instead of throwing or NaN (R22 lock)');
+var proxy35 = new Proxy({}, { get: function () { throw new Error('hostile'); } });
+var evalProxy35 = EQUIP.evaluateComponent('valve-globe', proxy35, { flowM3h: 10, densityKgM3: 998, velocityMps: 2 });
+ok(evalProxy35.skipped === true && EQUIP.pumpCurveProblem(proxy35) === 'pump data unreadable' &&
+  SIM.velocityByConnection(proxy35) !== null,
+  'evaluateComponent/pumpCurveProblem/velocityByConnection swallow hostile Proxies (R22 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips

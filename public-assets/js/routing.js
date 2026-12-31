@@ -9,14 +9,16 @@
   var DIRS = { N: { x: 0, y: -1 }, E: { x: 1, y: 0 }, S: { x: 0, y: 1 }, W: { x: -1, y: 0 } };
   var STUB = 24;
 
-  function dirVec(dir) { return DIRS[dir] || DIRS.E; }
+  function dirVec(dir) { try { return DIRS[dir] || DIRS.E; } catch (e) { return DIRS.E; } } /* audit R22: junk dir keys degrade to E */
 
   function sn(v) { try { return +v; } catch (e) { return NaN; } } /* +Symbol degrades, never crashes */
   /* Audit R21: junk geometry (null endpoints, string coords from a hostile
    * saved drawing) degrades to NaN points instead of throwing. */
   function safePt(p) {
-    var o = p && typeof p === 'object' ? p : {};
-    return { x: sn(o.x), y: sn(o.y) };
+    try {
+      var o = p && typeof p === 'object' ? p : {};
+      return { x: sn(o.x), y: sn(o.y) };
+    } catch (e) { return { x: NaN, y: NaN }; } /* audit R22: Proxy endpoints degrade to NaN points */
   }
 
   function rotateDir(dir, rot) {
@@ -30,6 +32,12 @@
   }
 
   function rotatePoint(px, py, w, h, rot) {
+    try { return rotatePointImpl(px, py, w, h, rot); }
+    catch (e) { return { x: NaN, y: NaN }; } /* audit R22: hostile box/point junk degrades, never throws */
+  }
+
+  function rotatePointImpl(px, py, w, h, rot) {
+    px = sn(px); py = sn(py); w = sn(w); h = sn(h); /* audit R22: coerce at entry — never pass junk objects through */
     // Rotate point (px,py) inside a w×h box by rot degrees about its centre.
     var rotN; try { rotN = +rot; } catch (e) { rotN = NaN; }
     var cx = w / 2, cy = h / 2, dx = px - cx, dy = py - cy, r = Number.isFinite(rotN) ? ((Math.round(rotN / 90) * 90) % 360 + 360) % 360 : 0; /* quarter-turns only */
@@ -41,8 +49,10 @@
   }
 
   function portWorld(el, port) {
-    var p = rotatePoint(port.x, port.y, el.w, el.h, el.rotation || 0);
-    return { x: el.x + p.x, y: el.y + p.y, dir: rotateDir(port.dir, el.rotation || 0) };
+    try {
+      var p = rotatePoint(port.x, port.y, el.w, el.h, el.rotation || 0);
+      return { x: sn(el.x) + p.x, y: sn(el.y) + p.y, dir: rotateDir(port.dir, el.rotation || 0) };
+    } catch (e) { return { x: NaN, y: NaN, dir: 'E' }; } /* audit R22 */
   }
 
   function routePoints(start, end, startDir, endDir) {

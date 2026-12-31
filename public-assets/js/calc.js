@@ -74,14 +74,15 @@
     if (roughnessMm == null) eps = 0;
     else { eps = strictNum(roughnessMm); if (!Number.isFinite(eps) || eps < 0) return null; }
     if (!Number.isFinite(Re) || !Number.isFinite(D) || Re <= 0 || D <= 0) return null;
-    if (Re <= 2300) return 64 / Re;
+    if (Re <= 2300) { var lam0 = 64 / Re; return Number.isFinite(lam0) ? lam0 : null; } /* subnormal Re overflow guard (audit R22) */
     var term = Math.pow((eps / D) / 3.7, 1.11) + 6.9 / Re;
     if (!(term > 0) || term >= 1) return null;
     var haaland = Math.pow(-1.8 * Math.log(term) / Math.LN10, -2);
     if (!Number.isFinite(haaland) || haaland <= 0) return null;
     if (Re >= 4000) return haaland;
     var laminar = 64 / Re;
-    return laminar + (haaland - laminar) * (Re - 2300) / 1700;
+    var blended = laminar + (haaland - laminar) * (Re - 2300) / 1700;
+    return Number.isFinite(blended) ? blended : null; /* audit R22: blend must stay finite */
   }
 
   /* Straight-pipe pressure drop (Darcy–Weisbach + optional minor losses):

@@ -28,7 +28,9 @@
   var DEFAULT_SCALE_MM_PER_UNIT = 10;
 
   function parseDN(sizeDN) {
-    var raw = String(sizeDN == null ? '' : sizeDN).trim().toUpperCase().replace(/^DN\s*/, '');
+    var raw;
+    try { raw = String(sizeDN == null ? '' : sizeDN).trim().toUpperCase().replace(/^DN\s*/, ''); }
+    catch (e) { return null; } /* audit R22: null-prototype/Proxy junk degrades to no-DN */
     if (!/^\d+$/.test(raw)) return null;
     var n = parseInt(raw, 10);
     return n > 0 ? n : null;
@@ -37,9 +39,14 @@
   function polylineLength(points) {
     if (!Array.isArray(points) || points.length < 2) return 0;
     var total = 0;
-    for (var i = 1; i < points.length; i++) {
-      total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-    }
+    try {
+      for (var i = 1; i < points.length; i++) {
+        var a = points[i - 1], b = points[i];
+        if (!a || !b || typeof a !== 'object' || typeof b !== 'object') continue;
+        var seg = Math.hypot(safeNum(b.x) - safeNum(a.x), safeNum(b.y) - safeNum(a.y));
+        total += Number.isFinite(seg) ? seg : 0; /* audit R22: junk coords contribute 0, never NaN */
+      }
+    } catch (e) { /* hostile arrays degrade to the partial length */ }
     return total;
   }
 
@@ -49,8 +56,14 @@
    * charge route-bend minor loss K_bend per weighted bend (F17). */
   function bendWeight(points) {
     if (!Array.isArray(points) || points.length < 3) return 0;
+    var sane = []; /* audit R22: junk points are dropped, coords coerced via safeNum */
+    try {
+      points.forEach(function (pt) {
+        if (pt && typeof pt === 'object') sane.push({ x: safeNum(pt.x), y: safeNum(pt.y) });
+      });
+    } catch (e) { return 0; }
     var pts = [];
-    points.forEach(function (pt) {
+    sane.forEach(function (pt) {
       var last = pts[pts.length - 1];
       if (!last || Math.abs(pt.x - last.x) > 1e-9 || Math.abs(pt.y - last.y) > 1e-9) pts.push(pt);
     });
@@ -178,10 +191,12 @@
 
   function velocityByConnection(result) {
     var map = Object.create(null);
-    if (!result || !result.ok) return map;
-    result.results.forEach(function (r) {
-      if (!r.skipped) map[r.id] = r.velocityMps;
-    });
+    try {
+      if (!result || !result.ok) return map;
+      result.results.forEach(function (r) {
+        if (!r.skipped) map[r.id] = r.velocityMps;
+      });
+    } catch (e) { /* audit R22: hostile result shapes degrade to the partial map */ }
     return map;
   }
 
