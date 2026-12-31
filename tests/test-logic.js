@@ -1594,6 +1594,15 @@ for (var trial = 0; trial < 60 && randomOk; trial++) {
   }
   var g = GRAPH.build(props);
   if (!g.ok) { randomOk = false; break; }
+  var edgeOk = true;
+  var edgeSetR = Object.create(null);
+  props.forEach(function (pr3) { (pr3.dependsOn || []).forEach(function (dd) { edgeSetR[pr3.id + '->' + dd] = true; }); });
+  g.cycles.forEach(function (cy) {
+    for (var ei = 0; ei < cy.length; ei++) {
+      if (!edgeSetR[cy[ei] + '->' + cy[(ei + 1) % cy.length]]) edgeOk = false;
+    }
+  });
+  if (!edgeOk) { randomOk = false; break; }
   var pos = Object.create(null);
   g.order.forEach(function (id, ix) { pos[id] = ix; });
   for (var ci = 0; ci < props.length; ci++) {
@@ -1629,7 +1638,7 @@ for (var trial = 0; trial < 60 && randomOk; trial++) {
     if (g.cycles.length === 0 && g.order.length !== props.length) randomOk = false;
   }
 }
-ok(randomOk, 'random graphs: order is dependencies-first, traversals match brute force, cyclic remainder partitions cleanly');
+ok(randomOk, 'random graphs: order is dependencies-first, traversals match brute force, cyclic remainder partitions cleanly, reported cycle paths are true loops');
 /* 11b. Phase 2 audit locks: never-throws vs evil input, true-loop
  * cycle paths, frozen returns, hostile ids, frozen input. */
 function loopIsTrue(props, path) {

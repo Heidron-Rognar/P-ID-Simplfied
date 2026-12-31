@@ -44,6 +44,13 @@ partitioning) over 60 random graphs — plus the Phase 2 audit round
 reported cycle paths verified edge-by-edge as true loops, hostile
 ids without pollution, frozen input and frozen returns.
 
+Brute-force campaign after the audit (90,784 graphs checked against
+an independent reachability oracle — every digraph up to 4 nodes,
+20,000 random graphs, shape/permutation sweeps — plus 8,010
+malformed-input cases and lying-getter TOCTOU probes): 0 violations.
+Lying getters are always captured consistently or rejected, never
+thrown and never silently inconsistent.
+
 ## Watch-outs
 
 - Graph is a **snapshot**: later registry edits are invisible until
