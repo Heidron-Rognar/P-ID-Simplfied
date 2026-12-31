@@ -2606,6 +2606,47 @@ ok(JSON.stringify(SIM.computeSystem(solveItems, solveElements(undefined), solveB
   JSON.stringify(SIM.computeSystem(solveItems, solveElements(undefined), solveBase)),
   'repeated identical calls return byte-identical results (no hidden state) (R8 lock)');
 
+/* §21 Audit round 9 — editor state machine: atomic load, bounded undo,
+ * delete/undo fidelity, save/load convergence (all verified by probe). */
+var atomicEd21 = makeEditorHarness();
+atomicEd21.loadJSON({ elements: [{ uid: 'keep', symbolId: 'gate-valve', x: 1, y: 1 }], connections: [] });
+var atomicBefore21 = JSON.stringify(atomicEd21.toJSON());
+var atomicThrew21 = false;
+try { atomicEd21.loadJSON({ elements: [null], connections: [] }); } catch (e) { atomicThrew21 = true; }
+ok(atomicThrew21 && JSON.stringify(atomicEd21.toJSON()) === atomicBefore21,
+  'loadJSON is atomic: a malformed entry throws and prior state is byte-identical (R9 lock)');
+var churnEd21 = makeEditorHarness();
+churnEd21.loadJSON({ elements: [
+  { uid: 'a', symbolId: 'centrifugal-pump', x: 0, y: 0, rotation: 0 },
+  { uid: 'b', symbolId: 'chiller', x: 300, y: 0, rotation: 0 }],
+  connections: [], texts: [{ id: 't1', x: 1, y: 2, text: 'hi' }], dimensions: [] });
+churnEd21.addConnection('a', 'discharge', 'b', 'in');
+var churn1_21 = JSON.stringify(churnEd21.toJSON());
+var churnEd2_21 = makeEditorHarness(); churnEd2_21.loadJSON(JSON.parse(churn1_21));
+var churn2_21 = JSON.stringify(churnEd2_21.toJSON());
+var churnEd3_21 = makeEditorHarness(); churnEd3_21.loadJSON(JSON.parse(churn2_21));
+ok(JSON.stringify(churnEd3_21.toJSON()) === churn2_21,
+  'save→load converges: second-generation JSON is a fixed point (one-time enrichment only) (R9 lock)');
+var dupUidEd21 = makeEditorHarness();
+dupUidEd21.loadJSON({ elements: [
+  { uid: 'd', symbolId: 'gate-valve', x: 0, y: 0 },
+  { uid: 'd', symbolId: 'gate-valve', x: 50, y: 0 }], connections: [], texts: [], dimensions: [] });
+ok(dupUidEd21.elements.length === 2 && dupUidEd21.elements[0].uid === 'd' && dupUidEd21.elements[1].uid !== 'd',
+  'loadJSON renumbers duplicate element uids deterministically (R9 lock)');
+var undoCapEd21 = makeEditorHarness();
+for (var i21 = 0; i21 < 600; i21++) undoCapEd21.pushUndo();
+ok(undoCapEd21._undo.length === 60, 'undo stack is capped at 60 snapshots under push storms (R9 lock)');
+var delUndoEd21 = makeEditorHarness();
+delUndoEd21.loadJSON({ elements: [
+  { uid: 'a', symbolId: 'centrifugal-pump', x: 0, y: 0 },
+  { uid: 'b', symbolId: 'chiller', x: 300, y: 0 }], connections: [], texts: [], dimensions: [] });
+delUndoEd21.addConnection('a', 'discharge', 'b', 'in');
+delUndoEd21.removeElement('a');
+var delMid21 = delUndoEd21.elements.length === 1 && delUndoEd21.connections.length === 0;
+delUndoEd21.undo();
+ok(delMid21 && delUndoEd21.elements.length === 2 && delUndoEd21.connections.length === 1 && !!delUndoEd21.getElement('a'),
+  'deleting an element removes its connections; undo restores element and connections together (R9 lock)');
+
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
