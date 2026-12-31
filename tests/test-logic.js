@@ -2508,6 +2508,22 @@ var routeSym16 = RT.routePointsAtAngle({ x: 0, y: 0 }, { x: 120, y: 80 }, 'E', '
 ok(rotSym16.x === 10 && rotSym16.y === 20 && Array.isArray(routeSym16) && routeSym16.length >= 2,
   'routing degrades Symbol rot/angle/offset/shift instead of throwing (Batch G)');
 
+/* §17 Audit round 5 — numeric extremes: finite inputs must never leak
+ * non-finite results; overflow degrades to the documented null. */
+var calcBase17 = { flowM3h: 10, diameterMm: 80, lengthM: 100, density: 998, dynamicViscosity: 0.001, roughnessMm: 0.045, minorK: 0 };
+function calcSpike17(patch) { return Object.assign({}, calcBase17, patch); }
+ok(CALC.pipeVelocity(1e308, 1e-300) === null && CALC.pipeVelocity(0, 80) === 0,
+  'pipeVelocity overflow → null; zero flow stays 0 (R5 lock)');
+ok(CALC.pipePressureDrop(calcSpike17({ lengthM: 1e308 })) === null &&
+  CALC.pipePressureDrop(calcSpike17({ minorK: 1e308 })) === null &&
+  CALC.pipePressureDrop(calcSpike17({ flowM3h: 1e-308 })) === null,
+  'pipePressureDrop intermediate overflow (f·L/D laminar, huge length/ΣK) → null, never Infinity (R5 lock)');
+ok(CALC.orificeDp(1e308, 1) === null && CALC.orificeDp(10, 2) > 0,
+  'orificeDp overflow → null; ordinary values still compute (R5 lock)');
+var normal17 = CALC.pipePressureDrop(calcBase17);
+ok(normal17 && Number.isFinite(normal17.pressureDropPa) && normal17.pressureDropPa > 0,
+  'ordinary pipePressureDrop still computes a finite positive drop (R5 lock)');
+
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

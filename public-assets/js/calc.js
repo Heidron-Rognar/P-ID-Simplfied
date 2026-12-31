@@ -25,7 +25,8 @@
     var q = strictNum(flowM3h), d = strictNum(diaMm);
     if (!Number.isFinite(q) || !Number.isFinite(d) || q < 0 || d <= 0) return null;
     var area = Math.PI * Math.pow(d / 1000 / 2, 2);   // m^2
-    return (q / 3600) / area;
+    var v = (q / 3600) / area;
+    return Number.isFinite(v) ? v : null; /* overflow/underflow (area→0) degrades to null, never Infinity/NaN (R5) */
   }
 
   // Reynolds number for a liquid (density kg/m^3, viscosity mPa·s).
@@ -48,7 +49,8 @@
     var q = strictNum(flowM3h), c = strictNum(cv);
     if (!Number.isFinite(q) || !Number.isFinite(c) || q < 0 || c <= 0) return null;
     var qGpm = q * 4.40287;
-    return Math.pow(qGpm / c, 2) * 6.894757;               // kPa
+    var dp = Math.pow(qGpm / c, 2) * 6.894757;               // kPa
+    return Number.isFinite(dp) ? dp : null; /* overflow degrades to null (R5) */
   }
 
   /* Darcy friction factor by regime (Formula.md F3, Assumptions A20):
@@ -108,6 +110,7 @@
     var f = frictionFactor(Re, diaMm, roughnessMm);
     if (f == null) return null;
     var pressureDropPa = (f * lengthM / D + minorK) * rho * velocity * velocity / 2;
+    if (!Number.isFinite(velocity) || !Number.isFinite(Re) || !Number.isFinite(f) || !Number.isFinite(pressureDropPa)) return null; /* intermediate overflow (laminar f·L/D, huge ΣK) must not leak Infinity into totals (R5) */
     return { velocityMps: velocity, reynolds: Re, frictionFactor: f,
       pressureDropPa: pressureDropPa, pressureDropKpa: pressureDropPa / 1000 };
   }
