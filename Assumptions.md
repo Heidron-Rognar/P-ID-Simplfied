@@ -398,6 +398,42 @@ comparison belongs to the Phase 5 room/load model. VERIFY the
 auto rule (connected ⇒ water-cooled) against your workflow; mark
 air-cooled chillers explicitly.
 
+
+## A41. Calculation scheduler execution model (2026-12-31)
+
+`js/scheduler.js` (Phase 3) executes registered calculations in
+dependency order. The model assumptions, all enforced in code:
+
+- **Purity contract.** A calculation's `run` must be a function of
+  its declared inputs only (read via `ctx.get`, which refuses
+  undeclared inputs). The scheduler exploits this: a calculation
+  whose input snapshot is identical to its last successful run —
+  and whose outputs are still valid under its provenance — is
+  skipped as unchanged instead of re-run.
+- **Single writer.** Each derived output property has at most one
+  registered calculation; a second registration for the same output
+  is refused. Outputs must be `derived` classification (registry
+  write contract). Manual writes remain possible and stay honestly
+  unprovenanced (`lastCalculationId: null`, per F-12).
+- **Truthful dependencies.** Registration unions the calculation's
+  inputs into each output's `dependsOn`, so the Phase 2 graph — and
+  therefore scheduling order and Phase 1 freshness enforcement
+  (A36) — reflects what the calculation actually reads.
+- **Freshness before fidelity.** Inputs must be `valid` or
+  `not-applicable` before a calculation runs; cyclic outputs never
+  execute (reported via the graph's cycle witnesses). Writes go
+  only through `setCalculatedValue` with the calculation id.
+- **Coupled solves are blocks.** Mutually-dependent solves (e.g.
+  pump/system operating-point bisection) register as ONE
+  multi-output calculation — never as fake DAG edges between their
+  outputs, which would fabricate an acyclic order that does not
+  exist.
+- **Traces are logical, not wall-clock.** Trace records carry a
+  monotonic sequence number, calculation id, input snapshot
+  (values/units/statuses), outputs written, and errors; capped at
+  2000 records (oldest dropped). "How was this number obtained?"
+  is answered from the trace, not from timestamps.
+
 ## Unverified items (explicit)
 
 1. Transitional-regime friction (2300 < Re < 4000) uses a linear blend (A20) — inherently uncertain regime physics.

@@ -3051,6 +3051,98 @@ var citationsOk37 = jsFiles37.every(function (f) {
 ok(fComplete37 && aComplete37 && citationsOk37,
   'Formula F1-F20 and Assumptions A1-A40 registers complete; every js/ citation resolves (R24 lock)');
 
+/* §38 Phase 3 scheduler: registered calculations execute in
+ * dependency order with mandatory provenance, freshness re-check,
+ * per-calculation error isolation, and trace records (A41). */
+var SCHED = require('../js/scheduler.js');
+var reg38 = DEPS.createRegistry();
+reg38.registerProperty({ id: 'a', classification: 'input', dataType: 'number', unit: 'm3/h', defaultValue: 2 });
+reg38.registerProperty({ id: 'b', classification: 'input', dataType: 'number', unit: 'm3/h', defaultValue: 3 });
+reg38.registerProperty({ id: 'sum', classification: 'derived', dataType: 'number', unit: 'm3/h' });
+reg38.registerProperty({ id: 'prod', classification: 'derived', dataType: 'number', unit: 'm3/h' });
+reg38.registerProperty({ id: 'total', classification: 'derived', dataType: 'number', unit: 'm3/h' });
+var sched38 = SCHED.createScheduler(reg38);
+/* deliberately registered in reverse dependency order */
+sched38.registerCalculation('total-calc', { inputs: ['sum', 'prod'], outputs: ['total'],
+  run: function (ctx) { return ctx.get('sum') * ctx.get('prod'); } });
+sched38.registerCalculation('prod-calc', { inputs: ['a', 'b'], outputs: ['prod'],
+  run: function (ctx) { return ctx.get('a') * ctx.get('b'); } });
+sched38.registerCalculation('sum-calc', { inputs: ['a', 'b'], outputs: ['sum'],
+  run: function (ctx) { return ctx.get('a') + ctx.get('b'); } });
+var run38 = sched38.runAll();
+ok(run38.ok && reg38.getValue('sum') === 5 && reg38.getValue('prod') === 6 && reg38.getValue('total') === 30 &&
+  run38.order.indexOf('total-calc') > run38.order.indexOf('sum-calc') &&
+  reg38.getProperty('total').lastCalculationId === 'total-calc' &&
+  reg38.getProperty('total').dependsOn.length === 2,
+  'scheduler runs in topo order regardless of registration order; provenance + unioned deps stamped (Phase 3 lock)');
+var trace38 = sched38.traceFor('total');
+ok(trace38 && trace38.calculationId === 'total-calc' && trace38.inputs.sum.value === 5 &&
+  trace38.inputs.prod.value === 6 && trace38.outputs.total.value === 30 && trace38.inputs.sum.unit === 'm3/h',
+  'traceFor answers how a number was obtained: inputs used, outputs written (Phase 3 lock)');
+var run38b = sched38.runAll();
+reg38.setValue('a', 10);
+var run38c = sched38.runAll();
+ok(run38b.counts.skipped === 3 && run38b.counts.ok === 0 && reg38.getValue('total') === 390,
+  'unchanged inputs skip re-execution; a changed input re-runs the chain (Phase 3 lock)');
+
+/* §39 Phase 3 failure handling: error isolation, undeclared-input
+ * guard, multi-output blocks, cycles, ownership, reentrancy. */
+var reg39 = DEPS.createRegistry();
+reg39.registerProperty({ id: 'a', classification: 'input', dataType: 'number', defaultValue: 4 });
+reg39.registerProperty({ id: 'boom', classification: 'derived', dataType: 'number' });
+reg39.registerProperty({ id: 'after', classification: 'derived', dataType: 'number' });
+reg39.registerProperty({ id: 'mx', classification: 'derived', dataType: 'number' });
+reg39.registerProperty({ id: 'my', classification: 'derived', dataType: 'number' });
+var sched39 = SCHED.createScheduler(reg39);
+sched39.registerCalculation('boom-calc', { inputs: ['a'], outputs: ['boom'],
+  run: function () { throw new Error('kaboom'); } });
+sched39.registerCalculation('after-calc', { inputs: ['boom'], outputs: ['after'],
+  run: function (ctx) { return ctx.get('boom') + 1; } });
+sched39.registerCalculation('multi-calc', { inputs: ['a'], outputs: ['mx', 'my'],
+  run: function (ctx) { return { mx: ctx.get('a') * 2, my: ctx.get('a') * 3 }; } });
+sched39.registerCalculation('sneak-calc', { inputs: ['a'], outputs: ['mx'], run: function () { return 0; } });
+var run39 = sched39.runAll();
+var boomTrace39 = sched39.getTraces('boom-calc').pop();
+var afterTrace39 = sched39.getTraces('after-calc').pop();
+ok(boomTrace39.status === 'error' && /kaboom/.test(boomTrace39.errors[0]) &&
+  reg39.getProperty('boom').status === 'error' &&
+  afterTrace39.status === 'skipped' && /error/.test(afterTrace39.reason) &&
+  reg39.getValue('mx') === 8 && reg39.getValue('my') === 12,
+  'a throwing calculation fails alone; dependents skip on freshness; multi-output block writes both (Phase 3 lock)');
+reg39.registerProperty({ id: 'sneak', classification: 'derived', dataType: 'number' });
+sched39.registerCalculation('sneak2-calc', { inputs: ['a'], outputs: ['sneak'],
+  run: function (ctx) { return ctx.get('mx'); } });
+var sneakTrace39 = sched39.runCalculation('sneak2-calc').trace;
+ok(sneakTrace39.status === 'error' && /undeclared input/.test(sneakTrace39.errors[0]),
+  'reading an undeclared input is a guarded calculation error, not a silent read (Phase 3 lock)');
+ok(sched39.registerCalculation('dup-calc', { inputs: ['a'], outputs: ['mx'], run: function () { return 0; } }).ok === false &&
+  sched39.registerCalculation('in-calc', { inputs: ['a'], outputs: ['a'], run: function () { return 0; } }).ok === false,
+  'second writer for an output and writing an input property are both refused at registration (Phase 3 lock)');
+var reg39b = DEPS.createRegistry();
+reg39b.registerProperty({ id: 'cx', classification: 'derived', dataType: 'number' });
+reg39b.registerProperty({ id: 'cy', classification: 'derived', dataType: 'number' });
+reg39b.registerProperty({ id: 'reent', classification: 'derived', dataType: 'number' });
+var sched39b = SCHED.createScheduler(reg39b);
+sched39b.registerCalculation('cx-calc', { inputs: ['cy'], outputs: ['cx'], run: function (ctx) { return ctx.get('cy') + 1; } });
+sched39b.registerCalculation('cy-calc', { inputs: ['cx'], outputs: ['cy'], run: function (ctx) { return ctx.get('cx') + 1; } });
+var cycTrace39 = sched39b.runCalculation('cx-calc').trace;
+ok(cycTrace39.status === 'skipped' && /circular dependency/.test(cycTrace39.reason),
+  'cyclic calculations never execute; the graph witness is reported (Phase 3 lock)');
+var inner39 = null;
+sched39b.registerCalculation('reent-calc', { inputs: [], outputs: ['reent'],
+  run: function () { inner39 = sched39b.runAll(); return 7; } });
+var reentTrace39 = sched39b.runCalculation('reent-calc').trace;
+ok(inner39 && inner39.ok === false && /reentrant/.test(inner39.error) && reentTrace39.status === 'ok' &&
+  reg39b.getValue('reent') === 7,
+  'reentrant scheduler calls are refused; the outer run completes (Phase 3 lock)');
+var hostileRegOk39 = true;
+try {
+  sched39.registerCalculation('px', new Proxy({}, { get: function () { throw new Error('hostile'); } }));
+  SCHED.createScheduler(new Proxy({}, { get: function () { throw new Error('hostile'); } })).runAll();
+} catch (e) { hostileRegOk39 = false; }
+ok(hostileRegOk39 && sched39.runCalculation('px').ok === false,
+  'hostile Proxy definitions/registries degrade to honest errors, never throws (Phase 3 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips

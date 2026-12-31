@@ -1,6 +1,11 @@
 # Phase 3 — Calculation scheduler + traceability
 
-**Status: planned, not started.**
+**Status: 🔨 first brick built** — `js/scheduler.js` (`PID_SCHEDULER.createScheduler`):
+registered calculations with declared inputs/outputs, topo-ordered execution via
+`PID_GRAPH`, A36 freshness re-check + registry write contract (mandatory
+provenance, F-12), per-calculation error isolation, unchanged-skip, and trace
+records (`getTraces` / `traceFor`). Model assumptions: A41. Locks: §38–§39.
+No app wiring yet (Phase 4 owns editor/sim integration).
 
 Scope (per `DEPENDENCY_ENGINE_PLAN.md`): registered calculations
 (declared inputs/outputs/calculation id), execution scheduling in
