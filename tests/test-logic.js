@@ -3810,5 +3810,14 @@ var t59c = s59c.runCalculation('c').trace;
 ok(t59c.status === 'skipped' && /no stored value/.test(t59c.reason) && r59c.getProperty('o').status !== 'valid',
   'declared n/a input without stored value refuses run even if unread (R5 lock)');
 
+/* §60 10x audit R6 — hostile-argument hardening: traceFor never
+ * throws, even on a booby-trapped Proxy (property-key coercion
+ * would otherwise trigger its get trap). */
+var r60 = reg58();
+var s60 = SCHED.createScheduler(r60);
+var hostile60 = new Proxy({}, { get: function () { throw new Error('hostile'); } });
+ok(s60.traceFor(hostile60) === null && s60.traceFor(42) === null && s60.traceFor(null) === null,
+  'traceFor returns null for non-string/hostile ids, never throws (R6 lock)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

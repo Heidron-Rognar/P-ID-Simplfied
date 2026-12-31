@@ -130,3 +130,12 @@ Locks §59 (setDependencies wave, unregister wave, declared-unread
 refusal). Both fuzzes BAD=0 after fixes (propagation fuzz extended
 with a setDependencies op; scheduler fuzz attribution uses
 per-incarnation calc ids).
+
+**Addendum — 10x pre-merge audit round 6 (hostile arguments):**
+13,559-call garbage barrage across registry/scheduler/calc/sim/
+equipment/graph public APIs (nulls, NaNs, BigInt/Symbol/circular/
+throwing-Proxy arguments): zero uncaught throws from non-proxy
+garbage; one real escape — `sched.traceFor(hostileProxy)` threw
+via property-key coercion (all sibling methods typeof-guard ids).
+Fixed with the same guard (non-string → null); §60 lock.
+Post-barrage invariants and a fresh-registry sanity scenario clean.

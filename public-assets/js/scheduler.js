@@ -557,6 +557,7 @@
       return list.map(function (t) { return clonePlain(t); });
     }
     function traceFor(propertyId) {
+      if (typeof propertyId !== 'string') return null; /* ids are strings; coercing a hostile object as a key could throw (audit R6) */
       /* The owning calculation's latest RUN (ok/error) wins (BF-10):
        * after a failed run the honest answer is the error trace, not
        * an older ok trace; a later unchanged-skip did not produce the
