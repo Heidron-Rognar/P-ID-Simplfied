@@ -1508,5 +1508,128 @@ ok(!DEPS.convert(1, symUnit, 'm').ok && !DEPS.convert(1, 'm', symUnit).ok &&
   !regM.registerProperty({ id: 'm.u', classification: 'input', unit: symUnit }).ok,
   'Symbol units return {ok:false} instead of throwing');
 
+/* 11. Phase 2 dependency graph (PID_GRAPH): ordering, traversal, cycles */
+var GRAPH = require('../js/graph.js');
+function sortedEq(a, b) {
+  var sa = a.slice().sort(), sb = b.slice().sort();
+  return sa.length === sb.length && sa.every(function (v, i) { return v === sb[i]; });
+}
+var demoGraph = GRAPH.build([
+  { id: 'A' }, { id: 'B' }, { id: 'C', dependsOn: ['A', 'B'] },
+  { id: 'D', dependsOn: ['C'] }, { id: 'E', dependsOn: ['D'] }]);
+ok(demoGraph.ok && demoGraph.order.join(',') === 'A,B,C,D,E' &&
+  sortedEq(demoGraph.downstreamOf('A'), ['C', 'D', 'E']) &&
+  sortedEq(demoGraph.upstreamOf('E'), ['D', 'C', 'A', 'B']) &&
+  demoGraph.cycles.length === 0 && demoGraph.dangling.length === 0,
+  'plan §8 demo shape: dependencies-first order and full transitive traversals');
+var branchGraph = GRAPH.build([
+  { id: 'inp1' }, { id: 'inp2' },
+  { id: 'mid1', dependsOn: ['inp1'] }, { id: 'mid2', dependsOn: ['inp2'] },
+  { id: 'join', dependsOn: ['mid1', 'mid2'] }]);
+ok(branchGraph.ok && sortedEq(branchGraph.downstreamOf('inp1'), ['mid1', 'join']) &&
+  sortedEq(branchGraph.downstreamOf('inp2'), ['mid2', 'join']) &&
+  branchGraph.order.indexOf('inp1') < branchGraph.order.indexOf('mid1') &&
+  branchGraph.order.indexOf('mid2') < branchGraph.order.indexOf('join'),
+  'independent branches stay isolated; multiple paths converge at the join');
+var cycleGraph = GRAPH.build([
+  { id: 'X', dependsOn: ['Z'] }, { id: 'Y', dependsOn: ['X'] }, { id: 'Z', dependsOn: ['Y'] },
+  { id: 'W', dependsOn: ['X'] }, { id: 'free' }]);
+ok(cycleGraph.ok && cycleGraph.cycles.length === 1 &&
+  sortedEq(cycleGraph.cycles[0], ['X', 'Y', 'Z']) &&
+  sortedEq(cycleGraph.cyclic, ['X', 'Y', 'Z']) &&
+  cycleGraph.order.join(',') === 'free',
+  'circular dependencies are reported as a cycle and excluded from the order (with their downstream)');
+var selfLoopGraph = GRAPH.build([{ id: 'S', dependsOn: ['S'] }, { id: 'T', dependsOn: ['S'] }]);
+ok(selfLoopGraph.ok && selfLoopGraph.cycles.length === 1 && selfLoopGraph.cycles[0].join(',') === 'S' &&
+  selfLoopGraph.order.length === 0,
+  'a self-dependency is reported as a one-node cycle');
+var danglingGraph = GRAPH.build([
+  { id: 'F', dependsOn: ['ghost', 'G'] }, { id: 'G' }]);
+ok(danglingGraph.ok && danglingGraph.dangling.length === 1 &&
+  danglingGraph.dangling[0].id === 'F' && danglingGraph.dangling[0].missing === 'ghost' &&
+  danglingGraph.order.join(',') === 'G,F',
+  'dangling (forward-referenced) dependencies are reported and do not block ordering');
+ok(demoGraph.has('A') && !demoGraph.has('ghost') && demoGraph.downstreamOf('ghost').length === 0 &&
+  demoGraph.upstreamOf('ghost').length === 0 && demoGraph.dependenciesOf('ghost').length === 0 &&
+  sortedEq(demoGraph.dependenciesOf('C'), ['A', 'B']) && sortedEq(demoGraph.dependentsOf('A'), ['C']),
+  'unknown-id queries answer empty; direct edge queries answer declared edges');
+var dedupeGraph = GRAPH.build([{ id: 'a' }, { id: 'b', dependsOn: ['a', 'a'] }]);
+ok(dedupeGraph.ok && dedupeGraph.dependenciesOf('b').join(',') === 'a' &&
+  dedupeGraph.dependentsOf('a').join(',') === 'b',
+  'duplicate dependsOn entries are deduplicated');
+var garbageRejected = true;
+[null, 42, 'x', {}, [null], [{ id: 1 }], [{ id: 'a', dependsOn: 'b' }],
+ [{ id: 'a' }, { id: 'a' }], [{ id: 'a', dependsOn: [Symbol('s')] }]].forEach(function (bad) {
+  try { if (GRAPH.build(bad).ok !== false) garbageRejected = false; }
+  catch (e) { garbageRejected = false; }
+});
+try { if (GRAPH.fromRegistry(null).ok !== false) garbageRejected = false; } catch (e) { garbageRejected = false; }
+ok(garbageRejected, 'garbage graph input is rejected with {ok:false}, never thrown');
+var det1 = GRAPH.build([{ id: 'a' }, { id: 'b', dependsOn: ['a'] }, { id: 'c', dependsOn: ['a'] }]);
+var det2 = GRAPH.build([{ id: 'a' }, { id: 'b', dependsOn: ['a'] }, { id: 'c', dependsOn: ['a'] }]);
+ok(det1.order.join(',') === det2.order.join(',') && det1.order.join(',') === 'a,b,c',
+  'ordering is deterministic for identical input');
+var regGraph = DEPS.createRegistry();
+regGraph.registerProperty({ id: 'gi', classification: 'input', dataType: 'number', value: 1 });
+regGraph.registerProperty({ id: 'gd', classification: 'derived', dataType: 'number', dependsOn: ['gi'] });
+var snapGraph = GRAPH.fromRegistry(regGraph);
+regGraph.registerProperty({ id: 'g2', classification: 'derived', dataType: 'number', dependsOn: ['gd'] });
+ok(snapGraph.ok && snapGraph.order.join(',') === 'gi,gd' && !snapGraph.has('g2') &&
+  GRAPH.fromRegistry(regGraph).order.join(',') === 'gi,gd,g2',
+  'fromRegistry snapshots registry state; rebuilding reflects changes');
+/* Seeded random-graph invariants: order validity, traversal vs brute
+ * force, and order/cyclic/downstream-of-cyclic partitioning. */
+var seedG = 1234567;
+function rndG() { seedG = (seedG * 1103515245 + 12345) % 2147483648; return seedG / 2147483648; }
+var randomOk = true;
+for (var trial = 0; trial < 60 && randomOk; trial++) {
+  var n = 1 + Math.floor(rndG() * 14);
+  var props = [];
+  for (var ni = 0; ni < n; ni++) {
+    var deps = [];
+    for (var nj = 0; nj < n; nj++) {
+      if (nj !== ni && rndG() < 0.18) deps.push('n' + nj);
+    }
+    props.push({ id: 'n' + ni, dependsOn: deps });
+  }
+  var g = GRAPH.build(props);
+  if (!g.ok) { randomOk = false; break; }
+  var pos = Object.create(null);
+  g.order.forEach(function (id, ix) { pos[id] = ix; });
+  for (var ci = 0; ci < props.length; ci++) {
+    var pr = props[ci];
+    var expectDown = [];
+    var changed = true;
+    var seenD = Object.create(null);
+    while (changed) {
+      changed = false;
+      props.forEach(function (q) {
+        if (!seenD[q.id] && q.id !== pr.id && q.dependsOn.some(function (d) { return d === pr.id || seenD[d]; })) {
+          seenD[q.id] = true; expectDown.push(q.id); changed = true;
+        }
+      });
+    }
+    if (!sortedEq(g.downstreamOf(pr.id), expectDown)) { randomOk = false; break; }
+    if (pos[pr.id] !== undefined) {
+      for (var di2 = 0; di2 < pr.dependsOn.length; di2++) {
+        var depId = pr.dependsOn[di2];
+        if (pos[depId] === undefined || pos[depId] > pos[pr.id]) { randomOk = false; break; }
+      }
+    }
+    if (!randomOk) break;
+  }
+  if (randomOk) {
+    var covered = Object.create(null);
+    g.order.forEach(function (id) { covered[id] = true; });
+    g.cyclic.forEach(function (id) {
+      covered[id] = true;
+      g.downstreamOf(id).forEach(function (d) { covered[d] = true; });
+    });
+    if (!props.every(function (pr2) { return covered[pr2.id]; })) randomOk = false;
+    if (g.cycles.length === 0 && g.order.length !== props.length) randomOk = false;
+  }
+}
+ok(randomOk, 'random graphs: order is dependencies-first, traversals match brute force, cyclic remainder partitions cleanly');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

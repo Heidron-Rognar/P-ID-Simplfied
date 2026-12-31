@@ -44,7 +44,7 @@ in `index.html` (lines 146–157): symbol libraries → `routing.js` →
 | `js/equipment.js` (`PID_EQUIPMENT`) | 20 component types with fields/defaults; per-instance merge (`valuesFor`); component evaluation (`evaluateComponent`); pump-curve sources + depiction rules | ✅ |
 | `js/sim.js` (`PID_SIM`, ~900 lines) | Single-circuit hydraulics: `computeConnections`, `evaluateAtFlow`, `detectTopology` (series/theta patterns), `computeSystem` (manual flow + operating-point solve by bisection) | ✅ |
 | `js/app.js` (~760 lines) | Browser shell only: palette, toolbar, inspector, sim bar, file I/O. Builds plain DTOs from editor state, calls `PID_SIM`, renders readouts | ❌ (shell) |
-| `tests/test-logic.js` | Headless suite (263 checks incl. §10a–§10m; count history in the addenda): symbols, routing, editor model, calc/fluids/sim/equipment behaviour, dependency-engine registry | ✅ |
+| `tests/test-logic.js` | Headless suite (274 checks incl. §10a–§10m, §11; count history in the addenda): symbols, routing, editor model, calc/fluids/sim/equipment behaviour, dependency-engine registry | ✅ |
 
 Separation verdict: the plan's layering (canvas / registry / graph /
 propagation / scheduler / calculation modules / inspector) maps

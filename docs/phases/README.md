@@ -21,7 +21,7 @@ seen before?" in one small folder instead of excavating git history.
 |---|---|---|---|---|
 | 0 | Repo inspection: structures, traps, integration boundaries | ✅ Complete | — (docs only) | [phase-0](phase-0/README.md) |
 | 1 | Property registry (`PID_DEPS`) | ✅ Complete, hardened | `js/deps.js` | [phase-1](phase-1/README.md) |
-| 2 | Dependency graph: ordering, cycle reporting | ⬜ Planned | — | [phase-2](phase-2/README.md) |
+| 2 | Dependency graph: ordering, cycle reporting | 🔨 First brick built (`js/graph.js`) | `js/graph.js` | [phase-2](phase-2/README.md) |
 | 3 | Calculation scheduler + traceability | ⬜ Planned | — | [phase-3](phase-3/README.md) |
 | 4 | App wiring: editor/sim/inspector sync, unit toggle | ⬜ Planned | — | [phase-4](phase-4/README.md) |
 | 5 | Engineering (HVAC) calculation modules | ⬜ Planned | — | [phase-5](phase-5/README.md) |

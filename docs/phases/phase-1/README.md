@@ -18,7 +18,7 @@ wired into the app** (Phase 4).
 - `docs/dependency-engine-phase1-report.md` — plan §10 report
   (architecture, data structures, algorithms, limits, per-round
   findings §10–§12).
-- Tests: `tests/test-logic.js` §10a–§10m (263 checks total suite).
+- Tests: `tests/test-logic.js` §10a–§10m (263 checks at Phase 1 close; suite now 274 incl. Phase 2 §11).
 
 ## API surface (current)
 
