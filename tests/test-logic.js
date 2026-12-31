@@ -3209,6 +3209,27 @@ sched41b.runAll();
 ok(reg41b.getProperty('c').status === 'valid' && reg41b.getValue('c') === 11,
   'downstream ends valid after a same-value rewrite chain (A2 lock)');
 
+/* §42 Phase 3 audit A3 — snapshot equality safety: the unchanged-skip
+ * must never fire on a real change (deep/type changes rerun); an
+ * equal-value setValue stales the output at the registry layer, so
+ * the scheduler reruns rather than second-guessing freshness. */
+var reg42 = DEPS.createRegistry();
+reg42.registerProperty({ id: 'inp', classification: 'input', dataType: 'any', defaultValue: { x: { y: 1 } } });
+reg42.registerProperty({ id: 'out', classification: 'derived', dataType: 'any' });
+var sched42 = SCHED.createScheduler(reg42);
+var runs42 = 0;
+sched42.registerCalculation('c42', { inputs: ['inp'], outputs: ['out'],
+  run: function (ctx) { runs42++; return ctx.get('inp'); } });
+sched42.runAll();
+reg42.setValue('inp', { x: { y: 2 } });
+sched42.runAll();
+ok(runs42 === 2 && reg42.getValue('out').x.y === 2,
+  'deep value change always re-runs (unchanged-skip can never stale-skip a real change) (A3 lock)');
+reg42.setValue('inp', { x: { y: 2 } });
+sched42.runAll();
+ok(runs42 === 3,
+  'equal-value setValue stales output at registry layer; scheduler reruns instead of trusting equal snapshots (A3 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
