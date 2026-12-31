@@ -2936,6 +2936,40 @@ ok(GRAPH.build([{ id: 'a' }, { id: 'a' }]).ok === false && GRAPH.build('nope').o
   GRAPH.build([{ id: 'a', dependsOn: [42] }]).ok === false,
   'malformed graph inputs return ok:false, never throw (R20 lock)');
 
+/* §34 Audit round 21 — routing geometry: 4000-case fuzz showed plain
+ * routePoints had no CAN-04-style fold guard (elbow lane behind a stub
+ * drew the pipe back through the symbol). Orientation swap fixes it
+ * whenever a clean elbow exists; simplify never strands a <=0.5px hop;
+ * junk geometry degrades instead of throwing. */
+var RT34 = require('../js/routing.js');
+var foldPts34 = RT34.routePoints({ x: 1065.88, y: 663.24 }, { x: 767.72, y: 958.70 }, 'N', 'S');
+function turns34(pts) {
+  var worst = 2;
+  for (var i = 2; i < pts.length; i++) {
+    var d1x = pts[i - 1].x - pts[i - 2].x, d1y = pts[i - 1].y - pts[i - 2].y;
+    var d2x = pts[i].x - pts[i - 1].x, d2y = pts[i].y - pts[i - 1].y;
+    var l1 = Math.hypot(d1x, d1y), l2 = Math.hypot(d2x, d2y);
+    if (l1 < 1e-9 || l2 < 1e-9) continue;
+    worst = Math.min(worst, (d1x * d2x + d1y * d2y) / (l1 * l2));
+  }
+  return worst;
+}
+ok(foldPts34[0].x === 1065.88 && foldPts34[foldPts34.length - 1].x === 767.72 &&
+  turns34(foldPts34) > -0.02,
+  'routePoints swaps elbow orientation instead of folding through the symbol when a clean elbow exists (R21 lock)');
+var tinyPts34 = RT34.routePoints({ x: 1301.787, y: -160.626 }, { x: 1000.179, y: -136.562 }, 'S', 'N');
+var minSeg34 = Infinity;
+for (var ti34 = 1; ti34 < tinyPts34.length; ti34++) {
+  minSeg34 = Math.min(minSeg34, Math.hypot(tinyPts34[ti34].x - tinyPts34[ti34 - 1].x, tinyPts34[ti34].y - tinyPts34[ti34 - 1].y));
+}
+ok(minSeg34 > 0.5 && tinyPts34[0].y === -160.626 && tinyPts34[tinyPts34.length - 1].x === 1000.179,
+  'simplify never strands a <=0.5px hop; endpoints stay exact (R21 lock)');
+var junkRoute34 = null, junkThrew34 = false;
+try { junkRoute34 = RT34.routePoints(null, { x: 1, y: 1 }, 'E', 'W'); } catch (e) { junkThrew34 = true; }
+ok(junkThrew34 === false && Array.isArray(junkRoute34) &&
+  RT34.pointsToPath(null) === '' && typeof RT34.pointsToPath([{ x: Symbol('s'), y: undefined }]) === 'string',
+  'routing degrades on null/Symbol junk geometry instead of throwing (R21 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips

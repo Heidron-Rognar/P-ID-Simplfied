@@ -366,3 +366,20 @@ Several findings were leftovers/regressions of the Sonnet batches.
   (5 checks) + 2 rewritten stub-era locks. Registered as A8
   (rewritten) + Formula F20. User case: 10 vol% EG, 4 kW @ 0.5 kg/s
   → cp 4024 J/kg·K → ΔT 1.99 K.
+
+## Audit R21 (2026-12-31) — routing geometry hardening
+
+4000-case fuzz of `routePoints` + 3000 of `routePointsAtAngle`.
+Defect: plain midpoint routing had no fold-back guard — when the
+elbow lane lay behind a stub, collinear simplification erased the
+stub point and the pipe visually exited through the symbol body.
+Fix: orientation swap when the other elbow is fold-free (cf. CAN-04);
+unchanged when both fold (ports facing away — no fold-free single
+elbow exists; angled override is the manual escape) or when the
+preferred elbow is already clean. Also: collinear removal no longer
+strands ≤0.5px hops, and null/string/Symbol geometry degrades to
+NaN points instead of throwing (string coords now coerce numeric).
+Documented residual: `routePointsAtAngle` can still fold >90° at a
+stub junction when a port faces away from its lane (stub ⟂ lane) —
+single-lane geometry cannot avoid it; CAN-04's slide guard covers
+the along-lane cases and always prevents lane inversion. Locks: §34.
