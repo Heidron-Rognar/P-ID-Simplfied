@@ -59,10 +59,34 @@
 
   function encSeg(v) {
     if (typeof v !== 'string' || !v) return null;
-    try { return encodeURIComponent(v); } catch (e) { return null; }
+    try { return encodeURIComponent(v); } catch (e) {
+      /* Lone surrogates (reachable via JSON "\ud800" in a loaded uid)
+       * make encodeURIComponent throw URIError (He-1 audit H3).
+       * Fall back to %uXXXX per code unit — exact inverse in decSeg. */
+      var out = '';
+      for (var i = 0; i < v.length; i++) {
+        var ch = v.charAt(i);
+        if (/[A-Za-z0-9\-._~]/.test(ch)) out += ch;
+        else out += '%u' + ('0000' + v.charCodeAt(i).toString(16).toUpperCase()).slice(-4);
+      }
+      return out;
+    }
   }
   function decSeg(v) {
-    try { var d = decodeURIComponent(v); return d ? d : null; } catch (e) { return null; }
+    try { var d = decodeURIComponent(v); return d ? d : null; } catch (e) {
+      if (v.indexOf('%u') < 0 && v.indexOf('%U') < 0) return null;
+      var out = '', i = 0;
+      while (i < v.length) {
+        if (v.charAt(i) === '%') {
+          if (v.charAt(i + 1) !== 'u' && v.charAt(i + 1) !== 'U') return null;
+          var hex = v.slice(i + 2, i + 6);
+          if (!/^[0-9A-Fa-f]{4}$/.test(hex)) return null;
+          out += String.fromCharCode(parseInt(hex, 16));
+          i += 6;
+        } else { out += v.charAt(i); i++; }
+      }
+      return out ? out : null;
+    }
   }
   function namespacedId(prefix, segments) {
     var out = prefix;
@@ -148,48 +172,84 @@
 
     function fail(error) { return { ok: false, error: error }; }
 
+    /* Hostile arrays (throwing index getters / length) degrade to
+     * per-index nulls instead of aborting the whole sync (He-1 H6/H7). */
+    function safeList(arr) {
+      var out = [];
+      if (!Array.isArray(arr)) return out;
+      var len = 0;
+      try { len = arr.length; } catch (e) { return out; }
+      if (typeof len !== 'number' || !Number.isFinite(len) || len < 0) return out;
+      if (len > 100000) len = 100000;
+      for (var i = 0; i < len; i++) {
+        try { out.push(arr[i]); } catch (e) { out.push(null); }
+      }
+      return out;
+    }
+
     /* Desired port properties for a drawing's elements. Junk entries
      * (non-objects, missing/duplicate uids, throwing getters, ports
-     * without string ids) are skipped with reasons, never thrown. */
+     * without string ids) are skipped with reasons, never thrown.
+     * Per-element atomicity (He-1 audit H1/H2/H7): a hostile element
+     * (throwing symbolId getter, throwing portsFor, hostile ports
+     * array) is skipped whole with a reason — it can no longer abort
+     * the sync or leave half its ports registered. */
     function desiredPorts(elements, portsFor) {
       var defs = Object.create(null), skipped = [];
       var seenUid = Object.create(null);
-      var list = Array.isArray(elements) ? elements : [];
-      list.forEach(function (el, idx) {
+      safeList(elements).forEach(function (el, idx) {
         var uid = null;
-        try { uid = el && typeof el === 'object' ? el.uid : null; }
-        catch (e) { skipped.push({ reason: 'element ' + idx + ' could not be read' }); return; }
-        if (typeof uid !== 'string' || !uid) {
-          skipped.push({ reason: 'element ' + idx + ' has no string uid' });
-          return;
-        }
-        if (seenUid[uid]) {
-          skipped.push({ uid: uid, reason: 'duplicate element uid "' + uid + '"' });
-          return;
-        }
-        seenUid[uid] = true;
-        var symbolId = safeString(el.symbolId);
-        var ports = [];
-        try { ports = typeof portsFor === 'function' ? portsFor(el) : (Array.isArray(el.ports) ? el.ports : []); }
-        catch (e) { ports = []; }
-        if (!Array.isArray(ports)) ports = [];
-        ports.forEach(function (port) {
-          var pid = null;
-          try { pid = port && typeof port === 'object' ? port.id : null; } catch (e) { pid = null; }
-          if (typeof pid !== 'string' || !pid) {
-            skipped.push({ uid: uid, reason: 'element "' + uid + '" has a port without a string id' });
+        var tempDefs = [];
+        var tempIds = Object.create(null);
+        try {
+          uid = el && typeof el === 'object' ? el.uid : null;
+          if (typeof uid !== 'string' || !uid) {
+            skipped.push({ reason: 'element ' + idx + ' has no string uid' });
             return;
           }
-          var id = portPropertyId(uid, pid);
-          if (!id || defs[id]) return;
-          var meta = portLabel(symbolId, pid);
-          defs[id] = {
-            id: id, uid: uid, portId: pid, symbolId: symbolId,
-            name: meta.label, role: meta.role,
-            description: 'Port ' + pid + ' of ' + uid + (symbolId ? ' (' + symbolId + ')' : '') + ' — role: ' + meta.role,
-            ownerId: uid
-          };
-        });
+          if (seenUid[uid]) {
+            skipped.push({ uid: uid, reason: 'duplicate element uid "' + uid + '"' });
+            return;
+          }
+          seenUid[uid] = true;
+          var symbolId = safeString(el.symbolId);
+          var rawPorts = typeof portsFor === 'function' ? portsFor(el) : el.ports;
+          if (rawPorts == null) rawPorts = [];
+          else if (!Array.isArray(rawPorts)) {
+            skipped.push({ uid: uid, reason: 'element "' + uid + '" ports are not an array' });
+            rawPorts = [];
+          }
+          safeList(rawPorts).forEach(function (port) {
+            var pid = null;
+            try { pid = port && typeof port === 'object' ? port.id : null; } catch (e) { pid = null; }
+            if (typeof pid !== 'string' || !pid) {
+              skipped.push({ uid: uid, reason: 'element "' + uid + '" has a port without a string id' });
+              return;
+            }
+            var id = portPropertyId(uid, pid);
+            if (!id) {
+              skipped.push({ uid: uid, portId: pid, reason: 'port id could not be encoded' });
+              return;
+            }
+            if (tempIds[id] || defs[id]) {
+              skipped.push({ uid: uid, portId: pid, reason: 'duplicate port id "' + pid + '" on element "' + uid + '"' });
+              return;
+            }
+            tempIds[id] = true;
+            var meta = portLabel(symbolId, pid);
+            tempDefs.push({
+              id: id, uid: uid, portId: pid, symbolId: symbolId,
+              name: meta.label, role: meta.role,
+              description: 'Port ' + pid + ' of ' + uid + (symbolId ? ' (' + symbolId + ')' : '') + ' — role: ' + meta.role,
+              ownerId: uid
+            });
+          });
+        } catch (e) {
+          skipped.push({ uid: uid, reason: 'element ' + (uid ? '"' + uid + '"' : idx) +
+            ' could not be read (' + (e && e.message ? e.message : e) + '); skipped whole' });
+          return;
+        }
+        tempDefs.forEach(function (d) { defs[d.id] = d; });
       });
       var signature = JSON.stringify(Object.keys(defs).sort().map(function (id) {
         var d = defs[id];
@@ -208,6 +268,7 @@
     }
 
     function applyDefs(desired, clearFirst, skipped) {
+      var failures = 0;
       if (clearFirst) registry.clear();
       /* Unregister adapter-owned (port:) properties no longer desired.
        * Other namespaces (future scenario/element props) are not
@@ -230,9 +291,22 @@
             id: id, name: def.name, description: def.description, ownerId: def.ownerId,
             classification: 'input', dataType: 'any'
           });
-          if (!r.ok) skipped.push({ uid: def.uid, portId: def.portId, reason: r.error });
+          if (!r.ok) { failures++; skipped.push({ uid: def.uid, portId: def.portId, reason: r.error }); }
         }
       });
+      return failures;
+    }
+
+    /* The signature caches DESIRED state; verify it against ACTUAL
+     * registry state before trusting the unchanged fast-path, so an
+     * externally unregistered property (or a partially-applied
+     * earlier sync) is repaired by the next refresh (He-1 H5/H8). */
+    function signatureMatchesRegistry(desired) {
+      var current = registry.listProperties()
+        .filter(function (rec) { return !!parsePortPropertyId(rec.id); })
+        .map(function (rec) { return rec.id; }).sort();
+      var want = Object.keys(desired.defs).sort();
+      return JSON.stringify(current) === JSON.stringify(want);
     }
 
     /* New drawing lifecycle (B0-6): clear EVERYTHING first, then
@@ -243,11 +317,15 @@
       try {
         var desired = desiredPorts(drawing && drawing.elements, portsForOf(drawing, portsFor));
         var skipped = desired.skipped.slice();
-        applyDefs(desired, true, skipped);
-        lastSignature = desired.signature;
+        var failures = applyDefs(desired, true, skipped);
+        /* Only a fully-applied sync may claim the signature (He-1
+         * H5/H8): after a partial failure the signature must not
+         * suppress the next refresh's repair pass. */
+        lastSignature = failures ? null : desired.signature;
         return { ok: true, cleared: true, registered: Object.keys(desired.defs),
           skipped: skipped };
       } catch (e) {
+        lastSignature = null;
         return fail('adapter loadDrawing failed: ' + (e && e.message ? e.message : e));
       }
     }
@@ -262,14 +340,15 @@
        * into an editor mutation (QA-hardening rule for shell hooks). */
       try {
         var desired = desiredPorts(attachedEditor.elements, portsForOf(attachedEditor, null));
-        if (desired.signature === lastSignature) {
+        if (desired.signature === lastSignature && signatureMatchesRegistry(desired)) {
           return { ok: true, unchanged: true, registered: Object.keys(desired.defs), skipped: desired.skipped };
         }
         var skipped = desired.skipped.slice();
-        applyDefs(desired, false, skipped);
-        lastSignature = desired.signature;
+        var failures = applyDefs(desired, false, skipped);
+        lastSignature = failures ? null : desired.signature;
         return { ok: true, unchanged: false, registered: Object.keys(desired.defs), skipped: skipped };
       } catch (e) {
+        lastSignature = null;
         return fail('adapter refresh failed: ' + (e && e.message ? e.message : e));
       }
     }

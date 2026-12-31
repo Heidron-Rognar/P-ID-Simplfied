@@ -4103,5 +4103,84 @@ try { loadHostile62 = ad62b.loadDrawing(ed62c); } catch (e) { hostileThrew62 = t
 ok(!hostileThrew62 && loadHostile62.ok && ad62b.getPortProperty('el5', 'out') !== null && loadHostile62.skipped.length >= 1,
   'hostile element shapes degrade to skipped entries, never throw (P4 slice-1 lock)');
 
+/* §63 He-1 audit of the Phase 4 slice-1 adapter (Gemini-style repro
+ * pass, PR #38): per-element atomic sync — a hostile element
+ * (throwing symbolId/port getter, throwing portsFor, hostile
+ * arrays) skips whole with a reason instead of aborting the sync;
+ * lone-surrogate uids survive the id codec; duplicate ports are
+ * recorded; the refresh signature is only trusted when it matches
+ * ACTUAL registry state, and partial failures invalidate it so the
+ * next refresh repairs instead of claiming "unchanged" forever. */
+function fakeEd63(elements, portsFor) {
+  return { elements: elements, portsFor: portsFor || function (el) { return Array.isArray(el.ports) ? el.ports : []; } };
+}
+var evilSym63 = {};
+Object.defineProperty(evilSym63, 'uid', { value: 'elBad' });
+Object.defineProperty(evilSym63, 'symbolId', { get: function () { throw new Error('sym boom'); } });
+var ad63a = ADAPTER.createAdapter();
+var load63a = ad63a.loadDrawing(fakeEd63([
+  { uid: 'el1', symbolId: 'chiller', ports: [{ id: 'out' }] }, evilSym63,
+  { uid: 'el2', symbolId: 'chiller', ports: [{ id: 'out' }] }]));
+var ed63b = fakeEd63([{ uid: 'el1', symbolId: 'chiller' }, { uid: 'el2', symbolId: 'chiller' }],
+  function (el) { if (el.uid === 'el2') throw new Error('pf boom'); return [{ id: 'out' }]; });
+var ad63b = ADAPTER.createAdapter();
+var load63b = ad63b.loadDrawing(ed63b);
+ok(load63a.ok && ad63a.getPortProperty('el1', 'out') !== null && ad63a.getPortProperty('el2', 'out') !== null &&
+  load63a.skipped.some(function (x) { return x.uid === 'elBad'; }) &&
+  load63b.ok && ad63b.getPortProperty('el1', 'out') !== null &&
+  load63b.skipped.some(function (x) { return x.uid === 'el2'; }),
+  'hostile element (throwing symbolId / throwing portsFor) skips whole with reason; neighbours still register (He-1 H1/H2 lock)');
+var surrUid63 = 'el\ud800x';
+var surrId63 = ADAPTER.portPropertyId(surrUid63, 'in:out');
+var ad63c = ADAPTER.createAdapter();
+var load63c = ad63c.loadDrawing(fakeEd63([{ uid: surrUid63, symbolId: 'chiller', ports: [{ id: 'in:out' }] }]));
+ok(surrId63 !== null && ADAPTER.parsePortPropertyId(surrId63).uid === surrUid63 &&
+  ADAPTER.parsePortPropertyId(surrId63).portId === 'in:out' &&
+  ADAPTER.parsePortPropertyId(ADAPTER.portPropertyId('%u0041', 'in')).uid === '%u0041' &&
+  load63c.ok && ad63c.getPortProperty(surrUid63, 'in:out') !== null,
+  'lone-surrogate uids round-trip via %u codec fallback and register (He-1 H3 lock)');
+var ad63d = ADAPTER.createAdapter();
+var load63d = ad63d.loadDrawing(fakeEd63([{ uid: 'el1', symbolId: 'tee', ports: [{ id: 'a' }, { id: 'a' }, { id: 'b' }] }]));
+var hostilePorts63 = [{ id: 'a' }];
+Object.defineProperty(hostilePorts63, '1', { get: function () { throw new Error('pidx'); } });
+hostilePorts63.length = 2;
+var hostileEls63 = [{ uid: 'el9', symbolId: 'chiller', ports: hostilePorts63 }];
+Object.defineProperty(hostileEls63, '1', { get: function () { throw new Error('idx boom'); } });
+hostileEls63.length = 2;
+var ad63e = ADAPTER.createAdapter();
+var load63e = ad63e.loadDrawing(fakeEd63(hostileEls63));
+ok(load63d.skipped.some(function (x) { return /duplicate port/.test(x.reason || ''); }) &&
+  load63e.ok && ad63e.getPortProperty('el9', 'a') !== null,
+  'duplicate ports recorded; hostile array indexes degrade per-entry, readable ports still register (He-1 H4/H6/H7 lock)');
+var ed63f = fakeEd63([{ uid: 'el1', symbolId: 'chiller', ports: [{ id: 'out' }] }]);
+var ad63f = ADAPTER.createAdapter();
+ad63f.attach(ed63f);
+ad63f.registry.unregisterProperty(ADAPTER.portPropertyId('el1', 'out'));
+var origReg63 = ad63f.registry.registerProperty, failOnce63 = true;
+ad63f.registry.registerProperty = function (d) {
+  if (failOnce63) { failOnce63 = false; return { ok: false, error: 'forced' }; }
+  return origReg63(d);
+};
+var ref63a = ad63f.refresh();
+ad63f.registry.registerProperty = origReg63;
+var ref63b = ad63f.refresh();
+ok(ref63a.ok && ref63a.unchanged === false && ref63b.ok && ad63f.getPortProperty('el1', 'out') !== null,
+  'externally unregistered port is repaired by refresh (signature verified against registry state, retry after forced failure) (He-1 H5 lock)');
+var ed63gA = fakeEd63([{ uid: 'elA', symbolId: 'chiller', ports: [{ id: 'out' }] }]);
+var ed63gB = fakeEd63([{ uid: 'elB', symbolId: 'web', ports: [{ id: 'out' }, { id: 'in' }] }]);
+var ad63g = ADAPTER.createAdapter();
+ad63g.attach(ed63gA);
+var origReg63g = ad63g.registry.registerProperty, boom63 = true;
+ad63g.registry.registerProperty = function (d) {
+  if (boom63) { boom63 = false; throw new Error('reg boom'); }
+  return origReg63g(d);
+};
+var load63g = ad63g.loadDrawing(ed63gB);
+ad63g.registry.registerProperty = origReg63g;
+var ref63g = ad63g.refresh();
+ok(load63g.ok === false && ref63g.ok && ref63g.unchanged === false &&
+  ad63g.getPortProperty('elA', 'out') !== null && ad63g.getPortProperty('elB', 'out') === null,
+  'mid-apply loadDrawing failure invalidates the signature; next refresh repairs the attached drawing (He-1 H8 lock)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
