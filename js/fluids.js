@@ -183,7 +183,10 @@
     for (var i = 0; i < backends.length; i++) {
       var r = null;
       try { r = backends[i].lookup(fluid, state); } catch (e) { r = null; }
-      if (r) return r;
+      /* Accept only well-formed results: a buggy primary backend returning
+       * junk (42, 'hello', {}) falls through to the next backend instead
+       * of poisoning callers (audit R15). */
+      if (r && typeof r === 'object' && typeof r.ok === 'boolean') return r;
     }
     return { ok: false, error: fluid.name + ' properties are not available yet: requires ' +
       fluid.requires + '. No substitute fluid properties were used.' };

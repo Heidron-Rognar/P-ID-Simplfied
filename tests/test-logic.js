@@ -2806,6 +2806,26 @@ ok(simEg27.ok && simWater27.ok && simEg27.results[0].pressureDropPa > simWater27
   simEg27.fluid.fluidId === 'ethylene-glycol' && simEg27.fluid.concentration === 0.3,
   'sim runs glycol loops end-to-end (higher viscosity → higher Δp) (Batch H lock)');
 
+/* §28 Audit round 15 — glycol grids vs published values + backend-chain
+ * hardening: junk/throwing primaries fall through to the tables. */
+function volFromMass28(x, rhoG) { return (x / rhoG) / ((x / rhoG) + ((1 - x) / 998.2)); }
+var eg30m28 = FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: volFromMass28(0.30, 1113.2) });
+var pg60m28 = FLUIDS.properties('propylene-glycol', { temperatureC: 20, concentration: volFromMass28(0.60, 1036.2) });
+ok(eg30m28.ok && Math.abs(eg30m28.densityKgM3 - 1038.046) < 0.5 && Math.abs(eg30m28.cpJkgK - 3718.3) < 8 &&
+  Math.abs(pg60m28.densityKgM3 - 1043.03) < 1.5 && Math.abs(pg60m28.cpJkgK - 3340.3) < 10,
+  'EG/PG grids reproduce published CoolProp values (pure-solute Melinder basis) (R15 lock)');
+FLUIDS.registerBackend('junk-primary', -5, function () { return 42; });
+FLUIDS.registerBackend('throw-primary', -6, function () { throw new Error('boom'); });
+var junkFall28 = FLUIDS.properties('water', { temperatureC: 20 });
+FLUIDS.unregisterBackend('junk-primary');
+FLUIDS.unregisterBackend('throw-primary');
+ok(junkFall28.ok === true && junkFall28.backend === 'tables' && FLUIDS.registerBackend(null, 0, function () { return null; }).ok === false,
+  'junk-returning and throwing backends fall through to the table fallback (R15 lock)');
+ok(FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 0n }).ok === false &&
+  FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: Symbol('c') }).ok === false &&
+  /60 mass%/.test(FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 0.6 }).error),
+  'glycol concentration rejects BigInt/Symbol and the >60 mass% corner honestly (R15 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
