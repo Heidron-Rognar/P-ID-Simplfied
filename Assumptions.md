@@ -296,6 +296,9 @@ its own schema version. On `dispatch-budget-exceeded` only
 notifications are dropped (state is never partially mutated) and the
 consumer must re-sync from registry state. Stored `-0` compares
 equal to `0` for identical-write purposes (same engineering number).
+Public registry methods never throw on malformed input — including
+Symbol/object ids and units, whose error messages are built with
+`String()` conversion (post-merge triple-check, 2026-12-31).
 
 ## Unverified items (explicit)
 
