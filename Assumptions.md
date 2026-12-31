@@ -231,6 +231,21 @@ for any valve credited in a calculation.
   Real tee coefficients depend on flow ratio and size ratio — this
   model uses fixed K per through-path (**VERIFY** per design).
 
+## A34. Unit systems — metric primary, imperial secondary (2026-12-30)
+
+Project decision: the primary unit system is metric; imperial is
+secondary. Dependency-engine properties (`js/deps.js`) declare a unit
+from the curated `PID_DEPS.UNITS` table — metric and imperial symbols
+including ASCII aliases (`m3/h` for `m³/h`) and the exact strings used
+by `PID_EQUIPMENT` fields (`m³/h`, `kW`, `kPa`, `m`, `—`, `gpm/√psi`).
+Unknown units are rejected at registration, and each property's
+`unitSystem` is derived from the table. Values are stored in the
+declared unit; unit conversion and display-system switching are
+later-phase work (Phase 3 scheduler / Phase 5 modules), not
+implemented in Phase 1. Dimensionless units (`—`, `%`) belong to the
+primary (metric) set.
+
+
 ## Unverified items (explicit)
 
 1. Laminar/transitional friction (A20) — Haaland applied outside its regime.

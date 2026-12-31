@@ -12,6 +12,11 @@
  *   - values + defaults, per-property validation (data type, deep
  *     plain-data shape, and min/max/enum constraints; constants
  *     cannot be changed, reset, or unregistered)
+ *   - units: metric is the primary unit system, imperial secondary
+ *     (project decision, Assumptions.md A34). A property's unit must
+ *     be in the curated UNITS table; its unitSystem is derived from
+ *     the table. Values are stored in the declared unit — conversion
+ *     and display-system handling belong to later phases.
  *   - statuses (valid / stale / missing / calculating / error /
  *     not-applicable); a derived property registered without a value
  *     starts 'missing' — 'stale' is reserved for invalidation of a
@@ -33,6 +38,63 @@
   var CLASSIFICATIONS = ['input', 'derived', 'reference', 'constant'];
   var STATUSES = ['valid', 'stale', 'missing', 'calculating', 'error', 'not-applicable'];
   var DATA_TYPES = ['number', 'string', 'boolean', 'array', 'object', 'any'];
+  var PRIMARY_UNIT_SYSTEM = 'metric';
+  var UNIT_SYSTEMS = ['metric', 'imperial'];
+  /* Curated unit table (Phase 1): symbol -> {system, dimension}.
+   * Metric primary, imperial secondary. Includes the exact unit
+   * strings already used by PID_EQUIPMENT fields ('m³/h', 'kW',
+   * 'kPa', '—', 'gpm/√psi', …) plus ASCII aliases ('m3/h', 'kg/m3').
+   * Dimension is metadata for later conversion work; registration
+   * validates membership and derives unitSystem. Dimensionless
+   * units ('—', '%') belong to the primary (metric) set. */
+  var UNITS = {
+    'mm': { system: 'metric', dimension: 'length' }, 'cm': { system: 'metric', dimension: 'length' },
+    'm': { system: 'metric', dimension: 'length' },
+    'm²': { system: 'metric', dimension: 'area' }, 'm2': { system: 'metric', dimension: 'area' },
+    'm³': { system: 'metric', dimension: 'volume' }, 'm3': { system: 'metric', dimension: 'volume' },
+    'L': { system: 'metric', dimension: 'volume' },
+    'm³/h': { system: 'metric', dimension: 'flow' }, 'm3/h': { system: 'metric', dimension: 'flow' },
+    'm³/s': { system: 'metric', dimension: 'flow' }, 'L/s': { system: 'metric', dimension: 'flow' },
+    'L/min': { system: 'metric', dimension: 'flow' },
+    'm/s': { system: 'metric', dimension: 'velocity' },
+    'Pa': { system: 'metric', dimension: 'pressure' }, 'kPa': { system: 'metric', dimension: 'pressure' },
+    'MPa': { system: 'metric', dimension: 'pressure' }, 'bar': { system: 'metric', dimension: 'pressure' },
+    'mbar': { system: 'metric', dimension: 'pressure' },
+    '°C': { system: 'metric', dimension: 'temperature' }, 'K': { system: 'metric', dimension: 'temperature' },
+    'W': { system: 'metric', dimension: 'power' }, 'kW': { system: 'metric', dimension: 'power' },
+    'MW': { system: 'metric', dimension: 'power' },
+    'kJ': { system: 'metric', dimension: 'energy' }, 'MJ': { system: 'metric', dimension: 'energy' },
+    'kg': { system: 'metric', dimension: 'mass' },
+    'kg/m³': { system: 'metric', dimension: 'density' }, 'kg/m3': { system: 'metric', dimension: 'density' },
+    'Pa·s': { system: 'metric', dimension: 'viscosity-dynamic' },
+    'mPa·s': { system: 'metric', dimension: 'viscosity-dynamic' },
+    'm²/s': { system: 'metric', dimension: 'viscosity-kinematic' },
+    'm2/s': { system: 'metric', dimension: 'viscosity-kinematic' },
+    'm/s²': { system: 'metric', dimension: 'acceleration' },
+    'm/s2': { system: 'metric', dimension: 'acceleration' },
+    '°': { system: 'metric', dimension: 'angle' },
+    '—': { system: 'metric', dimension: 'dimensionless' },
+    '%': { system: 'metric', dimension: 'dimensionless' },
+    'in': { system: 'imperial', dimension: 'length' }, 'ft': { system: 'imperial', dimension: 'length' },
+    'ft³': { system: 'imperial', dimension: 'volume' }, 'ft3': { system: 'imperial', dimension: 'volume' },
+    'gal': { system: 'imperial', dimension: 'volume' },
+    'gpm': { system: 'imperial', dimension: 'flow' },
+    'ft³/min': { system: 'imperial', dimension: 'flow' }, 'CFM': { system: 'imperial', dimension: 'flow' },
+    'ft/s': { system: 'imperial', dimension: 'velocity' },
+    'psi': { system: 'imperial', dimension: 'pressure' },
+    '°F': { system: 'imperial', dimension: 'temperature' },
+    'hp': { system: 'imperial', dimension: 'power' }, 'BTU/h': { system: 'imperial', dimension: 'power' },
+    'lb': { system: 'imperial', dimension: 'mass' },
+    'lb/ft³': { system: 'imperial', dimension: 'density' },
+    'cP': { system: 'imperial', dimension: 'viscosity-dynamic' },
+    'gpm/√psi': { system: 'imperial', dimension: 'flow-coefficient' }
+  };
+
+  function isKnownUnit(unit) {
+    return typeof unit === 'string' && Object.prototype.hasOwnProperty.call(UNITS, unit);
+  }
+
+  function unitSystemOf(unit) { return isKnownUnit(unit) ? UNITS[unit].system : null; }
   var RESERVED_IDS = { '__proto__': 1, 'constructor': 1, 'prototype': 1 };
 
   function isNonEmptyString(v) { return typeof v === 'string' && v.length > 0; }
@@ -129,7 +191,7 @@
       if (!rec) return null;
       return {
         id: rec.id, name: rec.name, description: rec.description, ownerId: clone(rec.ownerId),
-        dataType: rec.dataType, unit: rec.unit, classification: rec.classification,
+        dataType: rec.dataType, unit: rec.unit, unitSystem: rec.unitSystem, classification: rec.classification,
         value: clone(rec.value), defaultValue: clone(rec.defaultValue),
         hasValue: rec.hasValue, hasDefault: rec.hasDefault,
         constraints: clone(rec.constraints), dependsOn: rec.dependsOn.slice(),
@@ -150,6 +212,10 @@
       var dataType = def.dataType || 'any';
       if (DATA_TYPES.indexOf(dataType) < 0) {
         return { ok: false, error: 'dataType must be one of ' + DATA_TYPES.join(', ') };
+      }
+      var unit = def.unit != null ? def.unit : null;
+      if (unit !== null && !isKnownUnit(unit)) {
+        return { ok: false, error: 'unknown unit "' + unit + '" (metric primary, imperial secondary — see PID_DEPS.UNITS)' };
       }
       var dependsOn = def.dependsOn != null ? def.dependsOn : def.depends_on;
       var deps = [];
@@ -211,7 +277,8 @@
         description: typeof def.description === 'string' ? def.description : '',
         ownerId: def.ownerId != null ? def.ownerId : null,
         dataType: dataType,
-        unit: typeof def.unit === 'string' ? def.unit : null,
+        unit: unit,
+        unitSystem: unit ? UNITS[unit].system : null,
         classification: def.classification,
         value: hasValue ? clone(def.value) : null,
         defaultValue: hasDefault ? clone(def.defaultValue) : null,
@@ -320,7 +387,12 @@
     createRegistry: createRegistry,
     CLASSIFICATIONS: CLASSIFICATIONS,
     STATUSES: STATUSES,
-    DATA_TYPES: DATA_TYPES
+    DATA_TYPES: DATA_TYPES,
+    PRIMARY_UNIT_SYSTEM: PRIMARY_UNIT_SYSTEM,
+    UNIT_SYSTEMS: UNIT_SYSTEMS,
+    UNITS: UNITS,
+    isKnownUnit: isKnownUnit,
+    unitSystemOf: unitSystemOf
   };
   global.PID_DEPS = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

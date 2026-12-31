@@ -976,5 +976,26 @@ ok(regDeep.registerProperty({ id: 'deep.g', classification: 'constant', dataType
   !regDeep.unregisterProperty('deep.g').ok && regDeep.hasProperty('deep.g'),
   'constants cannot be unregistered');
 
+/* 10g. Unit systems (2026-12-30 decision): metric primary, imperial secondary */
+ok(DEPS.PRIMARY_UNIT_SYSTEM === 'metric' && DEPS.UNIT_SYSTEMS.join(',') === 'metric,imperial',
+  'metric is the primary unit system, imperial secondary');
+var regUnits = DEPS.createRegistry();
+ok(regUnits.registerProperty({ id: 'u.kpa', classification: 'input', dataType: 'number', unit: 'kPa', value: 50 }).ok &&
+  regUnits.getProperty('u.kpa').unitSystem === 'metric',
+  'metric unit registers and derives unitSystem metric');
+ok(regUnits.registerProperty({ id: 'u.psi', classification: 'input', dataType: 'number', unit: 'psi', value: 7.25 }).ok &&
+  regUnits.getProperty('u.psi').unitSystem === 'imperial',
+  'imperial unit registers and derives unitSystem imperial');
+ok(!regUnits.registerProperty({ id: 'u.bad', classification: 'input', dataType: 'number', unit: 'furlongs/fortnight', value: 3 }).ok &&
+  !regUnits.hasProperty('u.bad'),
+  'unknown units are rejected at registration');
+ok(regUnits.registerProperty({ id: 'u.dimless', classification: 'input', dataType: 'number', unit: '—', value: 0.5 }).ok &&
+  DEPS.unitSystemOf('°F') === 'imperial' && DEPS.unitSystemOf('m³/h') === 'metric' &&
+  DEPS.isKnownUnit('m3/h') && DEPS.isKnownUnit('gpm/√psi') && !DEPS.isKnownUnit('furlong'),
+  'dimensionless unit belongs to the primary set; helpers recognise metric, imperial, and ASCII aliases');
+ok(regUnits.registerProperty({ id: 'u.none', classification: 'input', dataType: 'number', value: 1 }).ok &&
+  regUnits.getProperty('u.none').unit === null && regUnits.getProperty('u.none').unitSystem === null,
+  'unit is optional (null unit, null unitSystem)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
