@@ -4,8 +4,8 @@ Plan §10 transparency report for Phase 1 of `DEPENDENCY_ENGINE_PLAN.md`,
 consolidating the initial implementation and the audit rounds that hardened
 it (2026-12-30 → 2026-12-31, plus the corrective round below). Phase 0 findings and per-round detail remain
 in `docs/dependency-engine-phase0-inspection.md` (addenda); this report is
-the current-state summary. Current suite: **261 checks, all passing**
-(test-logic §1–§9 general/editor/sim suites, §10a–§10l dependency-engine).
+the current-state summary. Current suite: **263 checks, all passing**
+(test-logic §1–§9 general/editor/sim suites, §10a–§10m dependency-engine).
 
 ## 1. Files created or modified (this phase)
 
@@ -156,7 +156,8 @@ audit round probed first, then locked with regression checks:
   §10f deep plain-data/object-enum/constant-unregister (7) · §10g unit
   systems (6) · §10h transitions/write protection/events/conversion
   (12) · §10i round-3 holes (6) · §10j external-audit disposition (33) ·
-  §10k corrective round F-01…F-14 (17) · §10l second gap audit (9).
+  §10k corrective round F-01…F-14 (17) · §10l second gap audit (9) ·
+  §10m post-merge triple-check locks (2).
 - One legacy check updated in §10j: a never-calculated property can no
   longer be marked `stale` (corrected semantics; see limitations). One
   in §10i updated in §10k: propagation-through-missing is now exercised
@@ -165,7 +166,7 @@ audit round probed first, then locked with regression checks:
 
 ## 8. Test results
 
-**261 passed, 0 failed** (2026-12-31). The 8000-property propagation
+**263 passed, 0 failed** (2026-12-31). The 8000-property propagation
 check asserts < 2000 ms and observed ~4 ms; the 3000-dependent wide
 graph check asserts < 2000 ms and observed ~170 ms. All checks are headless and
 DOM-free; `js/app.js` undo-checkpoint wiring is verified by syntax check
@@ -355,3 +356,25 @@ test-logic §10l (9 checks; suite 252 → 261):
     observations; suite thresholds stay generous (2000 ms vs observed
     single-digit-to-hundreds of ms) as regression tripwires, not
     guarantees. CI variance is absorbed by the margin.
+
+## 12. Post-merge triple-check (2026-12-31)
+
+After merging corrective round 2, an adversarial triple-check was run
+against the merged code (throwaway probe, ~2,900 checks): garbage
+inputs (including Symbols, objects, functions, NaN) into every public
+API; 600 randomized operation sequences against model invariants
+(valid derived ⇒ fresh-or-calculating dependencies and a stored
+value; constants immutable; statuses sane); copy-isolation attacks;
+listener chaos (self-unsubscribe, clear-during-dispatch).
+
+One real defect class found and fixed: error messages that
+concatenated unchecked ids/units threw `TypeError` for Symbol inputs
+(`convert`, `convertDelta`, `getValueIn`, `registerProperty`,
+`setValue`, `setStatus`, `resetValue`, `unregisterProperty`,
+`validateValue`) — violating the never-throw `{ok}` idiom. Fixed by
+building those messages with `String(...)` conversion (byte-identical
+output for string inputs). Locked in §10m. Everything else held:
+invariants, copy isolation, listener chaos, and all prior audit
+sequences. (One fuzz "failure" was a probe artifact: the fuzz itself
+registered `toString` as a unit earlier in the same process, so a
+later registration correctly accepted it.)

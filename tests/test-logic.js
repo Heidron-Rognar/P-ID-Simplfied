@@ -1490,5 +1490,23 @@ ok(Math.abs(DEPS.convert(1, 'rps', 'rad/s').value - 2 * Math.PI) < 1e-12 &&
   Math.abs(DEPS.convert(1, 'rad/s', 'rpm').value - 60 / (2 * Math.PI)) < 1e-9,
   'gap-9 rotational conversions lock the exact 2π factor (rps↔rad/s, rpm↔rps)');
 
+/* 10m. Post-merge triple-check (2026-12-31): public APIs never throw on
+ * malformed input — Symbol/object ids and units included. A fuzz sweep
+ * (~2,900 checks: garbage into every API, random-op model invariants,
+ * copy isolation, listener chaos) found error messages concatenating
+ * unchecked input, which throws TypeError for Symbols. */
+var regM = DEPS.createRegistry();
+regM.registerProperty({ id: 'm.in', classification: 'input', dataType: 'number', unit: 'kPa', value: 1 });
+var symId = Symbol('x');
+var symUnit = Symbol('u');
+ok(!regM.setValue(symId, 5).ok && !regM.setStatus(symId, 'stale').ok && !regM.resetValue(symId).ok &&
+  !regM.unregisterProperty(symId).ok && !regM.validateValue(symId, 1).ok && regM.getProperty(symId) === null &&
+  !regM.setValue({}, 5).ok,
+  'Symbol/object property ids return {ok:false} instead of throwing');
+ok(!DEPS.convert(1, symUnit, 'm').ok && !DEPS.convert(1, 'm', symUnit).ok &&
+  !DEPS.convertDelta(1, symUnit, '°C').ok && !regM.getValueIn('m.in', symUnit).ok &&
+  !regM.registerProperty({ id: 'm.u', classification: 'input', unit: symUnit }).ok,
+  'Symbol units return {ok:false} instead of throwing');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
