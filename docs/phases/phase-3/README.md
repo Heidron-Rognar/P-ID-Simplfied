@@ -36,5 +36,5 @@ reentrancy (§43), scale (§44), API mega-fuzz (§45). Defects fixed:
 unregistered output misreported as cycle-blocked (A1); pre-run
 `calculating` churn removed (A2, binder P3-02); `ctx.get` now serves
 the attempt snapshot so traces record exactly the values used (A4).
-Suite 471 → 484 locks. Probes: `/tmp/auditA1.js` … `/tmp/auditA6.js`,
+Suite 471 → 485 locks. Probes: `/tmp/auditA1.js` … `/tmp/auditA6.js`,
 `/tmp/phase3probe.js`, `/tmp/phase3hostile.js` — all clean.
