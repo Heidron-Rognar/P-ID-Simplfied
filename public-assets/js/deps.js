@@ -190,12 +190,17 @@
     'acceleration': { 'm/s²': 1, 'm/s2': 1 },
     'angle': { '°': 1 },
     'dimensionless': { '—': 1, '%': 0.01, 'kg/kg': 1, 'lb/lb': 1 },
-    /* Metric flow coefficient: m³/h/√bar. Factor vs US Cv:
-     * 1 m³/h/√bar = 4.40287 gpm / √14.5038 psi = 1.15610 gpm/√psi
-     * (published Cv ≈ 1.156 × Kv). An earlier 11.559837 value put
-     * 0.1450377 (= 14.50377/100) under the root — 10× too large;
-     * caught by tertiary audit round 2 (Sonnet F01). */
-    'flow-coefficient': { 'm³/h/√bar': 1.1560998745, 'gpm/√psi': 1 },
+    /* Metric flow coefficient: m³/h/√bar. Factor vs US Cv, from the
+     * exact definitions (1 gal = 3.785411784 L; 1 psi =
+     * 6.894757293168361 kPa, so 1 bar = 14.503773773… psi):
+     * 1 m³/h/√bar = (1000/3.785411784/60) gpm/√bar
+     *             = 4.40286754 / √14.503773773 gpm/√psi
+     *             = 1.1560992283536566 gpm/√psi (published Kv→Cv ≈ 1.156).
+     * An earlier 11.559837 value put 0.1450377 (= 14.50377/100) under
+     * the root — 10× too large; caught by tertiary audit round 2
+     * (Sonnet F01). The QA round then tightened the last digits from
+     * the rounded 14.5038 psi/bar to the exact-definition value. */
+    'flow-coefficient': { 'm³/h/√bar': 1.1560992283536566, 'gpm/√psi': 1 },
     /* Rotational speed dimension is distinct from frequency (F-07):
      * Hz counts cycles/s; rps counts revolutions/s. No auto-equivalence. */
     'mass-flow': { 'kg/s': 1, 'g/s': 0.001, 'lb/s': 0.45359237 },
@@ -213,26 +218,48 @@
     var v = value;
     if (!isKnownUnit(fromUnit)) return { ok: false, error: 'convert: unknown from-unit "' + safeLabel(fromUnit) + '"' };
     if (!isKnownUnit(toUnit)) return { ok: false, error: 'convert: unknown to-unit "' + safeLabel(toUnit) + '"' };
-    if (fromUnit === toUnit) return { ok: true, value: v, fromUnit: fromUnit, toUnit: toUnit };
     var dim = UNITS[fromUnit].dimension;
     if (UNITS[toUnit].dimension !== dim) {
       return { ok: false, error: 'convert: dimension mismatch (' + safeLabel(fromUnit) + ' is ' + dim + ', ' + safeLabel(toUnit) + ' is ' + UNITS[toUnit].dimension + ')' };
     }
     if (dim === 'temperature') {
-      var c = fromUnit === '°C' ? v : (fromUnit === 'K' ? v - 273.15 : (v - 32) * 5 / 9);
+      /* Divide before multiplying so huge °F inputs do not overflow
+       * the intermediate (1e308 °F ≈ 5.6e307 °C is finite, QA round). */
+      var c = fromUnit === '°C' ? v : (fromUnit === 'K' ? v - 273.15 : (v - 32) / 9 * 5);
       /* Absolute temperatures below absolute zero are unphysical
-       * input, never a convertible value (BF-06). Tiny tolerance
-       * absorbs float landing exactly on -273.15. */
+       * input, never a convertible value (BF-06) — including the
+       * same-unit shortcut (QA round: convert(-500,'°C','°C') used to
+       * slip through while cross-unit refused). The 1e-9 tolerance
+       * absorbs float landing exactly on -273.15, and values inside
+       * the tolerance clamp ONTO absolute zero so a converted
+       * temperature is never fractionally below it (no negative K). */
       if (c < -273.15 - 1e-9) return { ok: false, error: 'convert: temperature below absolute zero' };
+      var clamped = c < -273.15;
+      if (clamped) c = -273.15;
+      if (fromUnit === toUnit) {
+        return { ok: true, value: clamped ? (fromUnit === 'K' ? 0 : (fromUnit === '°C' ? -273.15 : -459.67)) : v,
+          fromUnit: fromUnit, toUnit: toUnit };
+      }
       var out = toUnit === '°C' ? c : (toUnit === 'K' ? c + 273.15 : c * 9 / 5 + 32);
+      if (!Number.isFinite(out)) out = toUnit === '°F' ? c / 5 * 9 + 32 : out; /* scaled retry: c*9 may overflow while c*1.8 fits */
       if (!Number.isFinite(out)) return { ok: false, error: 'convert: result overflow' };
       return { ok: true, value: out, fromUnit: fromUnit, toUnit: toUnit };
     }
+    if (fromUnit === toUnit) return { ok: true, value: v, fromUnit: fromUnit, toUnit: toUnit };
     var factors = UNIT_FACTORS[dim];
     if (!factors || factors[fromUnit] == null || factors[toUnit] == null) {
       return { ok: false, error: 'convert: no factor for dimension "' + dim + '"' };
     }
     var converted = v * factors[fromUnit] / factors[toUnit];
+    /* Retry through the precomputed ratio when the direct order
+     * over/underflows an intermediate whose true result is finite
+     * (1e306 kW→MW, 1e-322 mm→cm subnormal, QA round). The direct
+     * order stays primary so ordinary conversions keep their exact
+     * historic rounding. */
+    if (!Number.isFinite(converted) || (converted === 0 && v !== 0)) {
+      var alt = v * (factors[fromUnit] / factors[toUnit]);
+      if (Number.isFinite(alt) && (converted === 0 && alt !== 0 || !Number.isFinite(converted))) converted = alt;
+    }
     if (!Number.isFinite(converted)) return { ok: false, error: 'convert: result overflow' };
     return { ok: true, value: converted, fromUnit: fromUnit, toUnit: toUnit };
   }
@@ -250,8 +277,15 @@
       return { ok: false, error: 'convertDelta: dimension mismatch (' + safeLabel(fromUnit) + ' is ' + dim + ', ' + safeLabel(toUnit) + ' is ' + UNITS[toUnit].dimension + ')' };
     }
     if (dim === 'temperature') {
+      /* Direct order first (historic rounding); scaled retry when an
+       * intermediate overflows a finite true result (QA round). */
       var cDelta = fromUnit === '°F' ? value * 5 / 9 : value;
+      if (fromUnit === '°F' && !Number.isFinite(cDelta)) cDelta = value / 9 * 5;
       var outD = toUnit === '°F' ? cDelta * 9 / 5 : cDelta;
+      if (toUnit === '°F' && !Number.isFinite(outD)) {
+        var cD2 = fromUnit === '°F' ? value / 9 * 5 : value;
+        outD = cD2 / 5 * 9;
+      }
       if (!Number.isFinite(outD)) return { ok: false, error: 'convertDelta: result overflow' };
       return { ok: true, value: outD, fromUnit: fromUnit, toUnit: toUnit };
     }
@@ -310,7 +344,12 @@
 
   function clone(v) {
     if (v === null || typeof v !== 'object') return v;
-    try { return JSON.parse(JSON.stringify(v)); } catch (e) { return v; }
+    /* No silent fallback to the original reference (QA round): every
+     * value stored through the public API passed plainDataProblem
+     * first, so a JSON failure here means hostile/uninspectable data
+     * — let it throw to the caller's wrapper ({ok:false}) instead of
+     * storing a live proxy the registry cannot copy or persist. */
+    return JSON.parse(JSON.stringify(v));
   }
 
   function typeProblem(value, dataType) {
@@ -378,7 +417,15 @@
    * undefined/function/symbol/bigint members, class instances such as
    * Date, circular structures, sparse holes) is rejected here instead
    * of being silently mangled into nulls, dropped keys, or strings. */
+  /* Hostile values (throwing Proxies, revoked proxies) must produce a
+   * problem string, never an escaping exception (QA round): the impl
+   * walks traps freely and the wrapper converts any throw into a
+   * rejection. Public mutators additionally wrap their whole body. */
   function plainDataProblem(value, seen, depth) {
+    try { return plainDataProblemImpl(value, seen, depth); }
+    catch (e) { return 'value could not be inspected (' + safeErrorMessage(e) + ')'; }
+  }
+  function plainDataProblemImpl(value, seen, depth) {
     depth = depth || 0;
     if (depth > 100) return 'value nested too deeply (max 100 levels)';
     if (value === null || typeof value === 'string' || typeof value === 'boolean') return null;
@@ -398,6 +445,12 @@
     if (typeof value === 'object') {
       var proto = Object.getPrototypeOf(value);
       if (proto !== Object.prototype && proto !== null) return 'objects must be plain data';
+      /* Probe one absent key's descriptor: getOwnPropertyDescriptors
+       * below only consults listed keys, so an empty-keyed Proxy with
+       * a throwing getOwnPropertyDescriptor trap otherwise passes as
+       * {} and is stored mangled (QA round). Ordinary objects answer
+       * undefined harmlessly. */
+      Object.getOwnPropertyDescriptor(value, '__pid_probe__');
       if (seen.indexOf(value) >= 0) return 'circular references are not allowed';
       if (Object.getOwnPropertySymbols(value).length > 0) return 'symbol-keyed properties are not supported';
       var descriptors = Object.getOwnPropertyDescriptors(value);
@@ -420,10 +473,12 @@
   }
 
   function valueProblem(value, dataType, constraints) {
-    if (value === undefined) return 'value must not be undefined (omit it instead)';
-    var plainProblem = plainDataProblem(value, []);
-    if (plainProblem) return plainProblem;
-    return typeProblem(value, dataType) || constraintProblem(value, constraints);
+    try {
+      if (value === undefined) return 'value must not be undefined (omit it instead)';
+      var plainProblem = plainDataProblem(value, []);
+      if (plainProblem) return plainProblem;
+      return typeProblem(value, dataType) || constraintProblem(value, constraints);
+    } catch (e) { return 'value could not be validated (' + safeErrorMessage(e) + ')'; }
   }
 
   /* One independent registry. The Phase 4 adapter will own one per
@@ -753,6 +808,11 @@
     }
 
     function validateValue(id, value) {
+      try { return validateValueImpl(id, value); }
+      catch (e) { return { ok: false, error: 'value could not be validated (' + safeErrorMessage(e) + ')' }; }
+    }
+
+    function validateValueImpl(id, value) {
       var rec = (typeof id === 'string' && props[id]) ? props[id] : null;
       if (!rec) return { ok: false, error: 'unknown property "' + safeLabel(id) + '"' };
       var problem = valueProblem(value, rec.dataType, rec.constraints);
@@ -760,6 +820,11 @@
     }
 
     function setValue(id, value) {
+      try { return setValueImpl(id, value); }
+      catch (e) { return { ok: false, error: 'value for "' + safeLabel(id) + '" could not be stored (' + safeErrorMessage(e) + ')' }; }
+    }
+
+    function setValueImpl(id, value) {
       var rec = (typeof id === 'string' && props[id]) ? props[id] : null;
       if (!rec) return { ok: false, error: 'unknown property "' + safeLabel(id) + '"' };
       if (rec.classification === 'constant') {
@@ -789,6 +854,11 @@
      * this way; provenance is recorded in lastCalculationId and
      * staleness propagates to dependents. */
     function setCalculatedValue(id, value, calculationId) {
+      try { return setCalculatedValueImpl(id, value, calculationId); }
+      catch (e) { return { ok: false, error: 'calculated value for "' + safeLabel(id) + '" could not be stored (' + safeErrorMessage(e) + ')' }; }
+    }
+
+    function setCalculatedValueImpl(id, value, calculationId) {
       var rec = (typeof id === 'string' && props[id]) ? props[id] : null;
       if (!rec) return { ok: false, error: 'unknown property "' + safeLabel(id) + '"' };
       if (rec.classification !== 'derived') {
@@ -845,6 +915,11 @@
     }
 
     function setStatus(id, status) {
+      try { return setStatusImpl(id, status); }
+      catch (e) { return { ok: false, error: 'status for "' + safeLabel(id) + '" could not be set (' + safeErrorMessage(e) + ')' }; }
+    }
+
+    function setStatusImpl(id, status) {
       var rec = (typeof id === 'string' && props[id]) ? props[id] : null;
       if (!rec) return { ok: false, error: 'unknown property "' + safeLabel(id) + '"' };
       if (STATUSES.indexOf(status) < 0) {
@@ -931,6 +1006,11 @@
      * is marked stale because the value may have been computed
      * from the old dependency set. */
     function setDependencies(id, newDeps) {
+      try { return setDependenciesImpl(id, newDeps); }
+      catch (e) { return { ok: false, error: 'dependencies for "' + safeLabel(id) + '" could not be set (' + safeErrorMessage(e) + ')' }; }
+    }
+
+    function setDependenciesImpl(id, newDeps) {
       var rec = (typeof id === 'string' && props[id]) ? props[id] : null;
       if (!rec) return { ok: false, error: 'unknown property "' + safeLabel(id) + '"' };
       if (rec.classification === 'constant') {
@@ -945,6 +1025,13 @@
         if (RESERVED_IDS[newDeps[i]]) return { ok: false, error: 'setDependencies: entry "' + newDeps[i] + '" is reserved' };
         if (newDeps[i] === id) return { ok: false, error: 'property "' + id + '" cannot depend on itself' };
         if (deps.indexOf(newDeps[i]) < 0) deps.push(newDeps[i]);
+      }
+      /* Identical dependency set (QA low): nothing changed, so no
+       * event and no self-staling wave — the stored value was
+       * computed from exactly these dependencies. */
+      if (deps.length === rec.dependsOn.length &&
+          deps.every(function (d) { return rec.dependsOn.indexOf(d) >= 0; })) {
+        return { ok: true, property: copyOf(rec), unchanged: true };
       }
       rec.dependsOn.forEach(function (d) {
         var arr = dependents[d];

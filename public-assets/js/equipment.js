@@ -243,14 +243,29 @@
       return pts[pts.length - 1].hM;
     }
     var rH = num(values.ratedHeadM), ratio = num(values.shutoffRatio), rQ = num(values.ratedFlowM3h);
-    var h0 = ratio * rH, curveK = (h0 - rH) / (rQ * rQ);
-    var head = h0 - curveK * Q * Q;
+    if (!(rQ > 0)) return null;
+    /* QA round — evaluate in the cancellation-free ratio form
+     *   H = rH · (ratio − (ratio−1)·(Q/rQ)²)
+     * The old (h0−rH)/(rQ·rQ) form broke at the extremes: rQ·rQ
+     * overflows (rQ=1e200 → curveK=0 → flat h0 at Q=rQ) or underflows
+     * (rQ=1e-200 → curveK=Infinity → NaN even at Q=0), and for
+     * shutoffRatio ≈ 1 the subtraction h0−rH loses most of its bits
+     * (≈25% of ratio∈[1+1e-15,1+1e-4] endpoints landed below zero and
+     * reported null at the curve's own maxQ). With t=Q/rQ up to
+     * ~1e8 (ratio→1+), t² stays finite; t overflow means Q is beyond
+     * any finite curve end and correctly yields null below. */
+    if (ratio === 1) return rH; /* flat curve: head is rH at every flow */
+    var t = Q / rQ, t2 = t * t;
+    var head = rH * (ratio - (ratio - 1) * t2);
+    if (!Number.isFinite(head)) return null;
     if (head >= 0) return head;
     /* Rounding at the analytic zero-head flow (pumpCurveRange maxQ is
      * computed as rQ*sqrt(ratio/(ratio-1)), a different arithmetic path)
-     * can land ~1e-13 relative below zero; clamp that to 0 instead of
-     * reporting the curve's own endpoint as outside the curve (BF-01). */
-    return head >= -1e-9 * h0 ? 0 : null;
+     * can land a hair below zero; clamp that to 0 instead of
+     * reporting the curve's own endpoint as outside the curve (BF-01).
+     * A non-finite t² (Q astronomically beyond the curve end) never
+     * clamps — it is genuinely outside. */
+    return Number.isFinite(t2) && head >= -1e-9 * (ratio * rH) ? 0 : null;
   }
 
   /* Per-field sanity ranges for stored overrides: any finite number

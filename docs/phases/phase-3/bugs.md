@@ -139,3 +139,42 @@ garbage; one real escape — `sched.traceFor(hostileProxy)` threw
 via property-key coercion (all sibling methods typeof-guard ids).
 Fixed with the same guard (non-string → null); §60 lock.
 Post-barrage invariants and a fresh-registry sanity scenario clean.
+
+**Addendum — external QA round (Gemini PR #34 audit, 2026-12-31; A43/§61):**
+17 findings + 8 lows, each reproduced before fixing; baseline
+(✅529, mirror-clean) agreed with QA. Scheduler/deps items:
+mid-run unregister executed the deleted calc (now registration
+changes are refused while running, runAll re-checks incarnation);
+forged valid output behind n/a-no-value input survived runAll
+(freshness refusal now re-stales owned valid outputs); multi-output
+registration left partial dependency unions on failure (now atomic
+with rollback); multi-output result double-read let a getter smuggle
+a Promise past swallowThenable (now single-read); registry-level
+rejection (constraints) left a half-new block + trace (now
+pre-validated before any write, rollback snapshot, run()-set n/a
+outputs re-checked post-run); stale unregister baseline clobbered a
+re-registered property (restore now requires the intact union);
+throwing-Proxy values threw out of validate/set paths (now wrapped
+{ok:false}, descriptor probe, no live-reference clone fallback).
+Sim items: depicted parallel solves probed Hb=0 only (now junction-
+head bisection over the net-head intersection; 339/500 QA false
+fails addressed); glycolVolPct:'' coerced to 0 and bendK clamped
+silently (strict stated parameters, Batch G bendK lock superseded);
+overflow pipes dropped loss to 0 and could fabricate solved points
+(pipe warnings, solver invalid-on-overflow, focus-pipe finish check);
+manual passive-theta split exhausted its search silently (bracket +
+mass verification, flows withheld with a warning); bisectFn product
+underflow + absolute tolerance (sign compare, relative stop);
+bendWeight NaN at 1e200 (normalized components, finite-point filter);
+connIdCompare Infinity−Infinity (digit-string compare);
+defaultDiameterMm:Infinity (finite check). Deps/calc/fluids items:
+same-unit convert bypassed absolute-zero (now checked, tolerance
+clamps onto 0 K); intermediate overflow/underflow conversions
+(scaled retry); Kv factor last digits (exact-definition value);
+pumpHeadAt rQ² extremes + ratio→1 endpoint (ratio form);
+pipeVelocity area overflow → false 0 (double division);
+EG freeze fit +0.000285 °C at 0 vol% (clamped at 0);
+identical setDependencies staled (now no-op). Deliberate non-change:
+traceFor's lastCalculationId fallback after unregister/re-register
+kept (BF-10 semantics; the value's provenance still names the old
+calc). Locks §61; probe re-run clean (QA13 unhandledRejections 1→0).

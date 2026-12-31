@@ -56,10 +56,16 @@
    * charge route-bend minor loss K_bend per weighted bend (F17). */
   function bendWeight(points) {
     if (!Array.isArray(points) || points.length < 3) return 0;
-    var sane = []; /* audit R22: junk points are dropped, coords coerced via safeNum */
+    var sane = []; /* audit R22: junk points are dropped, coords coerced via safeNum.
+     * QA round: points whose coords are not finite are dropped too —
+     * a leading NaN point otherwise poisoned every segment (weight 0
+     * for a route with a real bend after it). */
     try {
       points.forEach(function (pt) {
-        if (pt && typeof pt === 'object') sane.push({ x: safeNum(pt.x), y: safeNum(pt.y) });
+        if (pt && typeof pt === 'object') {
+          var px = safeNum(pt.x), py = safeNum(pt.y);
+          if (Number.isFinite(px) && Number.isFinite(py)) sane.push({ x: px, y: py });
+        }
       });
     } catch (e) { return 0; }
     var pts = [];
@@ -72,9 +78,15 @@
       if (i > 0 && i < pts.length - 1) {
         var a = pts[i - 1], b = pts[i], c = pts[i + 1];
         var ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y;
-        var cross = ux * vy - uy * vx, dot = ux * vx + uy * vy;
         var lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
-        if (lu > 0 && lv > 0 && Math.abs(cross) <= 1e-9 * lu * lv && dot > 0) continue; /* collinear */
+        /* QA round: decide collinearity on NORMALIZED components —
+         * cross and lu*lv both overflow to Infinity at ~1e200 coords
+         * (Infinity/Infinity = NaN, bend silently lost). */
+        if (lu > 0 && lv > 0) {
+          var sinA = (ux / lu) * (vy / lv) - (uy / lu) * (vx / lv);
+          var cosA = (ux / lu) * (vx / lv) + (uy / lu) * (vy / lv);
+          if (Math.abs(sinA) <= 1e-9 && cosA > 0) continue; /* collinear */
+        }
       }
       cleaned.push(pts[i]);
     }
@@ -84,7 +96,11 @@
       var ax = p1.x - p0.x, ay = p1.y - p0.y, bx = p2.x - p1.x, by = p2.y - p1.y;
       var la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
       if (!la || !lb) continue;
-      var cos = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb)));
+      /* Normalized dot product: ax*bx+ay*by overflows to Infinity at
+       * ~1e200 coords and la*lb likewise — Infinity/Infinity = NaN
+       * turned the bend weight NaN and silently skipped the pipe
+       * (QA round). Components are ≤1, so this cannot overflow. */
+      var cos = Math.max(-1, Math.min(1, (ax / la) * (bx / lb) + (ay / la) * (by / lb)));
       total += Math.acos(cos) / (Math.PI / 2);
     }
     return total;
@@ -100,6 +116,10 @@
    *   pressureDropPa, skipped?, skipReason?}], totalPressureDropPa,
    *   computedCount, warnings[]}. */
   function safeNum(v) { try { return +v; } catch (e) { return NaN; } } /* +Symbol / throwing valueOf degrade to NaN, never crash */
+  /* Strict numeric parameter (QA round, EQ-01 aligned): only genuine
+   * numbers pass — ''/false/[] must NOT coerce to 0 via safeNum for
+   * stated engineering inputs (glycolVolPct, minorK, bendK). */
+  function strictNum(v) { return typeof v === 'number' ? v : NaN; }
   function cleanParams(params) {
     var p = {};
     if (params && typeof params === 'object') Object.keys(params).forEach(function (k) {
@@ -121,21 +141,28 @@
     items = safeArray(items);
     var warnings = [];
     var props = FLUIDS.properties(params.fluidId || 'water', { temperatureC: params.temperatureC,
-      concentration: params.glycolVolPct != null ? safeNum(params.glycolVolPct) / 100 : undefined });
+      concentration: params.glycolVolPct != null ? strictNum(params.glycolVolPct) / 100 : undefined });
     if (!props.ok) return { ok: false, error: props.error, results: [], warnings: warnings };
     var flowM3h = safeNum(params.flowM3h);
     if (!(flowM3h > 0) || !Number.isFinite(flowM3h)) { /* Infinity is not a settable flow (audit R16) */
       return { ok: false, error: 'Set a positive volumetric flow (m³/h) to run the live simulation.',
         results: [], warnings: warnings };
     }
-    var statedMinorK = params.minorK == null ? 0 : safeNum(params.minorK);
+    var statedMinorK = params.minorK == null ? 0 : strictNum(params.minorK);
     if (!Number.isFinite(statedMinorK) || statedMinorK < 0) {
       return { ok: false, error: 'minorK (stated ΣK) must be a finite number ≥ 0.', results: [], warnings: warnings };
+    }
+    /* QA round: bendK used to clamp silently (Math.max(0, …||0)) —
+     * bendK:-5 and bendK:'abc' computed identically to bendK:0.
+     * A stated coefficient that is present must be a finite number ≥ 0. */
+    var statedBendK = params.bendK == null ? 0 : strictNum(params.bendK);
+    if (!Number.isFinite(statedBendK) || statedBendK < 0) {
+      return { ok: false, error: 'bendK (route-bend loss coefficient) must be a finite number ≥ 0.', results: [], warnings: warnings };
     }
     var scaleN = safeNum(params.scaleMmPerUnit);
     var scale = Number.isFinite(scaleN) && scaleN > 0 ? scaleN : DEFAULT_SCALE_MM_PER_UNIT;
     var ddN = safeNum(params.defaultDiameterMm);
-    var defaultDiameter = ddN > 0 ? ddN : DEFAULT_DIAMETER_MM;
+    var defaultDiameter = Number.isFinite(ddN) && ddN > 0 ? ddN : DEFAULT_DIAMETER_MM; /* QA low: Infinity passed ddN>0 and poisoned every untagged pipe */
     var results = [], total = 0, computed = 0;
     (Array.isArray(items) ? items : []).forEach(function (item) {
       if (!item || typeof item !== 'object') {
@@ -167,16 +194,20 @@
       try {
         if (params.flowByConnection && params.flowByConnection[item.id] != null) itemFlow = safeNum(params.flowByConnection[item.id]);
       } catch (e) { itemFlow = flowM3h; }
-      if (!(itemFlow > 0)) {
+      if (!(itemFlow > 0) || !Number.isFinite(itemFlow)) {
         results.push({ id: item.id, skipped: true, skipReason: 'invalid pipe flow' });
         return;
       }
       var itemBendWeight = bendWeight(item.points);
-      var itemMinorK = statedMinorK + Math.max(0, safeNum(params.bendK) || 0) * itemBendWeight;
+      var itemMinorK = statedMinorK + statedBendK * itemBendWeight;
       var r = CALC.pipePressureDrop({ flowM3h: itemFlow, diameterMm: diameter, lengthM: lengthM,
         roughnessMm: params.roughnessMm, density: props.densityKgM3,
         dynamicViscosity: props.dynamicViscosityPaS, minorK: itemMinorK });
       if (!r) {
+        /* QA round: say so loudly — at extreme flows/diameters the
+         * Darcy result overflows to null and the pipe used to vanish
+         * from the total with no trace (totalPressureDropPa: 0). */
+        warnings.push(item.id + ': pipe could not be evaluated (invalid pipe inputs — flow, diameter, roughness or fluid values out of computable range); excluded from the total pressure drop.');
         results.push({ id: item.id, skipped: true, skipReason: 'invalid pipe inputs' });
         return;
       }
@@ -335,12 +366,20 @@
   /* Natural connection-id order: 'c2' before 'c10' (lexicographic
    * string sort put c10 first). Deterministic, prefix-aware. */
   function connIdCompare(a, b) {
-    var ma = String(a).match(/^(.*?)(\d+)$/), mb = String(b).match(/^(.*?)(\d+)$/);
+    var sa, sb;
+    try { sa = String(a); } catch (e) { sa = ''; }
+    try { sb = String(b); } catch (e) { sb = ''; }
+    var ma = sa.match(/^(.*?)(\d+)$/), mb = sb.match(/^(.*?)(\d+)$/);
     if (ma && mb && ma[1] === mb[1]) {
-      var d = (+ma[2]) - (+mb[2]);
-      if (d !== 0) return d;
+      /* Compare digit runs as strings (QA low): Number('9'.repeat(400))
+       * is Infinity and Infinity−Infinity = NaN poisoned sorts. */
+      var da = ma[2].replace(/^0+/, '') || '0', db = mb[2].replace(/^0+/, '') || '0';
+      if (da.length !== db.length) return da.length < db.length ? -1 : 1;
+      if (da !== db) return da < db ? -1 : 1;
+      /* Numerically equal (c02 vs c2): fall through to the string
+       * tie-break for a total order. */
     }
-    return a < b ? -1 : (a > b ? 1 : 0);
+    return sa < sb ? -1 : (sa > sb ? 1 : 0);
   }
 
   function pdPumpUidsIn(topo) {
@@ -631,6 +670,15 @@
       p.flowByConnection = null;
       var pipeRes = computeConnections(path.edges, p);
       if (!pipeRes.ok) return { invalid: pipeRes.error || 'pipe evaluation failed' };
+      /* QA round: a path pipe whose Darcy evaluation overflowed /
+       * was invalid must not silently contribute 0 loss — that made
+       * the solver accept endpoints like Q=1e155 with head 0 as a
+       * solved operating point. Treat it as unevaluable at this Q. */
+      var badPipe = null;
+      (pipeRes.results || []).forEach(function (rr) {
+        if (!badPipe && rr.skipped && rr.skipReason === 'invalid pipe inputs') badPipe = rr;
+      });
+      if (badPipe) return { invalid: 'pipe ' + badPipe.id + ' could not be evaluated at Q=' + Q + ' m³/h (invalid pipe inputs)' };
       pipeLoss = pipeRes.totalPressureDropPa;
       var velById = Object.create(null);
       pipeRes.results.forEach(function (r) { if (!r.skipped) velById[r.id] = r.velocityMps; });
@@ -772,14 +820,22 @@
     function netHeadOf(path, Q) { var ev = evaluatePath(path, Q, ctx); return ev.invalid ? NaN : (ev.lossDpPa / rhoG - ev.pumpHeadM); }
     function bisectFn(fn, lo, hi) {
       var flo = fn(lo);
+      if (flo === 0) return lo;
+      /* QA round: sign comparison instead of flo*fm (the product
+       * underflows to 0 for tiny-slope residuals like 1e-200·(q−0.8),
+       * which mis-triggered the bracket update), an overflow-safe
+       * midpoint, and a stop tolerance that scales with the bracket
+       * — the old absolute 1e-9 floor stopped after one step on
+       * 1e-8-scale flows, leaving residuals the finish check rejects. */
+      function midOf(a, b) { var m = (a + b) / 2; return Number.isFinite(m) ? m : a / 2 + b / 2; }
       for (var iter = 0; iter < 100; iter++) {
-        var mid = (lo + hi) / 2, fm = fn(mid);
+        var mid = midOf(lo, hi), fm = fn(mid);
         if (!Number.isFinite(fm)) break;
-        if (fm === 0) { lo = hi = mid; break; }
-        if (flo * fm <= 0) hi = mid; else { lo = mid; flo = fm; }
-        if (hi - lo <= Math.max(1e-9, mid * 1e-10)) break;
+        if (fm === 0) return mid;
+        if ((flo < 0) !== (fm < 0)) hi = mid; else { lo = mid; flo = fm; }
+        if (hi - lo <= Math.max(1e-15, Math.abs(mid) * 1e-12)) break;
       }
-      return (lo + hi) / 2;
+      return midOf(lo, hi);
     }
     /* Expand hi by doubling until fn(hi) <= 0, given fn(lo) > 0 finite
      * and fn decreasing through its root. Probes past the evaluable
@@ -807,7 +863,7 @@
         if (!Number.isFinite(fm)) { b = m; continue; }
         if (fm <= 0) return { lo: a, hi: m };
         a = m;
-        if (b - a <= Math.max(1e-12, Math.abs(a) * 1e-12)) break;
+        if (b - a <= Math.max(1e-15, Math.abs(a) * 1e-12)) break; /* QA round: relative stop, tiny-flow brackets included */
       }
       return { beyond: true };
     }
@@ -815,6 +871,13 @@
       if (!(target > 0)) return 0;
       var hi = 1, guard = 0;
       while (lossHeadOf(path, hi) < target && guard++ < 80) hi *= 2;
+      /* QA round: if 80 doublings never reached the target (or the
+       * path is unevaluable there), fail HONESTLY with NaN — the old
+       * code bisected anyway and returned the bracket top as a
+       * fabricated flow (manual passive-theta branch flows summed to
+       * 6.9e7 against a stated 1e15 with no warning). */
+      var lh = lossHeadOf(path, hi);
+      if (!Number.isFinite(lh) || lh < target) return NaN;
       return bisectFn(function (q) { return lossHeadOf(path, q) - target; }, 0, hi);
     }
     function solveForNetHead(path, target) {
@@ -906,6 +969,18 @@
           if (f == null && (it.fromEl === uid || it.toEl === uid) && flowMap[it.id] != null) f = flowMap[it.id];
         });
         return f == null ? totalQ : f;
+      }
+      /* QA round: a focus pipe that could not be evaluated (Darcy
+       * overflow at extreme flow) contributes nothing to equivLoss —
+       * with pump head also 0 at a depicted endpoint that made the
+       * residual check pass 0 = 0 and report a fabricated operating
+       * point (and PD fixed-flow bypassed the residual entirely). */
+      var badFocusPipe = null;
+      fin.pipe.results.forEach(function (r) {
+        if (!badFocusPipe && focusEdgeIds[r.id] && r.skipped && r.skipReason === 'invalid pipe inputs') badFocusPipe = r;
+      });
+      if (badFocusPipe) {
+        return { error: 'pipe ' + badFocusPipe.id + ' could not be evaluated at the solved flow (invalid pipe inputs — flow/diameter/roughness out of computable range)' };
       }
       var equivPump = 0, equivLoss = 0;
       fin.pipe.results.forEach(function (r) {
@@ -1125,34 +1200,81 @@
             }
           }
         } else if (topo.case === 'parallel-pumps') {
-          var pF = function (Q) { var r5 = thetaFlowsAt(Q); return r5 ? r5.flows[0] + r5.flows[1] - Q : NaN; };
-          var pf0 = pF(0);
-          var pBr = null;
-          if (pf0 > 0) {
-            /* Doubling past a branch pump's reach returns NaN (junction
-             * head beyond the weaker pump); step back to the crossing
-             * instead of abandoning solvable operating points (BF-02). */
-            var brP = expandBracket(pF, 0, 1);
-            if (brP && !brP.beyond) pBr = brP;
-          }
-          if (!Number.isFinite(pf0)) {
-            failWith('cannot evaluate parallel branch flows');
-          } else if (pf0 === 0) {
-            var pRoot0 = 0;
-            var pFlows0 = thetaFlowsAt(pRoot0);
-            var pFin0 = finishSolved(pRoot0, flowMapForTheta(pRoot0, pFlows0.flows), 'parallel-section', 'parallel-pumps',
-              [topo.trunk].concat(topo.branches), pFlows0.flows);
-            if (pFin0.error) failWith('final evaluation at the solved flow failed: ' + pFin0.error);
-            else { finalRes = pFin0.fin; operatingPoint = pFin0.op; operatingPoint.junctionHeadM = pFlows0.junctionHeadM; }
-          } else if (!pBr) {
-            failWith('operating point is beyond the depicted/available branch pump ranges — not extrapolated');
+          /* QA round: solve in junction-head Hb instead of probing
+           * total flow Q from 0. At Q=0, Hb=0 sits above a depicted
+           * branch's evaluable net-head range whenever
+           * lossBranch(maxQ) - H(maxQ) < 0, so the old pF(0) was NaN
+           * and solvable circuits aborted before reaching the trunk
+           * flows where Hb enters both branch curves (339/500 false
+           * failures in the QA sweep). The root Hb must lie in the
+           * intersection [max_i net_i(lo_i), min(0, min_i net_i(hi_i))]
+           * (Hb = -LossTrunk <= 0 for the passive trunk), and
+           * G(Hb) = sum of branch flows at Hb minus the trunk flow
+           * that produces Hb increases through zero there. */
+          var ppInvalid = null, ppHbLo = -Infinity, ppHbHi = 0;
+          topo.branches.forEach(function (pb) {
+            if (ppInvalid) return;
+            var domPp = pathPumpDomain(pb, ctx);
+            if (domPp.invalid) { ppInvalid = domPp.invalid; return; }
+            var nloPp = netHeadOf(pb, domPp.lo);
+            var nhiPp = domPp.hi === Infinity ? Infinity : netHeadOf(pb, domPp.hi);
+            if (!Number.isFinite(nloPp) || (domPp.hi !== Infinity && !Number.isFinite(nhiPp))) {
+              ppInvalid = 'pump curve cannot be evaluated at a branch range endpoint';
+              return;
+            }
+            ppHbLo = Math.max(ppHbLo, nloPp);
+            ppHbHi = Math.min(ppHbHi, nhiPp);
+          });
+          var ppG = function (hb) {
+            var flowsPp = topo.branches.map(function (bb) { return solveForNetHead(bb, hb); });
+            if (flowsPp.some(function (f) { return !Number.isFinite(f); })) return NaN;
+            var qtPp = solveForLossHead(topo.trunk, -hb);
+            if (!Number.isFinite(qtPp)) return NaN;
+            return flowsPp.reduce(function (a2, f2) { return a2 + f2; }, 0) - qtPp;
+          };
+          var ppRootQ = null, ppRootFlows = null, ppRootHb = null;
+          if (ppInvalid) {
+            failWith(ppInvalid);
+          } else if (!(ppHbLo <= ppHbHi)) {
+            failWith('cannot evaluate parallel branch flows — operating point is beyond the depicted/available branch pump ranges (branch net-head ranges do not overlap), not extrapolated');
           } else {
-            var pRoot = pF(pBr.hi) === 0 ? pBr.hi : bisectFn(pF, pBr.lo, pBr.hi);
-            var pFlows = thetaFlowsAt(pRoot);
-            var pFin = finishSolved(pRoot, flowMapForTheta(pRoot, pFlows.flows), 'parallel-section', 'parallel-pumps',
-              [topo.trunk].concat(topo.branches), pFlows.flows);
-            if (pFin.error) failWith('final evaluation at the solved flow failed: ' + pFin.error);
-            else { finalRes = pFin.fin; operatingPoint = pFin.op; operatingPoint.junctionHeadM = pFlows.junctionHeadM; }
+            var ppBracket = null;
+            var ppGlo = ppG(ppHbLo), ppGhi = ppG(ppHbHi);
+            if (ppGlo === 0) ppBracket = [ppHbLo, ppHbLo];
+            else if (ppGhi === 0) ppBracket = [ppHbHi, ppHbHi];
+            else if (Number.isFinite(ppGlo) && Number.isFinite(ppGhi) && ppGlo < 0 && ppGhi > 0) {
+              ppBracket = [ppHbLo, ppHbHi];
+            } else if (Number.isFinite(ppGlo) && Number.isFinite(ppGhi)) {
+              ppBracket = null; /* same sign at both ends: no root inside the intersection */
+            } else {
+              /* An endpoint is numerically unevaluable: scan the
+               * interval for a finite sign-change bracket. */
+              var ppPrevHb = null, ppPrevG = NaN;
+              for (var ppI = 0; ppI <= 40 && !ppBracket; ppI++) {
+                var ppHb = ppHbLo + (ppHbHi - ppHbLo) * (ppI / 40);
+                var ppGv = ppG(ppHb);
+                if (ppGv === 0) ppBracket = [ppHb, ppHb];
+                else if (Number.isFinite(ppGv) && Number.isFinite(ppPrevG) && ((ppPrevG < 0) !== (ppGv < 0))) ppBracket = [ppPrevHb, ppHb];
+                ppPrevHb = ppHb; ppPrevG = ppGv;
+              }
+            }
+            if (!ppBracket) {
+              failWith('cannot evaluate parallel branch flows within the depicted/available branch pump ranges — no mass-conserving operating point inside the pump curve ranges, not extrapolated');
+            } else {
+              ppRootHb = ppBracket[0] === ppBracket[1] ? ppBracket[0] : bisectFn(ppG, ppBracket[0], ppBracket[1]);
+              ppRootFlows = topo.branches.map(function (bb) { return solveForNetHead(bb, ppRootHb); });
+              ppRootQ = solveForLossHead(topo.trunk, -ppRootHb);
+              if (!Number.isFinite(ppRootQ) || ppRootFlows.some(function (f) { return !Number.isFinite(f); })) {
+                failWith('cannot evaluate parallel branch flows at the solved junction head');
+                ppRootQ = null;
+              }
+            }
+          }
+          if (ppRootQ != null) {
+            var ppFin = finishSolved(ppRootQ, flowMapForTheta(ppRootQ, ppRootFlows), 'parallel-section', 'parallel-pumps',
+              [topo.trunk].concat(topo.branches), ppRootFlows);
+            if (ppFin.error) failWith('final evaluation at the solved flow failed: ' + ppFin.error);
+            else { finalRes = ppFin.fin; operatingPoint = ppFin.op; operatingPoint.junctionHeadM = ppRootHb; }
           }
         }
       }
@@ -1220,8 +1342,27 @@
         };
         var hbLo = 0, hbHi = 1, hbGuard = 0;
         while (sumAt(hbHi) < params.flowM3h && hbGuard++ < 80) hbHi *= 2;
-        var hbRoot = bisectFn(function (h) { return sumAt(h) - params.flowM3h; }, hbLo, hbHi);
-        manualFlows = topo.branches.map(function (b) { return solveForLossHead(b, hbRoot); });
+        /* QA round: verify the bracket actually reached the stated
+         * flow and the split conserves mass afterwards — exhausting
+         * the doublings (extreme branch resistances) used to return
+         * the bracket top as branch flows summing to a small fraction
+         * of the stated total, with no warning at all. */
+        var hbSumHi = sumAt(hbHi);
+        if (!(hbSumHi >= params.flowM3h)) {
+          thetaSplitFailed = true;
+          finalRes.warnings.push('parallel branch flows cannot be determined at the stated flow within computable ranges (branch resistance too high / junction head search exhausted) — same stated flow applied to every pipe (mass not conserved)');
+        } else {
+          var hbRoot = bisectFn(function (h) { return sumAt(h) - params.flowM3h; }, hbLo, hbHi);
+          var hbFlows = topo.branches.map(function (b) { return solveForLossHead(b, hbRoot); });
+          var hbFlowSum = hbFlows.reduce(function (a3, f3) { return a3 + f3; }, 0);
+          if (hbFlows.some(function (f3) { return !Number.isFinite(f3); }) ||
+              Math.abs(hbFlowSum - params.flowM3h) > Math.max(1e-6, Math.abs(params.flowM3h) * 1e-6)) {
+            thetaSplitFailed = true;
+            finalRes.warnings.push('parallel branch flows cannot be determined at the stated flow (split residual too large) — same stated flow applied to every pipe (mass not conserved)');
+          } else {
+            manualFlows = hbFlows;
+          }
+        }
       }
       if (manualFlows) {
         var mFin = evaluateAtFlow(items, elements, params, params.flowM3h, flowMapForTheta(params.flowM3h, manualFlows));

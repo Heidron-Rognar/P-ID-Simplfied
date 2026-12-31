@@ -216,6 +216,12 @@ P_shaft = P_hydraulic / η               [W → kW in UI]
 | η | Pump efficiency, assumed constant (per-instance) | — (0–1] |
 | g | 9.80665 | m/s² |
 
+Evaluation form (algebraically identical, QA round):
+$H = H_{rated}\,(\text{ratio} - (\text{ratio}-1)(Q/Q_{rated})^2)$ —
+the $kQ^2$ form cancels catastrophically as ratio→1 and over/underflows
+$rQ^2$ at extreme rated flows; the ratio form is exact at Q=0, Q=Q_rated
+and at the analytic zero-head endpoint.
+
 Reference: standard parabolic pump-curve representation
 $H = H_0 - kQ^2$ fitted through shutoff and the rated point; hydraulic
 power $P=\rho gQH$ (Cengel & Cimbala, Turbomachinery). See Assumptions.md A13.
@@ -301,7 +307,8 @@ Solve R(Q_op) = 0  for Q_op in the pump curve range [Q_min, Q_max]
 | Q_op, H_op | Solved operating flow/head | m³/h, m |
 
 Method: bisection on $R$ over the curve range (100 iterations max,
-$|ΔQ| \le \max(10^{-9}, 10^{-10}Q)$), the upper bracket located by
+sign-comparison updates, stop at $|ΔQ| \le \max(10^{-15}, 10^{-12}Q)$ —
+a relative stop, so micro-scale flows solve too, QA round), the upper bracket located by
 doubling with step-back at the evaluable boundary (A42). Failure is explicit, never
 extrapolated: $R(Q_{min}) < 0$ → operating point below the curve range;
 $R(Q_{max}) > 0$ → beyond the curve range (depicted or parametric);
@@ -340,7 +347,12 @@ Supported patterns — everything else fails explicitly with a reason:
     $H_{loss,bi}(Q_i) = H_b$ per branch — nested bisection on $Q_{tot}$.
   - *Parallel pumps* (pumps only in branches, passive trunk):
     $H_{pump,bi}(Q_i) - H_{loss,bi}(Q_i) = H_{loss,trunk}(Q_{tot})$
-    per branch with $Q_{tot} = Q_1 + Q_2$ — nested bisection.
+    per branch with $Q_{tot} = Q_1 + Q_2$ — solved by bisection in the
+    junction head $H_b$ over the branches' net-head intersection
+    (QA round: probing $Q_{tot}$ from 0 evaluates branches at
+    $H_b = 0$, outside depicted ranges whose root sits at larger
+    trunk flows; the $H_b$ form finds every in-range root and
+    extrapolates none).
   - *Manual mode*: stated $Q_{tot}$; passive branches split by equal
     loss head, parallel-pump branches by the branch-net equation above
     at $H_b = -H_{loss,trunk}(Q_{tot})$ — the pump-determined branch
@@ -438,7 +450,11 @@ Registry values stay stored in their declared unit; conversion is
 on demand (`convert`, `getValueIn`). Temperature *differences*
 convert without the affine offset via `convertDelta` (a 5 K
 difference is a 5 °C difference and a 9 °F difference); absolute
-temperatures use `convert`. Engineering modules may extend the
+temperatures use `convert`. The below-absolute-zero refusal covers
+same-unit conversions too, tolerance-straddling inputs clamp onto
+absolute zero (never negative K), and conversions retry in a scaled
+arithmetic order when an intermediate would overflow/underflow a
+finite true result (QA round, A43). Engineering modules may extend the
 unit tables at runtime with `registerUnit(symbol, {system,
 dimension, factorToBase})` (custom temperature units are refused —
 affine conversion needs core support; reserved names such as
