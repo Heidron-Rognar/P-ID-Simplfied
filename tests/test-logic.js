@@ -2710,6 +2710,37 @@ ok(fidEl24.eng.ratedFlowM3h === 33 && fidEl24.eng.pumpCurvePoints.length === 2 &
   fidEl24.extraNested.deep[1].two === 2,
   'full-fidelity element (eng/curve/ports/extensions) survives loadJSON (R12 lock)');
 
+/* §25 Audit round 13 — scale behavior (no timing asserts: CI machines vary;
+ * the point is correct results at sizes users could plausibly paste in). */
+var ringProps25 = [];
+for (var i25 = 0; i25 < 50000; i25++) ringProps25.push({ id: 'n' + i25, dependsOn: ['n' + ((i25 + 1) % 50000)] });
+var ring25 = GRAPH.build(ringProps25);
+ok(ring25.cycles.length === 1 && ring25.order.length === 0,
+  'graph finds the single 50k ring cycle without stack overflow (R13 lock)');
+var reg25 = DEPS.createRegistry();
+reg25.registerProperty({ id: 'p0', name: 'P0', classification: 'input' });
+for (var j25 = 1; j25 < 10000; j25++) reg25.registerProperty({ id: 'p' + j25, name: 'P' + j25, classification: 'derived', dependsOn: ['p' + (j25 - 1)] });
+reg25.setValue('p0', 1);
+ok(reg25.getProperty('p9999') && reg25.listenerErrors.length === 0,
+  'deps handles a 10k-deep dependency chain registration + cascade (R13 lock)');
+var bigEls25 = [{ uid: 'p0', symbolId: 'centrifugal-pump' }];
+var bigItems25 = [];
+for (var k25 = 0; k25 < 200; k25++) {
+  bigEls25.push({ uid: 'v' + k25, symbolId: 'globe-valve' });
+  bigItems25.push({ id: 'c' + k25, sizeDN: 'DN50', floating: false,
+    fromEl: k25 ? 'v' + (k25 - 1) : 'p0', fromPort: k25 ? 'out' : 'discharge',
+    toEl: 'v' + k25, toPort: 'in', points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] });
+}
+var bigSolve25 = SIM.computeSystem(bigItems25, bigEls25,
+  Object.assign({}, topoBase12, { flowM3h: 5, solveOperatingPoint: true }));
+ok(bigSolve25.ok && bigSolve25.operatingPoint.solved,
+  'sim solves a 200-pipe series circuit (R13 lock)');
+var bigLoadEd25 = makeEditorHarness();
+var bigLoadEls25 = [];
+for (var m25 = 0; m25 < 20000; m25++) bigLoadEls25.push({ uid: 'e' + m25, symbolId: 'gate-valve', x: m25, y: m25 });
+bigLoadEd25.loadJSON({ elements: bigLoadEls25, connections: [], texts: [], dimensions: [] });
+ok(bigLoadEd25.elements.length === 20000, 'editor loads a 20k-element drawing (R13 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
