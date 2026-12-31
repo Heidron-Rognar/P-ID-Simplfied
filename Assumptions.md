@@ -431,11 +431,12 @@ dependency order. The model assumptions, all enforced in code:
 - **Traces are logical, not wall-clock.** Trace records carry a
   monotonic sequence number, calculation id, input snapshot
   (values/units/statuses), outputs written, and errors; capped at
-  2000 records (oldest dropped). "How was this number obtained?"
+  2000 records (oldest skipped traces evicted first). "How was this number obtained?"
   is answered from the trace, not from timestamps.
-- **Brute-force hardening (BF-04/BF-09..12, 2026-12-31).** Reading a
-  not-applicable input with no stored value is a guarded error
-  (never its defaultValue — no phantom zeros); not-applicable
+- **Brute-force hardening (BF-04/BF-09..12, 2026-12-31).** A declared not-applicable input with no
+  stored value refuses the calculation before it runs (skipped
+  trace), and reading one via `ctx.get` is a guarded error
+  (never its defaultValue — no phantom zeros; 10x audit R5); not-applicable
   outputs are never overwritten. `ctx.getIn` converts from the
   attempt snapshot (delta properties — `unitKind: 'delta'` — convert
   offset-free: 5 K/°C diff = 9 °F diff). Multi-output results
@@ -448,8 +449,15 @@ dependency order. The model assumptions, all enforced in code:
   calculation last wrote (forged provenance is corrected).
   `traceFor` returns the owning calculation's latest run
   (ok/error); the 2000-trace cap evicts skipped traces before
-  ok/error ones. Registry stale propagation recurses only through
-  nodes it transitions (4000-chain scheduler run: ~1.5 s → ~0.1 s).
+  ok/error ones. `setDependencies` staling propagates downstream
+  like every other self-staling path (10x audit R5). Registry
+  stale propagation is a full BFS through all dependents: an
+  earlier transition-only recursion optimization (BF-05) was
+  reverted when the 10x audit (round 4) proved by fuzz that it
+  could leave valid values behind stale intermediates via a
+  not-applicable bridge — exact pre-BF equivalence restored at
+  an accepted O(downstream)-per-write cost (4000-chain scheduler
+  runAll ~1.7 s; second unchanged-skip run ~0.07 s).
 
 ## A42. Operating-point bracket search; manual parallel-pump flows (2026-12-31)
 
