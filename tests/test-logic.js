@@ -869,5 +869,27 @@ ok(!reg2.hasProperty('demo.alpha') && reg2.listProperties().length === 0 &&
   reg.listProperties('input').length === 3,
   'registries are independent instances; listProperties filters by classification');
 
+/* 10b. Phase 1 double-check fixes (audit probes, 2026-12-30) */
+ok(!reg.resetValue('demo.g').ok && reg.getValue('demo.g') === 9.80665 &&
+  reg.getProperty('demo.g').status === 'valid',
+  'resetValue on a constant is rejected and cannot destroy its value');
+ok(!reg.registerProperty({ id: 'demo.emptyenum', classification: 'input', dataType: 'string',
+  constraints: { enum: [] } }).ok,
+  'empty enum constraint is rejected at registration');
+ok(!reg.registerProperty({ id: 'demo.undef', classification: 'input', value: undefined }).ok &&
+  !reg.setValue('demo.alpha', undefined).ok && reg.getValue('demo.alpha') === 20,
+  'explicit undefined values are rejected (omit the value instead)');
+ok(!reg.registerProperty({ id: 'demo.validless', classification: 'derived',
+  dataType: 'number', status: 'valid' }).ok,
+  'explicit status valid without a value or default is rejected');
+var assumpArr = ['A1'];
+ok(reg.registerProperty({ id: 'demo.assump', classification: 'derived', assumptions: assumpArr }).ok &&
+  (assumpArr.push('A2'), reg.getProperty('demo.assump').assumptions.length === 1),
+  'assumptions metadata is preserved (cloned) whatever its shape');
+ok(reg.registerProperty({ id: 'demo.zero', classification: 'input', dataType: 'number', value: 0 }).ok &&
+  reg.setValue('demo.zero', 0).ok && reg.getProperty('demo.zero').status === 'valid' &&
+  !reg.setValue('demo.zero', NaN).ok && !reg.setValue('demo.zero', Infinity).ok,
+  'falsy-but-valid values (0) round-trip; NaN/Infinity are rejected');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

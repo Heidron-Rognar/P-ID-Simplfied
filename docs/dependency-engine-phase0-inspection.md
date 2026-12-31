@@ -349,3 +349,17 @@ No engineering formulas or defaults were introduced, so
 `Formula.md`/`Assumptions.md` are unchanged; `Research.md`
 classifications are unchanged (the registry now enforces them in
 code). Next: Phase 2 (dependency graph).
+
+**Phase 1 double-check (2026-12-30):** an audit pass with headless
+edge-case probes found five defects, all fixed in `js/deps.js` with
+regression checks (test-logic Section 10b): `resetValue` on a
+constant without a default destroyed its value (now rejected);
+explicit `undefined` values were accepted for `any`-typed
+properties (now rejected everywhere); explicit status `valid`
+without a value/default was accepted (now rejected); an empty
+`enum` constraint registered an unusable property (now rejected);
+and non-string `assumptions` metadata was silently dropped (now
+cloned like `references`). Verified clean in the same pass:
+falsy-value round-trips (0/false/''), NaN/Infinity rejection,
+prototype-pollution safety, registration ordering, copy isolation,
+and registry independence. Suite: 150 → 156 passed.

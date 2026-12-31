@@ -67,6 +67,7 @@
   }
 
   function valueProblem(value, dataType, constraints) {
+    if (value === undefined) return 'value must not be undefined (omit it instead)';
     return typeProblem(value, dataType) || constraintProblem(value, constraints);
   }
 
@@ -135,6 +136,7 @@
         }
         if (def.constraints.enum != null) {
           if (!Array.isArray(def.constraints.enum)) return { ok: false, error: 'constraint enum must be an array' };
+          if (def.constraints.enum.length === 0) return { ok: false, error: 'constraint enum must not be empty' };
           constraints.enum = def.constraints.enum.slice();
         }
       }
@@ -144,6 +146,9 @@
       }
       var hasValue = Object.prototype.hasOwnProperty.call(def, 'value');
       var hasDefault = Object.prototype.hasOwnProperty.call(def, 'defaultValue');
+      if (status === 'valid' && !hasValue && !hasDefault) {
+        return { ok: false, error: 'status "valid" requires a value or a defaultValue' };
+      }
       if (hasValue) {
         var vp = valueProblem(def.value, dataType, constraints);
         if (vp) return { ok: false, error: 'invalid value for "' + id + '": ' + vp };
@@ -168,7 +173,7 @@
         dependsOn: deps,
         calculationId: def.calculationId != null ? def.calculationId
           : (def.calculation_id != null ? def.calculation_id : null),
-        assumptions: typeof def.assumptions === 'string' ? def.assumptions : null,
+        assumptions: def.assumptions != null ? clone(def.assumptions) : null,
         references: def.references != null ? clone(def.references) : null,
         status: status || ((hasValue || hasDefault) ? 'valid' : 'missing')
       };
@@ -224,6 +229,9 @@
     function resetValue(id) {
       var rec = props[id];
       if (!rec) return { ok: false, error: 'unknown property "' + id + '"' };
+      if (rec.classification === 'constant') {
+        return { ok: false, error: 'property "' + id + '" is a constant and cannot be reset' };
+      }
       rec.value = rec.hasDefault ? clone(rec.defaultValue) : null;
       rec.hasValue = rec.hasDefault;
       rec.status = rec.hasDefault ? 'valid' : 'missing';
