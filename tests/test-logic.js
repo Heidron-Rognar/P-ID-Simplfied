@@ -3530,6 +3530,24 @@ ok(solved53.ok && Math.abs(rerun53.totals.netPa) < 1.0 &&
   JSON.parse(JSON.stringify(systemResult.totals)).netPa === systemResult.totals.netPa,
   'solved operating point reruns to netPa ~ 0; JSON round-trip bit-exact (R32 lock)');
 
+/* §54 Audit R33 mutation strength — 9 deliberate formula mutants
+ * (Haaland 6.9->6.5, exponent 1.11->1.0, laminar 64->32, gpm const
+ * ->4.40, kPa/psi ->6.87, minorK term dropped, Cd 0.61->0.62,
+ * pump efficiency multiplied, velocity radius error) each killed
+ * by existing golden tolerances; the minorK difference check below
+ * and the mid-roughness Haaland digit close the two gaps the
+ * mutant run exposed in the golden set itself. */
+ok(within47(CALC.frictionFactor(200000, 100, 0.5), 0.030860, 0.002),
+  'Haaland digit at Re=2e5, eps/D=0.005 (formula-computed) (R33 lock)');
+var inp54 = { flowM3h: 18, diameterMm: 50, lengthM: 100, density: 998.2,
+  dynamicViscosity: 0.001002, roughnessMm: 0.045 };
+var vHand54 = (18 / 3600) / (Math.PI * 0.025 * 0.025);
+var minorExpect54 = 10 * 0.5 * 998.2 * vHand54 * vHand54;
+var minorGot54 = CALC.pipePressureDrop(Object.assign({}, inp54, { minorK: 10 })).pressureDropPa -
+  CALC.pipePressureDrop(Object.assign({}, inp54, { minorK: 0 })).pressureDropPa;
+ok(within47(minorGot54, minorExpect54, 1e-9),
+  'minorK term exact by difference vs hand-computed K*rho*v^2/2 (R33 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips

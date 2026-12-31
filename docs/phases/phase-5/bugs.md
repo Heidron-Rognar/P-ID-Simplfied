@@ -429,3 +429,42 @@ Ten-round audit requested by user; suite 439 → 461 locks (§28–§37).
   Assumptions A1–A40 registers verified complete with all js/
   citations resolving; new lock guards both registers. No stale
   glycol-stub language, no TODO/FIXME, deterministic suite.
+
+## External verification audit R25–R34 (second AI findings are leads only)
+
+External-source campaign (expected values from textbooks/standards/
+libraries, never from our own output). Rounds:
+
+- **R25 source audit:** every constant traced externally — Haaland
+  coefficients, laminar 64/Re, g = 9.80665 (CGPM definition),
+  Cd = 0.61 (ISO 5167 sharp-edged typical), Cv conversion constants
+  (exact gallon/psi definitions), valve K defaults inside Crane
+  TP-410 spreads (Assumptions gate range corrected to 0.10–0.22).
+  No placeholder/seed data found in production paths.
+- **R26–R27 goldens:** published worked examples reproduced —
+  300 L/min/100 m/50 mm steel (v, Re, Colebrook f, dp);
+  Haaland table + library digits; 500-rule 100 GPM×10 °F;
+  Cv globe/gate 4-in example; WPI pump BHP examples; ISO orifice
+  example (25 kPa tap → 73% permanent). Tolerances set BEFORE
+  running; one probe unit slip fixed probe-side only.
+- **R28 cross-checks:** water table vs CoolProp/IAPWS
+  (rho ≤0.011%, cp ≤0.07%, mu ≤0.7%); 40-case dp chain vs
+  independent Python Haaland ≤0.1%; ours vs iterated Colebrook ≤1.4%.
+- **R29 units/dimensions:** Pint confirms conversion constants
+  (gpm factor rel 5.6e-7, Pa/psi rel 4.3e-8) and formula dimensions.
+- **R30 invariants:** 12,000 random checks (monotonicity, orifice
+  ratio bounds, pump energy, Cv round-trip 1e-9).
+- **R31 edges:** explicit zero/negative/blank/huge/out-of-table
+  matrix — nulls/skips/errors, never silent guesses.
+- **R32 end-to-end:** totals = sums of parts; sim dp = direct calc;
+  operating point reruns to netPa ≈ −5e-6 Pa; JSON bit-exact;
+  rounding is display-only.
+- **R33 mutations:** 9 deliberate formula breaks all detected by
+  golden tolerances; run exposed two golden-set gaps (mid-rough
+  Haaland digit, minorK difference) — closed in §54.
+- **R34** placeholder sweep + regression lock (see §55).
+
+Standing rule (user-directed): expected values must never be tuned
+to code output; a second AI's suspicions are leads, not evidence;
+no test set proves zero errors — qualified human review required
+before any real design use.
