@@ -1123,13 +1123,26 @@
       return ports.some(function (p) { return p.id === portId; });
     }
     var keptConnections = [];
+    /* Exact-duplicate connections (either direction) are dropped like
+     * addConnection drops them: stacked identical pipes double-charge
+     * lengths in sim (R12). */
+    var seenConnKeys = Object.create(null);
+    function connKey(c) {
+      var a = JSON.stringify([c.fromEl, c.fromPort, c.toEl, c.toPort]);
+      var b = JSON.stringify([c.toEl, c.toPort, c.fromEl, c.fromPort]);
+      return a < b ? a : b;
+    }
     newConnections.forEach(function (c) {
       var from = elByUid[c.fromEl];
       if (!from) { warnings.push('dropped connection ' + c.id + ' (source element missing)'); return; }
       if (c.toEl == null) {
         if (typeof c.fromPort !== 'string' || !portExists(from, c.fromPort)) {
           warnings.push('dropped connection ' + c.id + ' (floating end has no source port)');
-        } else if (Number.isFinite(c.endX) && Number.isFinite(c.endY)) keptConnections.push(c);
+        } else if (Number.isFinite(c.endX) && Number.isFinite(c.endY)) {
+          var fkey = JSON.stringify([c.fromEl, c.fromPort, c.endX, c.endY]);
+          if (seenConnKeys[fkey]) warnings.push('dropped duplicate connection ' + c.id);
+          else { seenConnKeys[fkey] = true; keptConnections.push(c); }
+        }
         else warnings.push('dropped connection ' + c.id + ' (floating end has no coordinates)');
         return;
       }
@@ -1145,6 +1158,9 @@
         warnings.push('dropped connection ' + c.id + ' (port missing on an element)');
         return;
       }
+      var key = connKey(c);
+      if (seenConnKeys[key]) { warnings.push('dropped duplicate connection ' + c.id); return; }
+      seenConnKeys[key] = true;
       keptConnections.push(c);
     });
     /* Commit: one undo checkpoint for the whole load, then swap. */

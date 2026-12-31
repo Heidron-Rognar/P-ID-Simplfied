@@ -2679,6 +2679,37 @@ var dupCurve22 = SIM.computeSystem([
 ok(dupCurve22.ok && dupCurve22.operatingPoint && !dupCurve22.operatingPoint.solved,
   'depicted curve with duplicate-q points refuses to solve instead of guessing (R10 lock)');
 
+/* §24 Audit round 12 — persistence: loadJSON drops exact-duplicate
+ * connections (either direction) like addConnection does, with a warning. */
+var dupConnEd24 = makeEditorHarness();
+var dupConnStatus24 = '';
+dupConnEd24.onStatus = function (m) { dupConnStatus24 = m; };
+dupConnEd24.loadJSON({ elements: [
+  { uid: 'a', symbolId: 'centrifugal-pump', x: 0, y: 0 },
+  { uid: 'b', symbolId: 'chiller', x: 100, y: 0 }],
+  connections: [
+    { id: 'c1', fromEl: 'a', fromPort: 'discharge', toEl: 'b', toPort: 'in' },
+    { id: 'c2', fromEl: 'a', fromPort: 'discharge', toEl: 'b', toPort: 'in' },
+    { id: 'c3', fromEl: 'b', fromPort: 'in', toEl: 'a', toPort: 'discharge' },
+    { id: 'c4', fromEl: 'a', fromPort: 'suction', toEl: null, toPort: null, endX: 55, endY: 66 },
+    { id: 'c5', fromEl: 'a', fromPort: 'suction', toEl: null, toPort: null, endX: 55, endY: 66 }],
+  texts: [], dimensions: [] });
+ok(dupConnEd24.connections.length === 2 &&
+  dupConnEd24.connections[0].id === 'c1' && dupConnEd24.connections[1].id === 'c4' &&
+  /duplicate/.test(dupConnStatus24),
+  'loadJSON drops exact-duplicate and reversed-duplicate connections with a warning (R12 lock)');
+var fidelityEd24 = makeEditorHarness();
+fidelityEd24.loadJSON({ elements: [{ uid: 'p1', symbolId: 'centrifugal-pump', x: 10, y: 20, rotation: 270,
+  tag: 'P-101', engType: 'pump-centrifugal',
+  eng: { ratedFlowM3h: 33, curveSource: 'points', pumpCurvePoints: [{ qM3h: 0, hM: 40 }, { qM3h: 10, hM: 30 }], curveLabel: '2900rpm' },
+  ports: [{ id: 'suction', x: 1, y: 2, dir: 'W' }], extraNested: { deep: [1, { two: 2 }] } }],
+  connections: [], texts: [], dimensions: [] });
+var fidEl24 = fidelityEd24.getElement('p1');
+ok(fidEl24.eng.ratedFlowM3h === 33 && fidEl24.eng.pumpCurvePoints.length === 2 && fidEl24.eng.curveLabel === '2900rpm' &&
+  fidEl24.rotation === 270 && fidEl24.tag === 'P-101' && fidEl24.ports.length === 1 &&
+  fidEl24.extraNested.deep[1].two === 2,
+  'full-fidelity element (eng/curve/ports/extensions) survives loadJSON (R12 lock)');
+
 /* §23 Audit round 11 — units: ABSOLUTE conversions locked against their
  * definitions (1 in = 25.4 mm exact, 1 psi = 6.894757293168361 kPa,
  * 1 gal = 3.785411784 L, 1 hp = 550 ft·lbf/s, affine °F/°C/K) — round-trips
