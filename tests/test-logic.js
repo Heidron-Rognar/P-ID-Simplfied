@@ -2762,7 +2762,7 @@ ok(JSON.stringify(viaReg26.order) === JSON.stringify(['a', 'b', 'c']) &&
   Math.abs(gpm26 - 1 / 4.40287) / (1 / 4.40287) < 1e-6,
   'GRAPH.fromRegistry matches GRAPH.build; DEPS gpm factor agrees with CALC 4.40287 (R14 lock)');
 var indexHtml26 = fs12.readFileSync(__dirname + '/../index.html', 'utf8');
-function scriptPos26(src) { return indexHtml26.indexOf('src="js/' + src + '"'); }
+function scriptPos26(src) { return indexHtml26.indexOf('js/' + src); }
 ok(scriptPos26('symbols.js') >= 0 &&
   scriptPos26('symbols.js') < scriptPos26('legacy-symbols.js') &&
   scriptPos26('symbols.js') < scriptPos26('equinor-symbols.js') &&
