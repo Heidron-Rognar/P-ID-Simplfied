@@ -26,6 +26,23 @@ HTML/CSS/JS with no build step stays that way unless the user
 explicitly agrees otherwise. If two approaches work, take the simpler
 one — and if a design needs a long explanation, simplify the design.
 
+## Working principle: no promises until testing
+
+Don't promise behaviour you haven't tested. Claims like "works",
+"never throws", "is fast" or "is correct" may only be stated after a
+test or probe has actually checked them — in docs, comments, commit
+messages and chat replies alike — and should name the check backing
+them ("locked by §11b", "probe: 200 random graphs"). Unverified
+expectations must be labelled as such ("expected — to verify"),
+never written as fact.
+
+Why: Phase 2 shipped two such promises — "build never throws" and
+"cycles are loop paths" — that adversarial probes broke on first
+contact (phase-2 bugs B2-1, B2-2). A promise without a test is a bug
+waiting for its audit. When a claim turns out wrong: fix the code
+and the claim in the same commit, and log it in the phase's
+`bugs.md`.
+
 ## Engineering principles
 
 These sharpen judgment; they do not replace it. When principles
