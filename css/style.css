@@ -233,6 +233,8 @@ body.has-selection .layout { grid-template-columns: 260px minmax(0, 1fr) 280px; 
 #btn-sim-toggle[aria-pressed="true"] { background: var(--accent-weak); border-color: var(--accent); color: var(--accent); box-shadow: inset 0 -2px 0 var(--orange); }
 #sim-readout { flex: 1 1 320px; min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 #sim-readout.sim-error { color: var(--danger); font-weight: 600; }
+/* QA6: per-fluid HVAC warning line under the Fluid select. */
+#sim-fluid-note { display: block; flex-basis: 100%; color: var(--muted); font-size: 0.85em; max-width: 46em; }
 /* Slice 4 (S3-12 closed): a scenario whose registry state is dead
  * (error/stale/missing) is flagged, not blanked — the widget value
  * stays editable and remains the sim's DOM fallback truth. */

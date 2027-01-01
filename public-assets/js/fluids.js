@@ -37,16 +37,71 @@
   ];
 
   var FLUIDS = [
-    { id: 'water', name: 'Water', supported: true,
+    { id: 'water', name: 'Water', supported: true, coolpropName: 'Water',
+      warning: 'Liquid-water HVAC loops only; boiling/vapor states are rejected. No freeze protection is modelled — protect against freezing separately.',
       source: 'CoolProp HEOS (vendored WASM, Phase 5) when loaded; saturated-liquid table fallback (ASHRAE Fundamentals)' },
     { id: 'ethylene-glycol', name: 'Ethylene glycol / water', supported: true,
+      warning: 'Uninhibited-glycol (Melinder) values — inhibited commercial products differ. Concentration is vol%. No boiling guard: keep loop pressure above the boiling point at your temperature.',
       source: 'Melinder (2010) correlations (fallback); CoolProp INCOMP (MEG) primary when the loaded build provides it' },
     { id: 'propylene-glycol', name: 'Propylene glycol / water', supported: true,
+      warning: 'Low-toxicity glycol for HVAC/food-adjacent duties; otherwise as EG: uninhibited Melinder values, vol%, no boiling guard.',
       source: 'Melinder (2010) correlations (fallback); CoolProp INCOMP (PG) primary when the loaded build provides it' },
     { id: 'brine', name: 'Brine', supported: false,
-      requires: 'a specific CoolProp brine fluid (e.g. CaCl2[]) registered in js/fluids.js (Phase 5)' },
-    { id: 'refrigerant', name: 'Refrigerant', supported: false,
-      requires: 'a specific CoolProp refrigerant fluid (e.g. R134a) registered in js/fluids.js (Phase 5)' }
+      warning: 'Not registered in this build — brine selections fail explicitly. Never substitute water/glycol values for a brine loop.',
+      requires: 'a specific brine correlation registered in js/fluids.js (CoolProp INCOMP unavailable in JS builds — P12-01)' },
+    /* Slice 4 registrations: HEOS pure fluids + pseudo-pure blends
+     * probe-verified against the vendored build at liquid states
+     * (2027-01-01: finite D/cp/μ + factory update for every entry).
+     * Absent from the JS subset and therefore NOT registered: R744/
+     * CO2, R1336mzz(Z), R407F, R422D, R438A, R448A, R449A, R450A,
+     * R452A, R513A (probed Infinity — see binder slice 4). No table
+     * fallback exists for these fluids: the CoolProp backend is the
+     * only source, and its absence fails honestly. */
+    { id: 'r134a', name: 'R134a', supported: true, coolpropName: 'R134a',
+      warning: 'Legacy HFC (high GWP). Liquid-only: keep pressure above saturation. CoolProp-only — no table fallback if the WASM is unavailable.',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r410a', name: 'R410A (blend)', supported: true, coolpropName: 'R410A',
+      warning: 'High-pressure HFC blend (pseudo-pure model). Liquid-only: pressure must exceed the bubble-point pressure. CoolProp-only.',
+      source: 'CoolProp HEOS pseudo-pure blend (vendored WASM; slice-4 registration)' },
+    { id: 'r407c', name: 'R407C (blend)', supported: true, coolpropName: 'R407C',
+      warning: 'Zeotropic blend (~5 K glide): saturation here is the bubble point; glide/fractionation beyond pseudo-pure is not modelled. Liquid-only; CoolProp-only.',
+      source: 'CoolProp HEOS pseudo-pure blend (vendored WASM; slice-4 registration)' },
+    { id: 'r404a', name: 'R404A (blend)', supported: true, coolpropName: 'R404A',
+      warning: 'High-GWP HFC blend (legacy transport refrigeration). Pseudo-pure; liquid-only; CoolProp-only.',
+      source: 'CoolProp HEOS pseudo-pure blend (vendored WASM; slice-4 registration)' },
+    { id: 'r507a', name: 'R507A (blend)', supported: true, coolpropName: 'R507A',
+      warning: 'HFC blend used in existing refrigeration plant. Pseudo-pure; liquid-only; CoolProp-only.',
+      source: 'CoolProp HEOS pseudo-pure blend (vendored WASM; slice-4 registration)' },
+    { id: 'r32', name: 'R32', supported: true, coolpropName: 'R32',
+      warning: 'A2L mildly flammable HFC. Liquid-only at high pressure; CoolProp-only.',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r22', name: 'R22', supported: true, coolpropName: 'R22',
+      warning: 'Legacy HCFC (ozone-depleting, phased out) — existing-plant service/retrofit only. Liquid-only; CoolProp-only.',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r12', name: 'R12', supported: true, coolpropName: 'R12',
+      warning: 'Legacy CFC (production banned) — existing-plant service only. Liquid-only; CoolProp-only.',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r152a', name: 'R152a', supported: true, coolpropName: 'R152a',
+      warning: 'Flammable HFC (A2). Liquid-only; CoolProp-only.',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r290', name: 'R290 (propane)', supported: true, coolpropName: 'R290',
+      warning: 'Propane — HIGHLY flammable (A3): charge and ventilation per flammable-refrigerant code; this P&ID tool models hydraulics only. Liquid-only; CoolProp-only.',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r600a', name: 'R600a (isobutane)', supported: true, coolpropName: 'R600a',
+      warning: 'Isobutane — highly flammable (A3), small charges typical. Liquid-only; CoolProp-only.',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r717', name: 'R717 (ammonia)', supported: true, coolpropName: 'R717',
+      warning: 'Ammonia — TOXIC (B2L): machinery-room/ventilation code applies; this tool models hydraulics only. Liquid-only; CoolProp-only.',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r1234yf', name: 'R1234yf', supported: true, coolpropName: 'R1234yf',
+      warning: 'A2L mildly flammable HFO (automotive origin). Liquid-only; CoolProp-only.',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r1234ze-e', name: 'R1234ze(E)', supported: true, coolpropName: 'R1234ze(E)',
+      warning: 'A2L mildly flammable HFO. Liquid-only; CoolProp-only.',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r1233zd-e', name: 'R1233zd(E)', supported: true, coolpropName: 'R1233zd(E)',
+      warning: 'HFO chiller fluid; this build has no conductivity model for it (state() k/Pr null) — density/viscosity/cp hydraulics unaffected. Liquid-only; CoolProp-only.',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' }
   ];
 
   function byId(id) {
@@ -176,6 +231,13 @@
      * The water guard exists because HEOS plain-Water above Tsat
      * silently returns vapor properties — a category error, not a
      * loop-pressure statement. */
+    /* Registered HEOS fluids other than water (slice-4 refrigerants)
+     * have NO table data: fail honestly pointing at the CoolProp
+     * backend rather than the generic unsupported-fluid message.
+     * (Water returns above, so this branch is refrigerants only.) */
+    if (fluid.coolpropName) {
+      return { ok: false, error: fluid.name + ' properties are available only from the CoolProp backend (no table fallback exists for this fluid); CoolProp is not loaded, or ' + fluid.coolpropName + ' is not provided by the loaded build. No substitute fluid properties were used.' };
+    }
     var model = GLYCOL_MODELS[fluid.id];
     if (!model) return null;
     /* Concentration is the HVAC charging basis: VOLUME fraction (0–0.6).
@@ -345,6 +407,22 @@
   }
   function coolpropStatus() { return cp.state; }
 
+  /* CoolProp phase index (PropsSI 'Phase'; enum probed against the
+   * vendored build 2027-01-01, QA6): 0 liquid, 1 supercritical,
+   * 2 supercritical-gas (above Tc, below Pc), 3 supercritical-liquid
+   * (dense, liquid-like — probed ρ 955–1376 kg/m³), 4 critical point,
+   * 5 gas/vapor, 6 two-phase, 7 unknown, 8 not imposed. Liquid
+   * property calls accept 0 and 3 only; state() labels by kind. */
+  function phaseKind(idx) {
+    if (idx === 0) return 'liquid';
+    if (idx === 3) return 'supercritical-liquid';
+    if (idx === 1) return 'supercritical';
+    if (idx === 2 || idx === 5) return 'gas';
+    if (idx === 4) return 'critical-point';
+    if (idx === 6) return 'two-phase';
+    return 'unknown';
+  }
+
   function coolpropLookup(fluid, state) {
     if (cp.state !== 'ready') { ensureCoolprop(); return null; } /* ensureCoolprop throttles failed-state retries internally */
     var tempC, concentration, pressurePa;
@@ -359,25 +437,72 @@
         return (typeof v === 'number' && Number.isFinite(v) && v > 0) ? v : null; /* this glue returns Infinity on error (probed) */
       } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); return null; }
     }
-    if (fluid.id === 'water') {
-      /* Saturation guard (A49 pressure input): plain 'Water' at (T,P)
-       * above Tsat(P) returns VAPOR properties (probed: density 0.28
-       * kg/m³ at 120 °C/0.5 atm) — a silent category error for a liquid
-       * call. Above saturation we fail honestly; within 0.5 K of it the
-       * (T,P) flash root is ambiguous, so the liquid table answers.
-       * Below, PropsSI is unambiguously the liquid root. */
+    if (fluid.coolpropName) {
+      /* Saturation guard (A49 pressure input; generalized to all
+       * registered HEOS fluids in slice 4): a plain HEOS fluid name
+       * at (T,P) above Tsat(P) returns VAPOR properties (probed:
+       * density 0.28 kg/m³ for Water at 120 °C/0.5 atm) — a silent
+       * category error for a liquid call. Above saturation we fail
+       * honestly; within 0.5 K of it the (T,P) flash root is
+       * ambiguous, so the next backend answers (the water table for
+       * Water; an honest no-fallback error for refrigerants).
+       * Below, PropsSI is the liquid root. For pseudo-pure blends
+       * Q=0 is the bubble point: liquid lives below it, and the
+       * guard rejects the glide/two-phase span and superheated
+       * vapor alike, as a liquid call requires. */
       var Tsat = null;
-      try { var tv = M.PropsSI('T', 'P', P, 'Q', 0, 'Water'); if (typeof tv === 'number' && Number.isFinite(tv)) Tsat = tv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); Tsat = null; }
+      try { var tv = M.PropsSI('T', 'P', P, 'Q', 0, fluid.coolpropName); if (typeof tv === 'number' && Number.isFinite(tv)) Tsat = tv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); Tsat = null; }
       if (Tsat !== null) {
-        if (TK > Tsat + 0.5) return { ok: false, error: 'Water at ' + tempC + ' °C and ' + Math.round(P) + ' Pa is above its saturation temperature (' + (Tsat - 273.15).toFixed(1) + ' °C at this pressure) — boiling/vapor, no liquid properties. Raise the pressure or lower the temperature.' };
-        if (TK > Tsat - 0.5) return null;
+        if (TK > Tsat + 0.5) return { ok: false, error: fluid.name + ' at ' + tempC + ' °C and ' + Math.round(P) + ' Pa is above its saturation temperature (' + (Tsat - 273.15).toFixed(1) + ' °C at this pressure) — boiling/vapor, no liquid properties. Raise the pressure or lower the temperature.' };
+        if (TK > Tsat - 0.5) {
+          /* QA5 (P14-02): refrigerants have no table to defer to —
+           * say near-saturation explicitly instead of falling
+           * through to the misleading "CoolProp is not loaded"
+           * error. Water keeps deferring to its table. */
+          if (fluid.id !== 'water') return { ok: false, error: fluid.name + ' at ' + tempC + ' °C and ' + Math.round(P) + ' Pa is within 0.5 K of its saturation temperature (' + (Tsat - 273.15).toFixed(1) + ' °C at this pressure) — the (T,P) flash root is ambiguous there and no table fallback exists for this fluid, so no properties are returned. Move the temperature or pressure slightly off saturation.' };
+          return null;
+        }
+      } else {
+        /* QA5 (P14-01) + QA6 (P15-01): Tsat(P,Q=0) is unavailable
+         * for pseudo-pure blends at low pressure (probed: R410A/
+         * R407C return Infinity at ≤15 kPa while PropsSI(T,P)
+         * happily returns the VAPOR root — density ~0.3 kg/m³ as
+         * "liquid"), and above Pc generally. Decide by CoolProp's
+         * Phase index instead (phaseKind: 0/3 liquid-like proceed,
+         * all else rejects); if Phase is unavailable in this
+         * build, cross-check Psat(T) (P ≤ Psat rejects). Only a
+         * verified liquid root proceeds. */
+        var phaseCp = null;
+        try { var pv = M.PropsSI('Phase', 'T', TK, 'P', P, fluid.coolpropName); if (typeof pv === 'number' && Number.isFinite(pv)) phaseCp = pv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); phaseCp = null; }
+        if (phaseCp !== null) {
+          /* QA6 (P15-01): full enum — 0 liquid and 3 supercritical-
+           * liquid are dense liquid-like roots (probed) and proceed;
+           * every other kind rejects with its own wording. */
+          var kind = phaseKind(phaseCp);
+          if (kind !== 'liquid' && kind !== 'supercritical-liquid') {
+            var what = kind === 'supercritical' ? 'a supercritical fluid, not liquid'
+              : kind === 'critical-point' ? 'at the critical point, not liquid'
+              : kind === 'two-phase' ? 'in the two-phase saturation dome, not single-phase liquid'
+              : kind === 'unknown' ? 'in an unverified CoolProp phase state, not verified liquid'
+              : 'a gas/vapor, not liquid';
+            return { ok: false, error: fluid.name + ' at ' + tempC + ' °C and ' + Math.round(P) + ' Pa is ' + what + ' (CoolProp phase index ' + Math.round(phaseCp) + ', ' + kind + '; saturation temperature unavailable at this pressure) — no liquid properties. Raise the pressure or lower the temperature.' };
+          }
+        } else {
+          var Psat = null;
+          try { var qv = M.PropsSI('P', 'T', TK, 'Q', 0, fluid.coolpropName); if (typeof qv === 'number' && Number.isFinite(qv)) Psat = qv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); Psat = null; }
+          if (Psat !== null) {
+            if (P <= Psat) return { ok: false, error: fluid.name + ' at ' + tempC + ' °C and ' + Math.round(P) + ' Pa is at or above its saturation pressure (' + Math.round(Psat) + ' Pa at ' + tempC + ' °C) — boiling/vapor, no liquid properties. Raise the pressure or lower the temperature.' };
+          } else if (fluid.id !== 'water') {
+            return { ok: false, error: fluid.name + ' liquid state could not be verified at ' + tempC + ' °C and ' + Math.round(P) + ' Pa (saturation/phase probes unavailable in the loaded CoolProp build) — no properties returned rather than risk vapor values. No substitute fluid properties were used.' };
+          } /* water: both probes unavailable -> propsI below, as before (table semantics own the edge) */
+        }
       }
-      var d = propsI('Dmass', 'Water'), mu = propsI('V', 'Water'), c = propsI('CPMASS', 'Water');
+      var d = propsI('Dmass', fluid.coolpropName), mu = propsI('V', fluid.coolpropName), c = propsI('CPMASS', fluid.coolpropName);
       if (d === null || mu === null || c === null) return null;
-      return { ok: true, fluidId: 'water', temperatureC: tempC, pressurePa: P,
+      return { ok: true, fluidId: fluid.id, temperatureC: tempC, pressurePa: P,
         densityKgM3: d, dynamicViscosityPaS: mu, kinematicViscosityM2S: mu / d,
         cpJkgK: c, backend: 'coolprop',
-        source: 'CoolProp HEOS Water (vendored WASM build)' };
+        source: 'CoolProp HEOS ' + fluid.coolpropName + ' (vendored WASM build)' };
     }
     if (GLYCOL_MODELS[fluid.id]) {
       /* Tables validate first (composition/range/freeze errors stay
@@ -402,7 +527,7 @@
         cpJkgK: c2, freezingPointC: t.freezingPointC, backend: 'coolprop',
         source: 'CoolProp INCOMP (vendored WASM build); freeze point from Melinder fit' };
     }
-    return null; /* generic brine/refrigerant: no specific CoolProp fluid registered yet */
+    return null; /* brine: no specific fluid registered (no working INCOMP/table source in JS builds — P12-01) */
   }
 
   /* QA2 (load cost): NO idle prefetch — the 6.5 MB WASM downloads on
@@ -564,8 +689,13 @@
    * tables cannot supply h/s/phase, so an unloaded CoolProp fails
    * honestly here. Phase label: Q() in [0,1] -> 'two-phase'; otherwise
    * the single-phase side is decided against Tsat(P) ('liquid' /
-   * 'gas' / 'near-saturation' within 0.5 K / 'single-phase' when Tsat
-   * is unavailable). Probed glue quirks (2027-01-01): phase() returns
+   * 'gas' / 'near-saturation' within 0.5 K; when Tsat is unavailable
+   * — low-pressure blends — by CoolProp's Phase index via
+   * phaseKind() ('liquid' / 'supercritical-liquid' / 'supercritical'
+   * / 'gas' / 'critical-point' / 'two-phase' / 'unknown', QA5 P14-03
+   * + QA6 P15-01; 'single-phase' only when both probes are
+   * unavailable in the loaded build). Probed glue
+   * quirks (2027-01-01): phase() returns
    * an empty object and first/second_partial_deriv throw in embind
    * enum marshalling — derivatives are therefore NOT exposed yet
    * rather than faked. Glycol states ride INCOMP at the same mass
@@ -600,7 +730,7 @@
     else if (stated.length === 1 && Q !== null) { pair = 'PQ_INPUTS'; v1 = Puse; v2 = Q; }
     else return { ok: false, error: 'state() needs exactly one state variable beside pressure — temperatureC, enthalpyJkg, entropyJkgK or quality (got ' + (stated.length ? stated.join(', ') : 'none') + ').' };
     var M = cp.mod, backendName = 'HEOS', fluidName = null;
-    if (fluid.id === 'water') fluidName = 'Water';
+    if (fluid.coolpropName) fluidName = fluid.coolpropName; /* HEOS pure/blend: water + slice-4 refrigerants */
     else if (GLYCOL_MODELS[fluid.id]) {
       var model = GLYCOL_MODELS[fluid.id];
       if (typeof concentration !== 'number' || !Number.isFinite(concentration) || concentration < 0 || concentration > 0.6) {
@@ -653,6 +783,15 @@
         var Tsat = null;
         try { var tv = M.PropsSI('T', 'P', Pactual, 'Q', 0, fluidName); if (typeof tv === 'number' && Number.isFinite(tv)) Tsat = tv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); Tsat = null; }
         if (Tsat !== null) phaseLabel = (Tactual < Tsat - 0.5) ? 'liquid' : (Tactual > Tsat + 0.5 ? 'gas' : 'near-saturation');
+        else {
+          /* QA5 (P14-03): Tsat(P) unavailable (low-pressure blends
+           * probe Infinity) — classify by CoolProp's Phase index
+           * (probed: 0 liquid, 1 supercritical, 2 gas above Tc,
+           * 5 vapor) instead of the meaningless 'single-phase'. */
+          var phaseCp = null;
+          try { var pv = M.PropsSI('Phase', 'T', Tactual, 'P', Pactual, fluidName); if (typeof pv === 'number' && Number.isFinite(pv)) phaseCp = pv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); phaseCp = null; }
+          if (phaseCp !== null) phaseLabel = phaseKind(phaseCp); /* QA6: full enum incl. supercritical-liquid/critical-point/two-phase/unknown */
+        }
       }
       var Tc = out('T_critical');
       var mm = out('molar_mass');

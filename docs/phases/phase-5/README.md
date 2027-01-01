@@ -1,6 +1,6 @@
 # Phase 5 — Engineering (HVAC) calculation modules
 
-**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84), QA round 3 landed 2027-01-01 (§85 — Gemini external-audit fixes P10-01…P10-10), QA round 4 landed 2027-01-01 (§86 — Gemini re-audit fixes P11-01…P11-06); slice 3 decision: INCOMP build swap evaluated against genuine official 8.2.0 artifacts and rejected on evidence — no code change (§87 P12-01; suite 727/0).** No HVAC relationships in the engine
+**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84), QA round 3 landed 2027-01-01 (§85 — Gemini external-audit fixes P10-01…P10-10), QA round 4 landed 2027-01-01 (§86 — Gemini re-audit fixes P11-01…P11-06); slice 3 decision: INCOMP build swap evaluated against genuine official 8.2.0 artifacts and rejected on evidence — no code change (§87 P12-01); slice 4 landed 2027-01-01 (15 refrigerant registrations, §88 P13-01…P13-06); QA5 audit fixes on PR #48 (§89 P14-01…P14-04); QA6 handoff (full Phase enum P15-01…P15-04 + per-fluid HVAC warnings P15-05/P15-06, §90; suite 749/0).** No HVAC relationships in the engine
 core (plan §9) — engineering modules register properties/calculations
 with the Phase 1 registry via the Phase 3 scheduler.
 
@@ -62,10 +62,60 @@ helpers `pressurePaFromElevation`/`elevationFromPressurePa`
 (Formula F21). Editing either recomputes the other; assembly reads
 only canonical pressureKpa (×1000 → `pressurePa`, strict-parse
 doctrine). Locks §82 (P7-01…P7-10). **Still deferred:** Open-Meteo
-auto-elevation button (CSP `connect-src` decision), brine/
-refrigerant registrations, real-browser smoke test. (The INCOMP
+auto-elevation button (CSP `connect-src` decision), brine
+registrations, real-browser smoke test. (The INCOMP
 build swap was evaluated in slice 3 and rejected on evidence —
 see P12-01.)
+
+**Slice 4 landed (2027-01-01; refrigerant registrations):** 15
+refrigerants registered as HEOS fluids via `coolpropName` (11
+pure + R404A/R407C/R410A/R507A pseudo-pure blends), each
+probe-verified at compressed-liquid states (finite ρ/cp/μ +
+AbstractState factory update) before registration. The JS
+wrapper fluid subset is curated: R744/CO2, R1336mzz(Z), R407F,
+R422D, R438A, R448A, R449A, R450A, R452A, R513A probed `Infinity`
+and stay unregistered (honest unknown-fluid errors). The
+saturation guard generalizes from Water to all `coolpropName`
+fluids (blends: bubble point); refrigerants have no table
+fallback — CoolProp-only with honest failure. Generic
+`refrigerant` id retired; sim-bar gains a Refrigerants optgroup;
+registry enum extended. Locks §88 (P13-01…P13-06).
+
+**QA5 audit fixes on PR #48 (2027-01-01; §89 P14-01…P14-04):**
+external audit reproduced 1 HIGH + 1 MEDIUM + 1 LOW. HIGH: at
+≤15 kPa the Tsat(P,Q=0) solve returns `Infinity` for R410A/R407C
+while `PropsSI(T,P)` returns the vapor root (ρ≈0.3 kg/m³,
+previously served as liquid `ok:true`, and `state()` labelled
+it `'single-phase'`). The guard now falls back to CoolProp's
+Phase index (probed mapping 0 liquid / 1 supercritical / 2
+gas-above-Tc / 5 vapor) and a Psat(T) cross-check whenever Tsat
+is unavailable; `state()` classifies gas/supercritical from the
+same index. MEDIUM: the refrigerant ±0.5 K deadband fell
+through to a false "CoolProp is not loaded" error — now an
+explicit near-saturation error (water still defers to its
+table). LOW: stale idle-readout copy corrected (brine pending;
+refrigerants registered). Real-WASM repros from the audit all
+now reject/classify correctly; suite 743/0.
+
+**QA6 handoff fixes on PR #48 (2027-01-01; §90 P15-01…P15-06):**
+external re-audit at `c99a71f` found one MEDIUM (phase index 3,
+`iphase_supercritical_liquid`, falsely rejected as gas/vapor in
+`properties()` and labelled `gas` in `state()` — probed real:
+Water 120 °C/250 bar ρ=955.05) and one LOW (the §89 mock
+labelled R410A @80 °C/10 kPa phase 1; the real build returns
+phase 2). Fixed with a single shared `phaseKind()` enum map
+(0 liquid, 1 supercritical, 2 supercritical-gas→gas,
+3 supercritical-liquid, 4 critical-point, 5 gas, 6 two-phase,
+7/8 unknown): liquid calls accept 0+3, `state()` labels every
+kind; mock aligned + locks for phases 3/2/4/6/7; Psat fallback
+now rejects at P ≤ Psat (optional LOW). Owner request same
+round: **per-fluid HVAC warnings** — every fluid definition
+carries a `warning` (A3 flammability for R290/R600a, B2L
+toxicity for R717, A2L classes, legacy CFC/HCFC status,
+R407C glide, uninhibited-glycol and CoolProp-only limits,
+brine unregistered) shown under the Fluid select
+(`#sim-fluid-note`, refreshed on change/reflect/boot). Suite
+749/0.
 
 Watch-outs inherited from Phase 1:
 - Dimension *semantics* are the module's responsibility: distinct
