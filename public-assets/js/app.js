@@ -394,6 +394,31 @@
     if (v === 'manual' || v === 'solve') return v;
     return (domValue === 'manual' || domValue === 'solve') ? domValue : 'manual';
   }
+  /* Strict number-input parse (Phase 5 slice 2b): empty is absent,
+   * never 0; garbage is NaN, never coerced. */
+  function strictInputVal(el) {
+    if (!el) return NaN;
+    var raw = '';
+    try { raw = el.value; } catch (e) { return NaN; }
+    if (typeof raw !== 'string' || raw.trim() === '') return NaN;
+    var v = Number(raw);
+    return Number.isFinite(v) ? v : NaN;
+  }
+  /* Phase 5 slice 2b: effective absolute LOOP pressure for the fluid
+   * backend. Canonical truth is pressureKpa (the DEFAULT mode —
+   * direct pressure entry, owner decision 2027-01-01); siteElevationM
+   * is its ISA AMBIENT mirror, kept consistent by the widget
+   * listeners (QA2 P10-05: ambient ≠ loop pressure — elevation only
+   * seeds the pressure field with the ISA value at that height;
+   * pressurized loops state their pressure directly, cap 2000 kPa).
+   * Registry value wins; the DOM fallback is the strictly-parsed
+   * pressure widget. Invalid/absent -> undefined, and fluids.js
+   * then applies its documented 1 atm default (never a coerced 0). */
+  function effectivePressurePa() {
+    var pk = scenarioNumber('pressureKpa',
+      toCanonicalValue(strictInputVal($('sim-pressure')), 'kPa'), 'kPa');
+    return (typeof pk === 'number' && Number.isFinite(pk) && pk > 0) ? pk * 1000 : undefined;
+  }
   function refreshLiveSim() {
     if (!simLive || simRefreshQueued) return;
     simRefreshQueued = true;
@@ -424,6 +449,7 @@
       roughnessMm: scenarioNumber('roughnessMm', +$('sim-rough').value, 'mm'), minorK: 0,
       solveOperatingPoint: scenarioMode($('sim-mode') ? $('sim-mode').value : 'manual') === 'solve',
       bendK: scenarioNumber('bendK', $('sim-bendk') ? +$('sim-bendk').value : 0.3),
+      pressurePa: effectivePressurePa(),
       scaleMmPerUnit: scaleDefault ? window.PID_SIM.DEFAULT_SCALE_MM_PER_UNIT : editor.scaleMmPerUnit,
       defaultDiameterMm: window.PID_SIM.DEFAULT_DIAMETER_MM
     });
@@ -459,6 +485,17 @@
         Math.round(selected.reynolds).toLocaleString() + ' Δp=' + dsp(selected.pressureDropPa / 1000, 'kPa', 2);
     }
     if (result.warnings.length) text += ' · ⚠ ' + result.warnings.join(' ');
+    /* QA2 P10-06: name the property backend honestly — table-fallback
+     * numbers must never pass as CoolProp results. */
+    if (result.fluid && result.fluid.backend === 'tables') {
+      /* QA3 MEDIUM-1: "not loaded" is only honest when it isn't —
+       * with CoolProp ready, tables serving means no CoolProp model
+       * exists for this fluid/state (glycol INCOMP, deadband, …). */
+      var cpSt = (window.PID_FLUIDS && typeof window.PID_FLUIDS.coolpropStatus === 'function') ? window.PID_FLUIDS.coolpropStatus() : 'unavailable';
+      text += (cpSt === 'ready')
+        ? ' · fluid properties from tables (CoolProp loaded; no CoolProp model for this fluid/state)'
+        : ' · fluid properties from tables (CoolProp WASM not loaded)';
+    }
     if (skipped) text += ' · ' + skipped + ' floating/incomplete pipe(s) skipped.';
     var computedComponents = system.components.filter(function (c) { return !c.skipped; });
     if (system.components.length) {
@@ -539,6 +576,11 @@
    * 300 K → 26.850000000000023 °C read clean in labels; the
    * registry and sim keep full precision. */
   function fmtScenarioVal(v) { return Number(Number(v).toFixed(6)); }
+  /* QA2 (P8-04 completion): Pressure/Elevation display trim — 3 dp
+   * is far beyond widget step precision (0.1 kPa / 1 m) and stops
+   * 6-dp conversions (988.499853 m) clipping in the number fields
+   * and output labels. Display-only, like fmtScenarioVal. */
+  function fmtTrimVal(v) { return Number(Number(v).toFixed(3)); }
   /* Slice 4: `unit` is the CANONICAL (registry) unit. Sliders are
    * display-valued — their min/max/step switch per system
    * (imperial bounds are exact conversions of the canonical
@@ -555,6 +597,19 @@
     flowM3h: { widget: 'sim-flow', output: 'sim-flow-out', unit: 'm³/h',
       ranges: { metric: { min: 0, max: 200, step: 0.5 }, imperial: { min: 0, max: 880, step: 2 } },
       format: function (v) { return fmtScenarioVal(v).toLocaleString() + ' ' + dispUnitFor('m³/h'); } },
+    pressureKpa: { widget: 'sim-pressure', output: 'sim-pressure-out', unit: 'kPa',
+      /* QA2 P10-05: range is the LOOP pressure range (10–2000 kPa ≈
+       * hydronic practice), not the ISA ambient band — the old 110 kPa
+       * cap silently refused ordinary pressurized-loop pressures.
+       * QA3 (LOW-2): step 0.001 puts the 101.325 seed and every 3-dp
+       * trimmed write on-grid (no stepMismatch); imperial bounds are
+       * the exact conversions of the metric bounds, widened to cover
+       * them (no rangeUnderflow/Overflow at the extremes). */
+      ranges: { metric: { min: 10, max: 2000, step: 0.001 }, imperial: { min: 1.45, max: 290.08, step: 0.001 } },
+      format: function (v) { return fmtTrimVal(v) + ' ' + dispUnitFor('kPa'); } },
+    siteElevationM: { widget: 'sim-elevation', output: 'sim-elevation-out', unit: 'm',
+      ranges: { metric: { min: -500, max: 11000, step: 0.001 }, imperial: { min: -1640.42, max: 36089.24, step: 0.001 } },
+      format: function (v) { return fmtTrimVal(v) + ' ' + dispUnitFor('m'); } },
     roughnessMm: { widget: 'sim-rough', unit: 'mm', canonicalWidget: true },
     bendK: { widget: 'sim-bendk' },
     mode: { widget: 'sim-mode' }
@@ -589,7 +644,12 @@
     if (widgetEl) { widgetEl.classList.remove('scenario-dead'); if (widgetEl.title === 'Scenario state is not valid — enter a different value to recover.') widgetEl.title = ''; }
     var el = widgetEl;
     if (el) {
-      var sv = String(v);
+      /* P8-04: number inputs show display-rounded values — a reflected
+       * full-precision conversion (84.55600000000001) never renders raw
+       * into Pressure/Elevation. Sliders/selects keep exact handling. */
+      /* QA2: Pressure/Elevation number widgets trim to 3 dp — a
+       * 6-dp conversion (988.499853 m) clipped in the field. */
+      var sv = (el.type === 'number' && typeof v === 'number' && Number.isFinite(v)) ? String((spec.unit === 'kPa' || spec.unit === 'm') ? fmtTrimVal(v) : fmtScenarioVal(v)) : String(v);
       /* Selects: only land on a real option (a converted value
        * with no matching option would blank the widget). */
       var isSelect = el.tagName === 'SELECT';
@@ -603,6 +663,26 @@
     if (spec.output) {
       var out = $(spec.output);
       if (out) out.textContent = spec.format ? spec.format(v) : String(v);
+    }
+    /* QA3 (Gemini MEDIUM-2): keep the elevation mirror honest on
+     * EVERY reflection path — while the effective LOOP pressure is
+     * outside the ISA band the elevation output reads '—' (never the
+     * stored metres beside a pressurized-loop pressure), and a
+     * pressure reflection back in-band repaints the mirror. Covers
+     * units switches and programmatic registry writes, which bypass
+     * the widget listeners' own dash handling. */
+    if ((name === 'siteElevationM' || name === 'pressureKpa') && window.PID_FLUIDS &&
+        typeof window.PID_FLUIDS.elevationFromPressurePa === 'function') {
+      var pkDisp = null, pkKpa = null;
+      var elevOut = $('sim-elevation-out');
+      try { pkDisp = adapter.getScenarioValue('pressureKpa', dispUnitFor('kPa')); } catch (e) { pkDisp = null; }
+      if (typeof pkDisp === 'number' && Number.isFinite(pkDisp)) pkKpa = toCanonicalValue(pkDisp, 'kPa');
+      if (elevOut && typeof pkKpa === 'number' && Number.isFinite(pkKpa)) {
+        var invNow = null;
+        try { invNow = window.PID_FLUIDS.elevationFromPressurePa(pkKpa * 1000); } catch (e) { invNow = null; }
+        if (!invNow || !invNow.ok) elevOut.textContent = '—';
+        else if (name === 'pressureKpa') reflectScenario('siteElevationM');
+      }
     }
   }
   function syncScenario(name, value) {
@@ -663,7 +743,9 @@
       }
     });
     applyWidgetRanges();
-    seeds.forEach(function (s) { s.el.value = toDisplayValue(s.canonical, s.unit); });
+    /* P8-04: number inputs boot display-rounded (sliders keep the
+     * full-precision conversion they step-snap from). */
+    seeds.forEach(function (s) { s.el.value = (s.el.type === 'number') ? fmtDispVal(s.canonical, s.unit) : toDisplayValue(s.canonical, s.unit); });
     /* Output labels follow the seeded display values immediately
      * (no stale metric text beside an imperial slider). */
     Object.keys(SCENARIO_WIDGETS).forEach(function (name) {
@@ -701,6 +783,12 @@
           constraints: { gte: 0 } },
         { name: 'bendK', label: 'Route bend loss coefficient', value: $('sim-bendk') ? +$('sim-bendk').value : 0.3,
           constraints: { gte: 0 } },
+        { name: 'pressureKpa', label: 'System pressure', unit: 'kPa',
+          value: bootCanonicalSeeds.pressureKpa != null ? bootCanonicalSeeds.pressureKpa : 101.325,
+          constraints: { min: 10, max: 2000 } },
+        { name: 'siteElevationM', label: 'Site elevation', unit: 'm',
+          value: bootCanonicalSeeds.siteElevationM != null ? bootCanonicalSeeds.siteElevationM : 0,
+          constraints: { min: -500, max: 11000 } },
         { name: 'mode', label: 'Simulation mode', value: $('sim-mode') ? $('sim-mode').value : 'manual',
           constraints: { enum: ['manual', 'solve'] } }
       ]);
@@ -724,6 +812,12 @@
         refreshLiveSim();
       });
     } catch (e) { /* subscription unavailable: widget listeners remain authoritative */ }
+  }
+  /* QA2 P10-06: when the CoolProp WASM finishes loading (kicked by
+   * the first properties() call), re-run the live sim so numbers
+   * upgrade from the tables — no reload, no manual nudge. */
+  if (window.PID_FLUIDS && typeof window.PID_FLUIDS.onCoolpropReady === 'function') {
+    try { window.PID_FLUIDS.onCoolpropReady(function () { refreshLiveSim(); }); } catch (e) { /* hookup is progressive enhancement */ }
   }
   /* Slice 4: sliders are display-valued — label shows the raw
    * display reading; the registry only ever sees canonical. */
@@ -755,6 +849,85 @@
   $('sim-rough').addEventListener('change', function (e) { syncScenario('roughnessMm', +e.target.value); refreshLiveSim(); });
   if ($('sim-mode')) $('sim-mode').addEventListener('change', function (e) { syncScenario('mode', e.target.value); refreshLiveSim(); });
   if ($('sim-bendk')) $('sim-bendk').addEventListener('change', function (e) { syncScenario('bendK', +e.target.value); refreshLiveSim(); });
+  /* Phase 5 slice 2b: Pressure (default mode) <-> Elevation mirrors.
+   * Strict parse (empty is NOT 0 — §79 doctrine); invalid edits snap
+   * back. A valid edit syncs its own param, recomputes the mirror
+   * through the ISA helpers in fluids.js, syncs that too, and
+   * re-reflects the mirror widget display-rounded. If the mirror
+   * conversion is out of the ISA range, the edited field still
+   * syncs and the mirror widget simply re-reflects its stored value. */
+  function reflectPressureMirror(name, canonicalVal, unit) {
+    reflectScenario(name);
+    var spec = SCENARIO_WIDGETS[name];
+    var el = spec ? $(spec.widget) : null;
+    if (el && typeof canonicalVal === 'number' && Number.isFinite(canonicalVal)) {
+      el.value = String(fmtTrimVal(toDisplayValue(canonicalVal, unit)));
+    }
+  }
+  /* QA2 P10-01: live label echo on input (the sliders already do
+   * this; these number fields only updated on change, and the edited
+   * field's own label depended solely on the registry-subscribe
+   * echo — when it didn't fire, the label, or a stale '—' left by an
+   * out-of-ISA-range mirror, persisted after the value was valid
+   * again). Input repaints only the label; change commits. */
+  if ($('sim-pressure')) $('sim-pressure').addEventListener('input', function (e) {
+    var disp = strictInputVal(e.target);
+    var out = $('sim-pressure-out');
+    if (!out) return;
+    if (typeof disp === 'number' && Number.isFinite(disp)) {
+      out.textContent = fmtTrimVal(disp) + ' ' + dispUnitFor('kPa');
+      out.classList.remove('scenario-dead');
+    }
+  });
+  if ($('sim-elevation')) $('sim-elevation').addEventListener('input', function (e) {
+    var disp = strictInputVal(e.target);
+    var out = $('sim-elevation-out');
+    if (!out) return;
+    if (typeof disp === 'number' && Number.isFinite(disp)) {
+      out.textContent = fmtTrimVal(disp) + ' ' + dispUnitFor('m');
+      out.classList.remove('scenario-dead');
+    }
+  });
+  if ($('sim-pressure')) $('sim-pressure').addEventListener('change', function (e) {
+    var disp = strictInputVal(e.target);
+    if (!(typeof disp === 'number' && Number.isFinite(disp))) { reflectScenario('pressureKpa'); return; }
+    var kpa = toCanonicalValue(disp, 'kPa');
+    if (!syncScenario('pressureKpa', kpa)) return; /* refused: syncScenario already snapped back */
+    /* P10-01 self-echo: refresh the EDITED field's own label/widget
+     * unconditionally — never rely on the subscribe echo alone. */
+    reflectScenario('pressureKpa');
+    var inv = (window.PID_FLUIDS && window.PID_FLUIDS.elevationFromPressurePa) ?
+      window.PID_FLUIDS.elevationFromPressurePa(kpa * 1000) : null;
+    if (inv && inv.ok && syncScenario('siteElevationM', inv.elevationM)) {
+      reflectPressureMirror('siteElevationM', inv.elevationM, 'm');
+    } else {
+      /* P8-05 extended (QA2): pressures outside the ISA troposphere
+       * band (~22.6–107.5 kPa — below the floor OR pressurized-loop
+       * pressures above it) have no in-range elevation mirror —
+       * show '—' instead of a stale metre reading beside the new
+       * pressure. The stored elevation param is untouched; the
+       * loop pressure remains truth. A later in-band pressure (or
+       * an elevation edit) re-reflects a real value here. */
+      var eo = $('sim-elevation-out');
+      if (eo) eo.textContent = '—';
+    }
+    refreshLiveSim();
+  });
+  if ($('sim-elevation')) $('sim-elevation').addEventListener('change', function (e) {
+    var disp = strictInputVal(e.target);
+    if (!(typeof disp === 'number' && Number.isFinite(disp))) { reflectScenario('siteElevationM'); return; }
+    var m = toCanonicalValue(disp, 'm');
+    var conv = (window.PID_FLUIDS && window.PID_FLUIDS.pressurePaFromElevation) ?
+      window.PID_FLUIDS.pressurePaFromElevation(m) : null;
+    if (!conv || !conv.ok) { reflectScenario('siteElevationM'); return; }
+    if (!syncScenario('siteElevationM', m)) return;
+    /* P10-01 self-echo (see the pressure listener). */
+    reflectScenario('siteElevationM');
+    if (syncScenario('pressureKpa', conv.pressurePa / 1000)) {
+      reflectPressureMirror('pressureKpa', conv.pressurePa / 1000, 'kPa');
+    }
+    refreshLiveSim();
+  });
 
   /* ---------- inspector ---------- */
   function systemSelectMarkup(id, current, emptyLabel) {

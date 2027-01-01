@@ -951,6 +951,122 @@ only through digit-for-digit validation effort (the glycol
 precedent) and then drifts. Local code remains fallback and
 validation cross-checks, never the primary source of truth.
 
+*Slice 1 implementation note (2027-01-01, §80 locks P5-01…P5-20):*
+vendored artifacts are npm `coolprop-wasm@6.6.0` (runtime reports
+CoolProp 7.2.1dev) for CoolProp and the official PsychroLib JS
+v2.5.0 — exact provenance/licenses in `THIRD_PARTY_NOTICES.md`.
+Probed limitation (real glue, Node): HEOS pure fluids work, INCOMP
+mixtures (`MEG[x]`/`PG[x]`) and `|liquid` suffixes return
+`Infinity` in this build, so glycols still evaluate via Melinder
+tables until the official coolprop.org build is swapped in — a
+drop-in artifact swap because the rank-0 backend is
+capability-driven (non-finite → fall through). CSP `script-src`
+gained `'wasm-unsafe-eval'` (compilation of the self-hosted WASM
+only; no JS `eval` granted) and a `/*.wasm` cache rule was added.
+Water at stated pressure carries a saturation guard: above
+Tsat(P) the lookup fails honestly instead of returning HEOS vapor
+density as a liquid property; within 0.5 K of Tsat the liquid
+table answers (ambiguous (T,P) root). `airProperties` validates
+inputs before PsychroLib because upstream throws on bad RH but
+silently garbage-answers negative pressure (probed). The app UI
+pressure field, specific brine/refrigerant fluid registrations,
+and the official-build INCOMP swap are later Phase 5 slices;
+real-browser WASM load verification is pending (Node probe +
+suite locks cover the logic; graceful table fallback bounds the
+risk).
+
+*Slice 2a implementation note (2027-01-01, owner chose API-surface
+items 1–2 over UI/registrations first; §81 locks P6-01…P6-11):*
+`PID_FLUIDS.state()` exposes the vendored build's full AbstractState
+(PT/HmassP/PSmass/PQ pairs; h, s, cp, cv, viscosity, conductivity,
+Prandtl, quality, molar mass, acentric factor, critical constants)
+with deliberately no table fallback — tables cannot supply h/s, so
+an unloaded CoolProp fails honestly. Phase labels derive from Q()
+plus a Tsat(P) comparison because this glue's `phase()` returns an
+empty object (probed). Derivative methods exist in the glue but
+throw in embind enum marshalling (probed three ways) and are NOT
+exposed until a build fixes that — omitted, never faked.
+`airProperties` now also reports `coolpropCrossCheck` (HAPropsSI
+humid-air W/H from the same build; probed within 0.5% of PsychroLib
+at 24 °C/RH 0.657) alongside the primary PsychroLib values, null
+when CoolProp is unavailable. Deferred by owner decision: app UI
+pressure/elevation fields, Open-Meteo elevation lookup (would need
+a deliberate CSP `connect-src` loosening), specific brine/refrigerant
+registrations, official-build INCOMP swap.
+
+*Slice 2b implementation note (2027-01-01, owner decision: build the
+offline manual fields, direct pressure as the DEFAULT mode; §82 locks
+P7-01…P7-10):* the sim bar gains Pressure (canonical `pressureKpa`,
+seeded 101.325 kPa = sea level) and Elevation (canonical
+`siteElevationM`, seeded 0 m) number inputs, registered scenarios
+with constraints 10–2000 kPa (raised from 110 kPa in QA round 3,
+P10-05) / −500–11000 m and slice-4 display
+conversion (kPa↔psi, m↔ft already in DISPLAY_IMPERIAL). The two
+params are mirrors kept consistent by the widget listeners through
+`PID_FLUIDS.pressurePaFromElevation` /
+`elevationFromPressurePa` (ISA troposphere barometric formula,
+P = 101325·(1−2.25577e-5·h)^5.25588, valid −500..11000 m, honest
+failure outside). Editing either field recomputes and syncs the
+other; sim assembly consumes only canonical pressureKpa (×1000 →
+`pressurePa`), so programmatic registry writes that update one
+mirror without the other still compute correctly — elevation is a
+convenience view, pressure is truth. Empty/garbage input is absent
+(never coerced to 0 — §79 strict-parse doctrine) and snaps back to
+the registry value. Open-Meteo auto-elevation remains deferred
+(would need a deliberate CSP `connect-src` loosening; manual entry
+covers offline use).
+
+*QA round 2 note (2027-01-01, §84 locks P9-01…P9-03):* the
+`airProperties` facade now enforces a validity envelope probed
+against PsychroLib's own gates — saturation guard (vapor partial
+pressure must be < barometric pressure; PsychroLib otherwise
+silently floors humidity ratio at 1e-7 for impossible states),
+near-atmospheric domain (pressurePa ≤ 200000 Pa), and `dewPointC:
+null` below the dew-point equation's vapor-pressure validity floor
+(pv<1 Pa, where RH=0 was already special-cased). Pressurized-vessel
+air states remain available via CoolProp `state()` embedder paths,
+not the room-air facade.
+
+*QA round 3 note (2027-01-01, external Gemini audit of d21e460,
+§85 locks P10-01…P10-10):* loop pressure and site ambient pressure
+are now explicitly distinct: `pressureKpa` is the LOOP pressure the
+backend saturation guard consumes (cap raised 110 → 2000 kPa ≈
+hydronic practice; the old cap silently refused ordinary
+pressurized loops); Elevation converts to the ISA ambient pressure
+at the site and only SEEDS the pressure field with that value —
+pressures outside the ISA band (≈22.6–107.5 kPa) show '—' for the
+elevation mirror on either side. The table fallback now applies
+the same boiling guard as CoolProp via the NIST Antoine equation
+(errors <0.1 K vs probed HEOS at the locked points, inside the
+shared 0.5 K deadband), so a WASM load failure cannot flip a
+boiling verdict; glycols remain deliberately unguarded on both
+backends (liquid-only correlations/models — the stated loop
+pressure is the caller's truth there, unlike plain-Water HEOS
+vapor answers which are a category error). CoolProp loading is
+first-use only (no idle prefetch of the 6.5 MB WASM), failed loads
+retry throttled at 30 s, and `onCoolpropReady` re-runs the live sim
+when the module lands; the readout names the active backend.
+`state()` now deletes every embind AbstractState object (leaking
+them exhausts WASM memory — externally measured `std::bad_alloc`
+after ~1900 calls), converts the glue's kg/mol `molar_mass` to the
+field's kg/kmol, and nulls homogeneous cp/cv/viscosity/
+conductivity/Prandtl inside the saturation dome. PsychroLib is
+re-pinned to the verbatim 2.5.0 tag file (the previous copy was
+master, mislabelled; numerics identical).
+
+*QA round 4 note (2027-01-01, Gemini re-audit of 2a00d56, §86 locks
+P11-01…P11-06):* the vendored WASM build aborts permanently after
+repeated C++ exception unwinding (~668 update throws at impossible
+states, ~1500 INCOMP factory throws — both probed; plain PropsSI
+calls do not accumulate) — abort-class errors now unload the module
+to 'failed' honestly (throttled retry installs a fresh one) and
+INCOMP-unsupported is memoized per module after one factory throw.
+`airProperties` initializes PsychroLib's unit system before any
+computation (a fresh instance threw inside the guard's own probe,
+silently bypassing it on the first call). The elevation '—' mirror
+state is enforced by `reflectScenario` on every reflection path,
+and the readout's backend wording follows `coolpropStatus()`.
+
 ## A50. Phase 6 direction — OpenModelica importation for long-duration duty studies (2027-01-01)
 
 Owner decision: after Phase 5, add Phase 6 — OpenModelica

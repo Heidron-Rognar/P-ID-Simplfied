@@ -1,6 +1,6 @@
 # Phase 5 — Engineering (HVAC) calculation modules
 
-**Status: planned, not started — sourcing decided (A49). First slice: CoolProp-wasm + PsychroLib vendoring.** No HVAC relationships in the engine
+**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84), QA round 3 landed 2027-01-01 (§85 — Gemini external-audit fixes P10-01…P10-10), QA round 4 landed 2027-01-01 (§86 — Gemini re-audit fixes P11-01…P11-06; suite 724/0).** No HVAC relationships in the engine
 core (plan §9) — engineering modules register properties/calculations
 with the Phase 1 registry via the Phase 3 scheduler.
 
@@ -18,6 +18,54 @@ version; not the npm copy), pressure-parametric so room design
 is altitude-correct. Pressure becomes a real fluid input
 (retiring A8's neglect where the backend supports it).
 
+**Slice 1 landed (2027-01-01):** vendored `js/coolprop.js` +
+`js/coolprop.wasm` (npm `coolprop-wasm@6.6.0`, CoolProp 7.2.1dev)
+and official `js/psychrolib.js` v2.5.0, mirrored under
+`public-assets/js/` (SMALL-07 lock); provenance in
+`THIRD_PARTY_NOTICES.md`. `js/fluids.js` registers the rank-0
+`coolprop` backend: async lazy load (dynamic import of the glue,
+idle prefetch in-browser, sync fake-seam for tests), tables as
+fallback while loading/failed. Water evaluates at stated
+`pressurePa` (sim-threaded, default 1 atm) with a saturation
+guard (honest `{ok:false}` above Tsat(P); table within 0.5 K).
+Glycols attempt CoolProp INCOMP and fall through to Melinder —
+the vendored npm glue has no INCOMP (probed `Infinity`), so the
+official coolprop.org build swap remains a pending drop-in.
+`airProperties` facade wraps PsychroLib (SI, pressure-explicit,
+input-validated). CSP gained `'wasm-unsafe-eval'` + `/*.wasm`
+cache rule. Locks: §80 (P5-01…P5-20), suite **661/0**.
+**Pending:** real-browser WASM-load smoke test (Node probe +
+locks cover logic; table fallback bounds risk); app UI pressure
+field; specific brine/refrigerant CoolProp fluid registrations;
+INCOMP-capable official build swap; then HVAC modules proper
+(coils/pumps/valves as registered calculations).
+
+**Slice 2a landed (2027-01-01; owner picked the two already-vendored
+API items over UI/registrations):** `PID_FLUIDS.state()` — full
+AbstractState (PT/HmassP/PSmass/PQ input pairs; h/s/cp/cv/μ/k/Pr/
+quality/phase/molar mass/acentric/criticals), no table fallback,
+probed phase-label derivation (Q() + Tsat compare; glue `phase()`
+returns `{}`), derivatives deliberately unexposed (glue embind
+throws, probed). `airProperties.coolpropCrossCheck` via HAPropsSI
+(probed ≈0.5% from PsychroLib), null when CoolProp unavailable.
+Locks §81 (P6-01…P6-11). **Deferred by owner decision:** app UI
+pressure/elevation field, Open-Meteo elevation lookup (CSP
+`connect-src` loosening), brine/refrigerant registrations,
+official-build INCOMP swap, real-browser smoke test.
+
+**Slice 2b landed (2027-01-01; owner: offline manual fields, direct
+pressure as default mode):** sim-bar Pressure (`pressureKpa`, seed
+101.325) + Elevation (`siteElevationM`, seed 0) inputs — canonical
+registered scenarios (10–2000 kPa QA3-raised / −500–11000 m constraints, slice-4
+kPa↔psi and m↔ft display), kept as consistent mirrors via the ISA
+helpers `pressurePaFromElevation`/`elevationFromPressurePa`
+(Formula F21). Editing either recomputes the other; assembly reads
+only canonical pressureKpa (×1000 → `pressurePa`, strict-parse
+doctrine). Locks §82 (P7-01…P7-10). **Still deferred:** Open-Meteo
+auto-elevation button (CSP `connect-src` decision), brine/
+refrigerant registrations, official INCOMP build swap, real-browser
+smoke test.
+
 Watch-outs inherited from Phase 1:
 - Dimension *semantics* are the module's responsibility: distinct
   quantities need distinct dimensions (e.g. flow coefficient ≠
@@ -30,5 +78,143 @@ Watch-outs inherited from Phase 1:
 
 ## Bugs
 
-None yet. Add entries here (symptom → cause → fix → test lock) in the
+QA round 1 (10× audit of slices 1/2a/2b, 2027-01-01; §83 locks):
+
+- **P8-01** ISA inverse rejected its own boundary pressures →
+  float dust (−500.0000000000028 m) past the bounds → 1e-6 tolerance
+  + clamp in `elevationFromPressurePa`.
+- **P8-02** `airProperties` failed the whole call at RH=0 →
+  PsychroLib dew-point throws at zero vapor pressure → RH=0
+  special-case in the facade (W=0, `dewPointC: null`, wet-bulb via
+  humidity ratio).
+- **P8-03** loader completing after a mid-load seam injection could
+  clobber the injected module → completion handlers only transition
+  from `'loading'`.
+- **P8-04** Pressure/Elevation widgets rendered full-precision
+  conversions raw (reflect + boot seeding) → display-rounded for
+  `type=number` inputs only (sliders unchanged).
+- **P8-05** stale elevation reading beside sub-ISA-floor pressures
+  (10–22.6 kPa) → elevation output shows '—' (display only; stored
+  param untouched, pressure remains truth).
+- **P8-06** stale "UI field follows in a later slice" comments
+  (sim.js, Formula F20) → updated for slice 2b; fluids `properties`
+  doc now states `pressurePa` echo is coolprop-results-only.
+- **P8-07** (locked behavior, no code change) `state()` on a
+  PropsSI-only module fails honestly, never throws.
+
+QA round 2 (10× re-audit incl. QA1 fixes, 2027-01-01; §84 locks):
+
+- **P9-01** `airProperties` returned silent garbage for physically
+  impossible states (pv ≥ P — PsychroLib floors W at 1e-7: 100 °C
+  saturated, 200 °C/50 % at 1 atm both "worked") and extrapolated to
+  100 atm → facade validity envelope: saturation guard via
+  PsychroLib's own vapor-pressure function (`pv < P`) plus
+  near-atmospheric domain `pressurePa ≤ 200000`.
+- **P9-02** tiny RH (1e-9) failed the whole call while RH=0 worked
+  → PsychroLib dew-point validity floor (probed pv≈3e-6 Pa throws,
+  0.3 Pa works) → `dewPointC: null` below pv<1 Pa; non-trivial-pv
+  dew-point throws still fail the call honestly.
+- **P9-03** (locked behavior, no code change) `state()` with a
+  factory-but-no-input_pairs module fails honestly, never throws.
+
+QA round 3 (Gemini external audit of `d21e460`, 2027-01-01; §85 locks):
+
+- **P10-01** Pressure/Elevation labels went stale — the edited field's
+  own label depended solely on the registry-subscribe echo, and a
+  '—' left by an out-of-range mirror persisted after the value was
+  valid again → input listeners repaint the label live (change still
+  commits), change handlers self-echo `reflectScenario(<self>)`
+  unconditionally; '—' now covers BOTH out-of-band sides (sub-floor
+  and pressurized-loop pressures).
+- **P10-02** `molarMassKgKmol` was 1000× off (vendored glue returns
+  kg/mol = 0.018015268 for water; the §81 mock returned kg/kmol and
+  masked it) → ×1000 conversion in `state()`; mock corrected to the
+  real glue value, P6-03 lock re-pointed at a tolerance.
+- **P10-03** `state()` leaked embind AbstractState objects (no
+  `delete()` — externally measured `std::bad_alloc` after ~1900
+  calls; `properties()` then silently fell back to tables) →
+  `delete()` in a `finally` on every path after factory creation.
+- **P10-04** `sim.js` cache tag (`?v=20270101-qa-v3`) lagged its
+  content → tags bumped for every QA3-changed module (fluids p5-v3,
+  app p5-v4, sim qa-v4, psychrolib p5-v2) and older tag locks updated.
+- **P10-05** site/barometric pressure was consumed as loop pressure:
+  at altitude a pressurized hot loop was falsely flagged boiling,
+  the 110 kPa cap blocked ordinary loop pressures, and e.g. 500 kPa
+  silently reverted → `pressureKpa` is explicitly the LOOP pressure
+  (cap 2000 kPa); Elevation seeds it with the ISA ambient value
+  only; labels/titles/docs say so.
+- **P10-06** boiling verdicts depended on load success: CoolProp
+  rejected water 90 °C/50 kPa while the table fallback accepted it;
+  failed loads were never retried; the readout never named the
+  backend; the live sim didn't re-run when CoolProp landed; the
+  6.5 MB WASM downloaded on idle at page load → Antoine-equation
+  guard in the table fallback (same semantics + 0.5 K deadband;
+  glycols deliberately unguarded — liquid-only models, stated loop
+  pressure is truth), 30 s-throttled retry, first-use-only loading,
+  `onCoolpropReady` flight re-runs the sim, readout appends
+  "fluid properties from tables (CoolProp WASM not loaded)".
+- **P10-07** two-phase `state()` returned homogeneous-model
+  cp/cv/viscosity/conductivity/Prandtl inside the dome → null in
+  two-phase (quality/phase/h/s retained).
+- **P10-08** table-fallback `source` strings named CoolProp →
+  honest table-source text on the water path.
+- **P10-09** mirror values rendered at 6 dp and clipped
+  (988.499853 m) — P8-04 was partial → 3-dp `fmtTrimVal` for
+  Pressure/Elevation labels, outputs, and mirror writes.
+- **P10-10** provenance/docs: vendored PsychroLib matched upstream
+  `master`, not the labelled 2.5.0 tag (diff verified: 3 trivial
+  hunks, numerics identical) → re-pinned verbatim tag file; CoolProp
+  MIT license text added to `THIRD_PARTY_NOTICES.md` and mirrored
+  into `public-assets/`; README no longer lists CoolProp/PsychroLib
+  as planned/not integrated.
+- **P10-11** (open, infra) Cloudflare Workers Builds fails on PR
+  heads (22 s) while the `logic` check passes and a local Wrangler
+  dry-run is clean → cause not readable from the repo (dashboard
+  build log needed; the account MaxDeploys gate noted in
+  `wrangler.jsonc` is a prime suspect). Not a code defect per the
+  dry-run; tracked here so it isn't mistaken for one.
+
+QA round 4 (Gemini re-audit of `2a00d56`, 2027-01-01; §86 locks):
+
+- **P11-01** the vendored WASM silently dies after repeated C++
+  exception unwinding (≈668 `A.update` throws at impossible states
+  or ≈1500 `factory('INCOMP', …)` throws — both probed; afterwards
+  every call throws "memory access out of bounds" while
+  `coolpropStatus()` still said 'ready' and lookups kept re-entering
+  the corpse) → abort-class detection (`RuntimeError` /
+  `Aborted|memory access out of bounds`) unloads the module to
+  'failed' (throttled retry installs a fresh one), and
+  INCOMP-unsupported is memoized per module instance after the
+  first factory throw. Valid-path `delete()` (P10-03) verified
+  clean by the auditor at 10,000 calls.
+- **P11-02** first-call saturation-guard bypass in `airProperties`:
+  `GetVapPresFromRelHum` ran before `SetUnitSystem(SI)`, threw
+  "UnitSystem is undefined" on a fresh PsychroLib, and the catch
+  swallowed it as pv=null (probed: 100 °C saturated returned the
+  W=1e-7 floor on call #1, correctly rejected on call #2) → unit
+  system initializes before any computation, rechecked via
+  `GetUnitSystem() !== SI` every call (covers swapped globals).
+- **P11-03** readout claimed "CoolProp WASM not loaded" whenever
+  the table backend served, even with CoolProp ready (glycol,
+  0 °C water, deadband states) → wording follows `coolpropStatus()`.
+- **P11-04** elevation '—' was overwritten by later reflections
+  (units switch repainted the stored metres; programmatic
+  `pressureKpa` writes bypassed the listener dash) →
+  `reflectScenario` enforces '—' whenever the effective loop
+  pressure is outside the ISA band, and repaints the mirror when
+  pressure reflects back in-band.
+- **P11-05** Formula.md F20 omitted the Antoine fallback equation
+  (AGENTS.md requires every calc registered) and F21 plus two
+  slice-2b notes still stated the retired 110 kPa cap → F20
+  documents Antoine + deadband; cap corrected to 2000 kPa
+  everywhere with the QA3 change noted.
+- **P11-06** #sim-pressure/#sim-elevation HTML5 validity mismatches
+  (seed 101.325 vs step 0.1 → stepMismatch; imperial bounds didn't
+  cover exact conversions → rangeUnder/Overflow at extremes) →
+  steps aligned to the 3-dp display grid (0.001), imperial bounds
+  = exact widened conversions; also the above-table-range water
+  error now explains the ±0.5 K saturation deadband when a
+  pressure is stated (212 °C @ 2000 kPa embedder case).
+
+Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

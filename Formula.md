@@ -504,6 +504,75 @@ provenance. See Assumptions.md A8.
 Implementation: `js/fluids.js` (`tableLookup`, `registerBackend`),
 concentration pass-through in `js/sim.js` (`params.glycolVolPct`).
 
+*Phase 5 slice 1 update (2027-01-01, A49 addendum, §80 locks):* the
+rank-0 `coolprop` backend is primary (`js/coolprop.js` +
+`js/coolprop.wasm`, lazy/prefetch load, tables unchanged as fallback).
+Water evaluates at stated `pressurePa` (default 101325 Pa) with a
+saturation guard — above Tsat(P) the call returns an honest
+`{ok:false}` instead of HEOS vapor properties masquerading as liquid;
+within 0.5 K of Tsat the liquid table answers. The table fallback
+applies the SAME guard via the NIST low-range Antoine equation
+(QA round 3): log10(P[mmHg]) = 8.07131 − 1730.63 / (233.426 + T[°C]),
+inverted for Tsat over −10…100 °C, same 0.5 K deadband — so fallback
+and CoolProp verdicts agree (errors <0.1 K vs probed HEOS saturation
+points, §86 locks). Compressed-liquid
+water beyond the table range (e.g. 120 °C at 5 bar: ρ ≈ 943.3 kg/m³)
+is computable. Glycols try CoolProp INCOMP (`MEG`/`PG` at the same
+volume→mass converted fraction) and fall through to the correlations
+above when the loaded build lacks INCOMP (currently vendored npm
+glue). `pressurePa` is threaded `js/sim.js`
+(`params.pressurePa`, strict-numeric like `glycolVolPct`); the app
+Pressure/Elevation fields landed in slice 2b (see F21). Room-air
+psychrometrics are exposed
+as `PID_FLUIDS.airProperties` over vendored PsychroLib (SI,
+pressure-explicit). Provenance: `THIRD_PARTY_NOTICES.md`.
+
+*Slice 2a update (2027-01-01, §81 locks):* `PID_FLUIDS.state(fluidId,
+input)` exposes the full CoolProp AbstractState — exactly one of
+{temperatureC → PT, enthalpyJkg → HmassP, entropyJkgK → PSmass,
+quality → PQ} beside pressure (default 101325 Pa) — returning
+T, P, ρ, h, s, cp, cv, μ, k, Pr, quality, phase label (Q-based;
+single-phase side vs Tsat(P)), molar mass, acentric factor, and
+critical T/P. No table fallback (honest failure until loaded);
+glycol states ride INCOMP and fail honestly on the current build.
+Derivative outputs are not exposed: this glue's
+`first/second_partial_deriv` embind marshalling throws (probed).
+`airProperties` gained `coolpropCrossCheck` (HAPropsSI humidity
+ratio + enthalpy; ≈0.5% from PsychroLib at the probed state),
+null when CoolProp is unavailable — PsychroLib remains primary.
+
+## F21. Site pressure from elevation — ISA barometric formula (Phase 5 slice 2b)
+
+Absolute pressure at site elevation h (ISA standard atmosphere,
+troposphere):
+
+    P(h) = 101325 · (1 − 2.25577×10⁻⁵ · h)^5.25588     [Pa, h in m]
+
+Inverse: h(P) = (1 − (P/101325)^(1/5.25588)) / 2.25577×10⁻⁵.
+Defined for −500 ≤ h ≤ 11000 m; outside, `{ok:false}` (no
+extrapolation). Reference values (published ISA table, locked §82):
+0 m = 101325.0 Pa · 1000 m = 89874.6 Pa · 1500 m = 84556.0 Pa
+(Baguio-class altitude) · 2000 m = 79495.2 Pa · 3000 m = 70108.5 Pa.
+
+App doctrine (owner decision 2027-01-01 — direct pressure is the
+default mode): canonical scenario `pressureKpa` (seed 101.325,
+constraints 10–2000 kPa — raised from the slice-2b 110 kPa cap in QA
+round 3, P10-05: it is the LOOP pressure the saturation guard
+consumes, not the ISA ambient band, and elevation mirrors only
+inside ≈22.6–107.5 kPa) is the truth the sim consumes (×1000 →
+`pressurePa`); `siteElevationM` (seed 0, −500–11000 m) is a mirror
+kept consistent by widget listeners via
+`PID_FLUIDS.pressurePaFromElevation` / `elevationFromPressurePa`
+(editing either field recomputes the other; out-of-range mirror
+conversions leave the stored mirror untouched). Display conversion
+is slice-4 machinery (kPa↔psi, m↔ft). Empty/garbage widget text is
+absent (strict parse), never 0.
+
+Implementation: `js/fluids.js` (`pressurePaFromElevation`,
+`elevationFromPressurePa`), widgets/listeners/assembly in
+`js/app.js` (`effectivePressurePa`), markup in `index.html`
+(`sim-pressure`, `sim-elevation`). See A49 slice-2b addendum.
+
 ---
 
 *Update rule: any change to calculation code must add/revise the matching
