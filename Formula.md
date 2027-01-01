@@ -516,8 +516,9 @@ is computable. Glycols try CoolProp INCOMP (`MEG`/`PG` at the same
 volume→mass converted fraction) and fall through to the correlations
 above when the loaded build lacks INCOMP (currently vendored npm
 glue). `pressurePa` is threaded `js/sim.js`
-(`params.pressurePa`, strict-numeric like `glycolVolPct`); the app UI
-field follows in a later slice. Room-air psychrometrics are exposed
+(`params.pressurePa`, strict-numeric like `glycolVolPct`); the app
+Pressure/Elevation fields landed in slice 2b (see F21). Room-air
+psychrometrics are exposed
 as `PID_FLUIDS.airProperties` over vendored PsychroLib (SI,
 pressure-explicit). Provenance: `THIRD_PARTY_NOTICES.md`.
 

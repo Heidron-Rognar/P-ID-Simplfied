@@ -618,7 +618,10 @@
     if (widgetEl) { widgetEl.classList.remove('scenario-dead'); if (widgetEl.title === 'Scenario state is not valid — enter a different value to recover.') widgetEl.title = ''; }
     var el = widgetEl;
     if (el) {
-      var sv = String(v);
+      /* P8-04: number inputs show display-rounded values — a reflected
+       * full-precision conversion (84.55600000000001) never renders raw
+       * into Pressure/Elevation. Sliders/selects keep exact handling. */
+      var sv = (el.type === 'number' && typeof v === 'number' && Number.isFinite(v)) ? String(fmtScenarioVal(v)) : String(v);
       /* Selects: only land on a real option (a converted value
        * with no matching option would blank the widget). */
       var isSelect = el.tagName === 'SELECT';
@@ -692,7 +695,9 @@
       }
     });
     applyWidgetRanges();
-    seeds.forEach(function (s) { s.el.value = toDisplayValue(s.canonical, s.unit); });
+    /* P8-04: number inputs boot display-rounded (sliders keep the
+     * full-precision conversion they step-snap from). */
+    seeds.forEach(function (s) { s.el.value = (s.el.type === 'number') ? fmtDispVal(s.canonical, s.unit) : toDisplayValue(s.canonical, s.unit); });
     /* Output labels follow the seeded display values immediately
      * (no stale metric text beside an imperial slider). */
     Object.keys(SCENARIO_WIDGETS).forEach(function (name) {
@@ -814,6 +819,13 @@
       window.PID_FLUIDS.elevationFromPressurePa(kpa * 1000) : null;
     if (inv && inv.ok && syncScenario('siteElevationM', inv.elevationM)) {
       reflectPressureMirror('siteElevationM', inv.elevationM, 'm');
+    } else {
+      /* P8-05: pressures below the ISA troposphere floor (~22.6 kPa)
+       * have no in-range elevation mirror — show '—' instead of a
+       * stale metre reading beside the new pressure. The stored
+       * elevation param is untouched; pressure remains truth. */
+      var eo = $('sim-elevation-out');
+      if (eo) eo.textContent = '—';
     }
     refreshLiveSim();
   });

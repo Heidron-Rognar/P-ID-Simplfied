@@ -147,8 +147,8 @@
     var warnings = [];
     /* pressurePa (Phase 5/A49): stated absolute system pressure in Pa,
      * threaded to the fluid backend (altitude-correct saturation guard
-     * lives in js/fluids.js). Absent -> backend default 1 atm; the app
-     * UI field follows in a later Phase 5 slice. */
+     * lives in js/fluids.js). Absent -> backend default 1 atm; the
+     * app's Pressure/Elevation fields (slice 2b) feed this param. */
     var props = FLUIDS.properties(params.fluidId || 'water', { temperatureC: params.temperatureC,
       concentration: params.glycolVolPct != null ? strictNum(params.glycolVolPct) / 100 : undefined,
       pressurePa: params.pressurePa != null ? strictNum(params.pressurePa) : undefined });

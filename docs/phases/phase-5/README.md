@@ -1,6 +1,6 @@
 # Phase 5 — Engineering (HVAC) calculation modules
 
-**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82; suite 682/0).** No HVAC relationships in the engine
+**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83; suite 690/0).** No HVAC relationships in the engine
 core (plan §9) — engineering modules register properties/calculations
 with the Phase 1 registry via the Phase 3 scheduler.
 
@@ -78,5 +78,29 @@ Watch-outs inherited from Phase 1:
 
 ## Bugs
 
-None yet. Add entries here (symptom → cause → fix → test lock) in the
+QA round 1 (10× audit of slices 1/2a/2b, 2027-01-01; §83 locks):
+
+- **P8-01** ISA inverse rejected its own boundary pressures →
+  float dust (−500.0000000000028 m) past the bounds → 1e-6 tolerance
+  + clamp in `elevationFromPressurePa`.
+- **P8-02** `airProperties` failed the whole call at RH=0 →
+  PsychroLib dew-point throws at zero vapor pressure → RH=0
+  special-case in the facade (W=0, `dewPointC: null`, wet-bulb via
+  humidity ratio).
+- **P8-03** loader completing after a mid-load seam injection could
+  clobber the injected module → completion handlers only transition
+  from `'loading'`.
+- **P8-04** Pressure/Elevation widgets rendered full-precision
+  conversions raw (reflect + boot seeding) → display-rounded for
+  `type=number` inputs only (sliders unchanged).
+- **P8-05** stale elevation reading beside sub-ISA-floor pressures
+  (10–22.6 kPa) → elevation output shows '—' (display only; stored
+  param untouched, pressure remains truth).
+- **P8-06** stale "UI field follows in a later slice" comments
+  (sim.js, Formula F20) → updated for slice 2b; fluids `properties`
+  doc now states `pressurePa` echo is coolprop-results-only.
+- **P8-07** (locked behavior, no code change) `state()` on a
+  PropsSI-only module fails honestly, never throws.
+
+Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

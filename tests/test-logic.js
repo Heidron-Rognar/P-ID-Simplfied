@@ -5551,5 +5551,57 @@ ok(/js\/app\.js\?v=20270101-p5-v3/.test(idx82) && idx82.indexOf('id="sim-pressur
   idx82.indexOf('101.325 kPa by default') >= 0,
   'app cache tag bumped for the new widgets; readout documents the sea-level default (P7-10 lock)');
 
+/* §83 Phase 5 QA round 1 (10x audit of slices 1/2a/2b): P8-01 ISA
+ * inverse rejected its own boundary pressures (float dust past the
+ * bounds); P8-02 airProperties failed the whole call at RH=0
+ * (PsychroLib dew-point throws at zero vapor pressure); P8-03 a
+ * loader completing after a mid-load seam injection could clobber
+ * the injected module; P8-04 number-input widgets rendered
+ * full-precision conversions raw; P8-05 stale elevation reading at
+ * sub-ISA-floor pressures; P8-06 stale "UI field follows" comments;
+ * P8-07 state() on a PropsSI-only module must fail honestly, never
+ * throw. P8-03's late-completion half is source-locked (the suite
+ * is synchronous; the never-resolving loader covers the rest). */
+var pBound83 = FLUIDS.pressurePaFromElevation(-500);
+var pTop83 = FLUIDS.pressurePaFromElevation(11000);
+ok(pBound83.ok && FLUIDS.elevationFromPressurePa(pBound83.pressurePa).ok &&
+  FLUIDS.elevationFromPressurePa(pBound83.pressurePa).elevationM === -500 &&
+  pTop83.ok && FLUIDS.elevationFromPressurePa(pTop83.pressurePa).ok &&
+  FLUIDS.elevationFromPressurePa(pTop83.pressurePa).elevationM === 11000 &&
+  FLUIDS.elevationFromPressurePa(22632.0).ok === false,
+  'ISA inverse accepts+clamps its own boundary pressures; just-outside still refused (P8-01)');
+global.psychrolib = require('../js/psychrolib.js');
+var airDry83 = FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 0 });
+ok(airDry83.ok && airDry83.humidityRatioKgKg === 0 && airDry83.dewPointC === null &&
+  Math.abs(airDry83.wetBulbC - 7.7995) < 0.01 && Math.abs(airDry83.enthalpyJkg - 24144.25) < 1,
+  'airProperties RH=0: W=0, dewPoint null (undefined), wet-bulb/enthalpy at W=0 (P8-02)');
+var airNorm83 = FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 0.5 });
+ok(airNorm83.ok && typeof airNorm83.dewPointC === 'number',
+  'airProperties RH>0 unchanged: numeric dew point (P8-02 guard)');
+FLUIDS.setCoolpropLoader(function () { return new Promise(function () {}); });
+FLUIDS.prefetch();
+var raceIdle83 = FLUIDS.coolpropStatus();
+FLUIDS.setCoolpropModule(cpFake80);
+ok(raceIdle83 === 'loading' && FLUIDS.coolpropStatus() === 'ready' &&
+  FLUIDS.properties('water', { temperatureC: 60 }).backend === 'coolprop',
+  'mid-load seam injection wins immediately over the in-flight loader (P8-03)');
+FLUIDS.setCoolpropModule({ PropsSI: cpFake80.PropsSI });
+var threw83 = false, stNoFactory83 = null;
+try { stNoFactory83 = FLUIDS.state('water', { temperatureC: 60 }); } catch (e) { threw83 = true; }
+ok(!threw83 && stNoFactory83 && stNoFactory83.ok === false,
+  'state() on a PropsSI-only module fails honestly (no factory), never throws (P8-07)');
+FLUIDS.setCoolpropLoader(null);
+delete global.psychrolib;
+var appSrc83 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+var fluidsSrc83 = fs70.readFileSync(__dirname + '/../js/fluids.js', 'utf8');
+var simSrc83 = fs70.readFileSync(__dirname + '/../js/sim.js', 'utf8');
+ok(/cp\.state !== 'loading'/.test(fluidsSrc83),
+  'loader completion guard present: late completion cannot clobber a seam-installed module (P8-03 lock)');
+ok(/el\.type === 'number' && typeof v === 'number'/.test(appSrc83) &&
+  /s\.el\.type === 'number'\) \? fmtDispVal\(s\.canonical, s\.unit\)/.test(appSrc83),
+  'number-input widgets render display-rounded (reflect + boot seeding, P8-04 lock)');
+ok(/eo\.textContent = '—'/.test(appSrc83) && !/UI field follows/.test(simSrc83),
+  'sub-ISA-floor pressures dash the elevation output; stale UI-field comment gone (P8-05/P8-06 lock)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

@@ -213,9 +213,14 @@
     var loader = cp.loader || defaultCoolpropLoader, p;
     try { p = loader(); } catch (e) { p = Promise.reject(e); }
     cp.promise = Promise.resolve(p).then(function (m) {
+      /* P8-03: a seam may have installed a module (or reset the loader)
+       * while this load was in flight — completion must never clobber
+       * a state that is no longer 'loading'. */
+      if (cp.state !== 'loading') return cp.mod;
       if (m && typeof m.PropsSI === 'function') { cp.mod = m; cp.state = 'ready'; cp.err = null; return m; }
       cp.state = 'failed'; cp.err = 'CoolProp module has no PropsSI'; cp.mod = null; return null;
     }, function (e) {
+      if (cp.state !== 'loading') return cp.mod;
       cp.state = 'failed'; cp.err = (e && e.message) || String(e); cp.mod = null; return null;
     });
     return cp.promise;
@@ -336,8 +341,9 @@
    *   glycol volume fraction 0–0.6 (required for glycol fluids, ignored
    *   for water). pressurePa is the stated absolute pressure (Pa, Phase
    *   5/A49): the coolprop backend evaluates at it (absent/invalid ->
-   *   1 atm = 101325 Pa, echoed as result.pressurePa); the fallback
-   *   tables ignore pressure (documented A8 neglect, fallback only). */
+   *   1 atm = 101325 Pa, echoed as result.pressurePa on coolprop
+   *   results); the fallback tables ignore pressure and carry no
+   *   pressure field (documented A8 neglect, fallback only). */
   function properties(fluidId, state) {
     var fluid = byId(fluidId);
     if (!fluid) return { ok: false, error: 'Unknown fluid "' + (typeof fluidId === 'string' ? fluidId : 'unknown') + '".' }; /* hostile ids (Symbol/null-proto) must not throw here (EQ-02) */
@@ -378,12 +384,25 @@
     if (!PR || typeof PR.GetHumRatioFromRelHum !== 'function') return { ok: false, error: 'PsychroLib is not loaded (js/psychrolib.js). Air state was NOT estimated.' };
     try {
       if (!psychroReady) { PR.SetUnitSystem(PR.SI); psychroReady = true; }
-      var W = PR.GetHumRatioFromRelHum(temperatureC, relativeHumidity, P);
-      var h = PR.GetMoistAirEnthalpy(temperatureC, W);
-      var Tdp = PR.GetTDewPointFromRelHum(temperatureC, relativeHumidity, P);
-      var Twb = PR.GetTWetBulbFromRelHum(temperatureC, relativeHumidity, P);
-      var vals = [W, h, Tdp, Twb];
+      var W, h, Tdp, Twb;
+      if (relativeHumidity === 0) {
+        /* P8-02: PsychroLib's dew-point-from-RH throws at exactly zero
+         * vapor pressure (probed), but RH=0 is a stated, valid input.
+         * Evaluate at W=0 exactly; the dew point is undefined (null)
+         * rather than failing the whole call. */
+        W = 0;
+        h = PR.GetMoistAirEnthalpy(temperatureC, 0);
+        Tdp = null;
+        Twb = PR.GetTWetBulbFromHumRatio(temperatureC, 0, P);
+      } else {
+        W = PR.GetHumRatioFromRelHum(temperatureC, relativeHumidity, P);
+        h = PR.GetMoistAirEnthalpy(temperatureC, W);
+        Tdp = PR.GetTDewPointFromRelHum(temperatureC, relativeHumidity, P);
+        Twb = PR.GetTWetBulbFromRelHum(temperatureC, relativeHumidity, P);
+      }
+      var vals = [W, h, Twb];
       for (var i = 0; i < vals.length; i++) if (typeof vals[i] !== 'number' || !Number.isFinite(vals[i])) throw new Error('non-finite psychrometric value');
+      if (Tdp !== null && (typeof Tdp !== 'number' || !Number.isFinite(Tdp))) throw new Error('non-finite psychrometric value');
       /* Cross-check (Phase 5 slice 2a): when CoolProp is ready, its
        * HAPropsSI humid-air backend (same vendored build) independently
        * evaluates humidity ratio + enthalpy at this state. PsychroLib
@@ -534,10 +553,15 @@
       return { ok: false, error: 'elevationFromPressurePa needs a positive finite pressure in Pa.' };
     }
     var h = (1 - Math.pow(pressurePa / ISA_P0, 1 / ISA_EXP)) / ISA_LAPSE;
-    if (h < ISA_HMIN || h > ISA_HMAX) {
+    /* Boundary epsilon (P8-01): the forward formula's own boundary
+     * pressures invert to −500.0000000000028 / 11000.000000001 m
+     * (float dust) — tolerate 1e-6 m and clamp, rather than rejecting
+     * the exact boundaries the forward direction accepts. */
+    if (h < ISA_HMIN - 1e-6 || h > ISA_HMAX + 1e-6) {
       return { ok: false, error: 'Pressure ' + Math.round(pressurePa) + ' Pa corresponds to ' + Math.round(h) +
         ' m — outside the ISA troposphere range (−500..11000 m).' };
     }
+    h = Math.min(ISA_HMAX, Math.max(ISA_HMIN, h));
     return { ok: true, pressurePa: pressurePa, elevationM: h,
       source: 'ISA standard atmosphere (troposphere barometric formula, inverted)' };
   }
