@@ -791,3 +791,23 @@ unchanged: element `eng` reads stay on `el.eng` (slice-2 write-
 through keeps registry fields in step); `minorK` stays hardcoded
 0; the metric/imperial toggle is slice 4. No formula or default
 changes.
+
+*Addendum (PR #41 QA S3-01…06, §73):* registry-authoritative means
+all three directions, not just the read. (1) *Reactivity:* the
+shell subscribes to scenario registry events — any write path
+reflects into the sim-bar widgets/output labels and re-runs the
+live sim; a refused widget edit snaps back to the registry value
+instead of split-braining. (2) *Durability:* direct
+`registry.setValue` writes to scenario properties are harvested
+into preserved state before the loadDrawing clear (valid values
+only), so they survive drawing loads like adapter-API writes.
+(3) *Units/status:* scenario reads gate on `valid` status and
+convert through the registry when the property's unit differs
+from the expected unit (incompatible dimensions read as absent →
+DOM fallback); `getScenarioState` exposes status/unit/usable for
+callers that need the distinction. (4) *Domain:* scenario
+descriptors declare widget-domain constraints/enums (fluidId
+includes brine/refrigerant — accepted by the registry, still
+failing explicitly in fluids until Phase 5); `sim.js` now also
+validates a stated `roughnessMm` upfront (finite ≥ 0) like
+`minorK`/`bendK`.

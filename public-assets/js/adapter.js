@@ -445,9 +445,51 @@
       return null;
     }
 
+    /* S3-01b: capture live scenario values before a clearFirst
+     * wipe. Direct registry writes (setValue on scenario:<name>)
+     * bypass scenarioState; without this harvest they would
+     * silently revert to the last adapter-API value at the next
+     * loadDrawing. Only valid, well-typed values harvest — an
+     * errored/stale/missing property leaves the preserved state
+     * standing. Scenario names come from preserved state PLUS any
+     * scenario: property currently live in the registry. */
+    function harvestScenarioValues() {
+      var names = Object.keys(scenarioState);
+      try {
+        registry.listProperties().forEach(function (rec) {
+          if (!rec || typeof rec.id !== 'string') return;
+          var parsed = parseScenarioPropertyId(rec.id);
+          if (parsed && parsed.name && names.indexOf(parsed.name) < 0) names.push(parsed.name);
+        });
+      } catch (e) { /* hostile registry listing: preserved state stands */ }
+      names.forEach(function (name) {
+        var id = scenarioPropertyId(name);
+        if (!id) return;
+        var rec = null;
+        try { rec = registry.getProperty(id); } catch (e) { rec = null; }
+        if (!rec || !rec.hasValue || rec.status !== 'valid') return;
+        if (!scenarioValueOk(rec.value)) return;
+        var st = scenarioState[name];
+        if (st) {
+          var want = scenarioDataTypeOf(rec.value);
+          if (st.dataType !== 'any' && st.dataType !== want) return; /* type drift: preserved state stands */
+          st.value = rec.value;
+        } else {
+          scenarioState[name] = {
+            label: (typeof rec.name === 'string' && rec.name) ? rec.name : name,
+            unit: rec.unit || null,
+            dataType: rec.dataType || scenarioDataTypeOf(rec.value),
+            value: rec.value,
+            constraints: cloneScenarioConstraints(rec.constraints)
+          };
+        }
+      });
+    }
+
     function applyModel(desired, clearFirst, skipped) {
       var failures = 0;
       if (clearFirst) {
+        harvestScenarioValues();
         registry.clear();
         /* Scenario inputs are app-level (B0-5): re-register them
          * with their preserved values so a drawing load never
@@ -666,6 +708,32 @@
       if (typeof value === 'string') return 'string';
       return 'any';
     }
+
+    /* Scenario constraints (S3-04): plain-data copy of the bounds/
+     * enum a descriptor declares, or null. The registry validates
+     * the shape at registration; this only detaches the caller's
+     * object so later mutation cannot rewrite preserved state. */
+    function cloneScenarioConstraints(c) {
+      if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+      var out = {};
+      ['min', 'max', 'gt', 'gte', 'lt', 'lte'].forEach(function (k) { if (c[k] != null) out[k] = c[k]; });
+      if (Array.isArray(c.enum)) out.enum = c.enum.slice();
+      return Object.keys(out).length ? out : null;
+    }
+
+    function scenarioConstraintsEqual(a, b) {
+      var ca = cloneScenarioConstraints(a), cb = cloneScenarioConstraints(b);
+      if (ca === null || cb === null) return ca === cb;
+      var keys = ['min', 'max', 'gt', 'gte', 'lt', 'lte'];
+      for (var i = 0; i < keys.length; i++) {
+        if ((ca[keys[i]] == null ? null : ca[keys[i]]) !== (cb[keys[i]] == null ? null : cb[keys[i]])) return false;
+      }
+      var ea = ca.enum || null, eb = cb.enum || null;
+      if (ea === null || eb === null) return ea === eb;
+      if (ea.length !== eb.length) return false;
+      for (var j = 0; j < ea.length; j++) if (ea[j] !== eb[j]) return false;
+      return true;
+    }
     function scenarioValueOk(value) {
       return (typeof value === 'number' && Number.isFinite(value)) || typeof value === 'string';
     }
@@ -683,7 +751,8 @@
       var knownU = knownUnit(st.unit);
       var existingRec = registry.getProperty(id);
       if (existingRec && existingRec.name === (st.label || name) &&
-          existingRec.dataType === st.dataType && (existingRec.unit || null) === knownU) {
+          existingRec.dataType === st.dataType && (existingRec.unit || null) === knownU &&
+          scenarioConstraintsEqual(existingRec.constraints, st.constraints)) {
         if (existingRec.hasValue && existingRec.value === st.value) {
           return true; /* already exactly this registration — no unregister churn (S2-06) */
         }
@@ -703,6 +772,7 @@
         ownerId: 'scenario', classification: 'input', dataType: st.dataType, value: st.value
       };
       if (knownU) regDef.unit = knownU;
+      if (st.constraints) regDef.constraints = cloneScenarioConstraints(st.constraints);
       var r = null;
       try { r = registry.registerProperty(regDef); } catch (e) { r = null; }
       if (r && r.ok) return true;
@@ -755,7 +825,8 @@
             label: (typeof desc.label === 'string' && desc.label) ? desc.label : name,
             unit: (typeof desc.unit === 'string' && desc.unit) ? desc.unit : null,
             dataType: scenarioDataTypeOf(value),
-            value: value
+            value: value,
+            constraints: cloneScenarioConstraints(desc.constraints)
           };
           if (registerOneScenario(name)) {
             registered.push(scenarioPropertyId(name));
@@ -804,7 +875,8 @@
           label: prevState ? prevState.label : name,
           unit: prevState ? prevState.unit : null,
           dataType: rec.dataType,
-          value: value
+          value: value,
+          constraints: prevState ? (prevState.constraints || null) : null
         };
         return { ok: true };
       }
@@ -812,7 +884,8 @@
         label: prevState ? prevState.label : name,
         unit: prevState ? prevState.unit : null,
         dataType: scenarioDataTypeOf(value),
-        value: value
+        value: value,
+        constraints: prevState ? (prevState.constraints || null) : cloneScenarioConstraints(rec && rec.constraints)
       };
       scenarioState[name] = st;
       if (!registerOneScenario(name)) {
@@ -822,12 +895,46 @@
       return { ok: true, registered: true };
     }
 
-    function getScenarioValue(name) {
+    /* Scenario read (S3-02/S3-03): only a `valid` property with an
+     * effective value answers — error/stale/missing/not-applicable
+     * read as null so callers fall back explicitly instead of
+     * driving calculations off a dead value. With expectedUnit,
+     * a differently-unit'd property is converted through the
+     * registry (getValueIn, itself status-gated); an incompatible
+     * dimension reads as null. Unit-less properties return their
+     * raw value (nothing to convert from). */
+    function getScenarioValue(name, expectedUnit) {
+      if (!usable || typeof name !== 'string' || !name) return null;
+      var id = scenarioPropertyId(name);
+      var rec = id ? registry.getProperty(id) : null;
+      if (!rec || rec.status !== 'valid') return null;
+      if (!rec.hasValue && !rec.hasDefault) return null;
+      if (typeof expectedUnit === 'string' && expectedUnit && rec.unit && rec.unit !== expectedUnit) {
+        try {
+          var gv = (typeof registry.getValueIn === 'function') ? registry.getValueIn(id, expectedUnit) : null;
+          return (gv && gv.ok && gv.usable) ? gv.value : null;
+        } catch (e) { return null; }
+      }
+      return rec.hasValue ? rec.value : rec.defaultValue;
+    }
+
+    /* Explicit state for callers that must distinguish "no such
+     * scenario" from "scenario present but not usable" (unit
+     * toggle/slice 4): a copy {name,id,status,statusReason,unit,
+     * value,hasValue,usable} in the property's own unit, or null. */
+    function getScenarioState(name) {
       if (!usable || typeof name !== 'string' || !name) return null;
       var id = scenarioPropertyId(name);
       var rec = id ? registry.getProperty(id) : null;
       if (!rec) return null;
-      return rec.hasValue ? rec.value : rec.defaultValue;
+      var hasEff = !!(rec.hasValue || rec.hasDefault);
+      return {
+        name: name, id: id, status: rec.status, statusReason: rec.statusReason || null,
+        unit: rec.unit || null,
+        value: hasEff ? (rec.hasValue ? rec.value : rec.defaultValue) : null,
+        hasValue: hasEff,
+        usable: rec.status === 'valid' && hasEff
+      };
     }
 
     function scenarioProperties() {
@@ -1061,6 +1168,7 @@
       registerScenarios: registerScenarios,
       setScenarioValue: setScenarioValue,
       getScenarioValue: getScenarioValue,
+      getScenarioState: getScenarioState,
       scenarioProperties: scenarioProperties
     };
   }

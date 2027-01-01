@@ -135,7 +135,12 @@ registry-authoritative — sim-bar edits sync into the registry on
 the existing listeners and `refreshLiveSimNow` reads them back via
 `getScenarioValue` through strict type-validated helpers; a missing
 adapter/scenario or throwing getter falls back to the DOM value
-(failure-degraded, as slice 1 promised). Golden equivalence locked:
+(failure-degraded, as slice 1 promised). PR #41 QA (S3-01…06, §73)
+hardened the flip: registry-event subscription reflects
+programmatic writes into the widgets and re-runs the sim, refused
+edits snap back, direct registry writes harvest across
+`loadDrawing`, reads gate on status + convert units, and
+descriptors carry widget-domain constraints. Golden equivalence locked:
 registry-read params produce byte-identical sim output to the old
 DOM-literal params on the same fixture. `minorK` remains hardcoded
 0 (no UI input, unregistered — unchanged).

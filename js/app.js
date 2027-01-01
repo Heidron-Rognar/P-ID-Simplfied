@@ -317,10 +317,10 @@
    * scenario must hand back a finite number, a string scenario
    * a non-empty string — anything else is treated as absent
    * (missing is not zero, and a stale default is never invented). */
-  function scenarioNumber(name, domValue) {
+  function scenarioNumber(name, domValue, expectedUnit) {
     if (adapter && adapter.getScenarioValue) {
       try {
-        var v = adapter.getScenarioValue(name);
+        var v = adapter.getScenarioValue(name, expectedUnit || null);
         if (typeof v === 'number' && Number.isFinite(v)) return v;
       } catch (e) { /* registry path unavailable: DOM fallback below */ }
     }
@@ -330,10 +330,18 @@
     if (adapter && adapter.getScenarioValue) {
       try {
         var v = adapter.getScenarioValue(name);
-        if (typeof v === 'string' && v !== '') return v;
+        if (typeof v === 'string' && v.trim() !== '') return v.trim();
       } catch (e) { /* registry path unavailable: DOM fallback below */ }
     }
     return domValue;
+  }
+  /* Mode is an enum, not free text (S3-06): anything outside
+   * ['manual','solve'] from either source reads as manual —
+   * a bogus registry string never silently masquerades. */
+  function scenarioMode(domValue) {
+    var v = scenarioString('mode', null);
+    if (v === 'manual' || v === 'solve') return v;
+    return (domValue === 'manual' || domValue === 'solve') ? domValue : 'manual';
   }
   function refreshLiveSim() {
     if (!simLive || simRefreshQueued) return;
@@ -354,11 +362,11 @@
     });
     var system = window.PID_SIM.computeSystem(items, simElements, {
       fluidId: scenarioString('fluidId', $('sim-fluid').value),
-      temperatureC: scenarioNumber('temperatureC', +$('sim-temp').value),
-      glycolVolPct: scenarioNumber('glycolVolPct', $('sim-glycol') ? +$('sim-glycol').value : 30),
-      flowM3h: scenarioNumber('flowM3h', +$('sim-flow').value),
-      roughnessMm: scenarioNumber('roughnessMm', +$('sim-rough').value), minorK: 0,
-      solveOperatingPoint: scenarioString('mode', $('sim-mode') ? $('sim-mode').value : 'manual') === 'solve',
+      temperatureC: scenarioNumber('temperatureC', +$('sim-temp').value, '°C'),
+      glycolVolPct: scenarioNumber('glycolVolPct', $('sim-glycol') ? +$('sim-glycol').value : 30, 'vol%'),
+      flowM3h: scenarioNumber('flowM3h', +$('sim-flow').value, 'm³/h'),
+      roughnessMm: scenarioNumber('roughnessMm', +$('sim-rough').value, 'mm'), minorK: 0,
+      solveOperatingPoint: scenarioMode($('sim-mode') ? $('sim-mode').value : 'manual') === 'solve',
       bendK: scenarioNumber('bendK', $('sim-bendk') ? +$('sim-bendk').value : 0.3),
       scaleMmPerUnit: scaleDefault ? window.PID_SIM.DEFAULT_SCALE_MM_PER_UNIT : editor.scaleMmPerUnit,
       defaultDiameterMm: window.PID_SIM.DEFAULT_DIAMETER_MM
@@ -466,23 +474,98 @@
    * these registry values back (DOM fallback when the registry
    * path is unavailable/invalid). minorK is a hardcoded 0 in
    * refreshLiveSimNow (no UI input), not registered. */
-  function syncScenario(name, value) {
-    if (adapter && adapter.setScenarioValue) {
-      try { adapter.setScenarioValue(name, value); } catch (e) { /* mirror is best-effort */ }
+  /* Registry → widget reflection (slice 3 follow-up, S3-01):
+   * programmatic registry writes must show up in the sim-bar
+   * widgets + output labels, and a refused widget edit snaps
+   * back to the registry value instead of split-braining. */
+  var SCENARIO_WIDGETS = {
+    fluidId: { widget: 'sim-fluid' },
+    temperatureC: { widget: 'sim-temp', output: 'sim-temp-out', unit: '°C', format: function (v) { return v + ' °C'; } },
+    glycolVolPct: { widget: 'sim-glycol', output: 'sim-glycol-out', unit: 'vol%', format: function (v) { return v + ' vol%'; } },
+    flowM3h: { widget: 'sim-flow', output: 'sim-flow-out', unit: 'm³/h', format: function (v) { return Number(v).toLocaleString() + ' m³/h'; } },
+    roughnessMm: { widget: 'sim-rough', unit: 'mm' },
+    bendK: { widget: 'sim-bendk' },
+    mode: { widget: 'sim-mode' }
+  };
+  function reflectScenario(name) {
+    var spec = SCENARIO_WIDGETS[name];
+    if (!spec || !adapter || !adapter.getScenarioValue) return;
+    var v = null;
+    try { v = adapter.getScenarioValue(name, spec.unit || null); } catch (e) { return; }
+    if (v === null || v === undefined) return; /* nothing authoritative: leave the widget as the fallback truth */
+    if (typeof v === 'number' && !Number.isFinite(v)) return;
+    var el = $(spec.widget);
+    if (el) {
+      var sv = String(v);
+      /* Selects: only land on a real option (a converted value
+       * with no matching option would blank the widget). */
+      var isSelect = el.tagName === 'SELECT';
+      var hasOption = true;
+      if (isSelect && el.options) {
+        hasOption = false;
+        for (var oi = 0; oi < el.options.length; oi++) { if (el.options[oi].value === sv) { hasOption = true; break; } }
+      }
+      if (hasOption) el.value = sv;
     }
+    if (spec.output) {
+      var out = $(spec.output);
+      if (out) out.textContent = spec.format ? spec.format(v) : String(v);
+    }
+  }
+  function syncScenario(name, value) {
+    if (!(adapter && adapter.setScenarioValue)) return true; /* no registry: DOM stays authoritative */
+    var r = null;
+    try { r = adapter.setScenarioValue(name, value); } catch (e) { r = null; }
+    if (r && r.ok) return true;
+    /* Refused (constraint/type): snap the widget back to the
+     * registry value — never let DOM and registry disagree
+     * silently about what the sim is using (S3-04). */
+    reflectScenario(name);
+    return false;
   }
   if (adapter && adapter.registerScenarios) {
     try {
+      /* Constraints mirror the widget domains (S3-04): numeric
+       * bounds are the range/select limits in index.html; enums
+       * are the select options (fluidId includes brine/
+       * refrigerant — the registry accepts the selection and
+       * fluids.js keeps failing it explicitly, as before). */
       adapter.registerScenarios([
-        { name: 'fluidId', label: 'Working fluid', value: $('sim-fluid').value },
-        { name: 'temperatureC', label: 'Fluid temperature', unit: '°C', value: +$('sim-temp').value },
-        { name: 'glycolVolPct', label: 'Glycol concentration', unit: 'vol%', value: $('sim-glycol') ? +$('sim-glycol').value : 30 },
-        { name: 'flowM3h', label: 'Volumetric flow', unit: 'm³/h', value: +$('sim-flow').value },
-        { name: 'roughnessMm', label: 'Pipe roughness', unit: 'mm', value: +$('sim-rough').value },
-        { name: 'bendK', label: 'Route bend loss coefficient', value: $('sim-bendk') ? +$('sim-bendk').value : 0.3 },
-        { name: 'mode', label: 'Simulation mode', value: $('sim-mode') ? $('sim-mode').value : 'manual' }
+        { name: 'fluidId', label: 'Working fluid', value: $('sim-fluid').value,
+          constraints: { enum: ['water', 'ethylene-glycol', 'propylene-glycol', 'brine', 'refrigerant'] } },
+        { name: 'temperatureC', label: 'Fluid temperature', unit: '°C', value: +$('sim-temp').value,
+          constraints: { min: 0, max: 90 } },
+        { name: 'glycolVolPct', label: 'Glycol concentration', unit: 'vol%', value: $('sim-glycol') ? +$('sim-glycol').value : 30,
+          constraints: { min: 0, max: 60 } },
+        { name: 'flowM3h', label: 'Volumetric flow', unit: 'm³/h', value: +$('sim-flow').value,
+          constraints: { min: 0, max: 200 } },
+        { name: 'roughnessMm', label: 'Pipe roughness', unit: 'mm', value: +$('sim-rough').value,
+          constraints: { gte: 0 } },
+        { name: 'bendK', label: 'Route bend loss coefficient', value: $('sim-bendk') ? +$('sim-bendk').value : 0.3,
+          constraints: { gte: 0 } },
+        { name: 'mode', label: 'Simulation mode', value: $('sim-mode') ? $('sim-mode').value : 'manual',
+          constraints: { enum: ['manual', 'solve'] } }
       ]);
     } catch (e) { /* scenario registration is best-effort; refreshLiveSimNow keeps its DOM fallback */ }
+  }
+  /* Reactivity (S3-01): any scenario write path — widget sync,
+   * programmatic setScenarioValue, direct registry writes —
+   * reflects into the sim-bar widgets and re-runs the live sim.
+   * Registry events dispatch after state settles, and widget
+   * reflection fires no input events, so this cannot loop.
+   * Progressive enhancement: without a subscribable registry
+   * the widget listeners below still drive everything. */
+  if (adapter && adapter.registry && typeof adapter.registry.subscribe === 'function' && adapter.parseScenarioPropertyId) {
+    try {
+      adapter.registry.subscribe(function (evt) {
+        if (!evt || typeof evt.id !== 'string') return;
+        var parsed = null;
+        try { parsed = adapter.parseScenarioPropertyId(evt.id); } catch (e) { return; }
+        if (!parsed || !SCENARIO_WIDGETS[parsed.name]) return;
+        reflectScenario(parsed.name);
+        refreshLiveSim();
+      });
+    } catch (e) { /* subscription unavailable: widget listeners remain authoritative */ }
   }
   $('sim-temp').addEventListener('input', function (e) {
     $('sim-temp-out').textContent = e.target.value + ' °C';

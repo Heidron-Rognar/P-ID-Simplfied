@@ -4766,8 +4766,8 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v6/.test(idx70) && /js\/app\.js\?v=20270101-p4-v5/.test(idx70) &&
-  /js\/sim\.js\?v=20270101-qa-v2/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v7/.test(idx70) && /js\/app\.js\?v=20270101-p4-v6/.test(idx70) &&
+  /js\/sim\.js\?v=20270101-qa-v3/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
   !/parseFloat\(row\.querySelector/.test(appSrc70),
@@ -4846,14 +4846,143 @@ ok(sysReg72.ok && sysDom72.ok && JSON.stringify(sysReg72.pipe) === JSON.stringif
   scenNum72('flowM3h', 10) === 10,
   'registry-read sim params are golden-identical to DOM params; registry writes drive the sim; missing scenario falls back (slice 3 lock)');
 var appSrc72 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/function scenarioNumber\(name, domValue\)/.test(appSrc72) && /function scenarioString\(name, domValue\)/.test(appSrc72) &&
-  /typeof v === 'number' && Number\.isFinite\(v\)/.test(appSrc72) && /typeof v === 'string' && v !== ''/.test(appSrc72) &&
+ok(/function scenarioNumber\(name, domValue, expectedUnit\)/.test(appSrc72) && /function scenarioString\(name, domValue\)/.test(appSrc72) &&
+  /typeof v === 'number' && Number\.isFinite\(v\)/.test(appSrc72) && /typeof v === 'string' && v\.trim\(\) !== ''/.test(appSrc72) &&
   /fluidId: scenarioString\('fluidId'/.test(appSrc72) && /temperatureC: scenarioNumber\('temperatureC'/.test(appSrc72) &&
   /glycolVolPct: scenarioNumber\('glycolVolPct'/.test(appSrc72) && /flowM3h: scenarioNumber\('flowM3h'/.test(appSrc72) &&
   /roughnessMm: scenarioNumber\('roughnessMm'/.test(appSrc72) && /bendK: scenarioNumber\('bendK'/.test(appSrc72) &&
-  /solveOperatingPoint: scenarioString\('mode'/.test(appSrc72) &&
+  /solveOperatingPoint: scenarioMode\(/.test(appSrc72) && /temperatureC.*'°C'\)/.test(appSrc72) &&
   !/fluidId: \$\('sim-fluid'\)\.value, temperatureC:/.test(appSrc72),
   'refreshLiveSimNow reads all seven scenario params through validated registry helpers with DOM fallback (slice 3 wiring lock)');
+
+/* §73 PR #41 QA findings S3-01..07 (Gemini changes-requested):
+ * registry writes harvest across loadDrawing, unit/status-aware
+ * scenario reads, declared scenario constraints + stated-params
+ * validation in sim, widget reflection wiring (source-locked,
+ * shell is a DOM IIFE), and all-seven-scenario drive coverage. */
+var ad73a = ADAPTER.createAdapter();
+ad73a.registerScenarios([{ name: 'flowM3h', label: 'Flow', unit: 'm³/h', value: 10 }]);
+ad73a.registry.setValue('scenario:flowM3h', 25);
+ad73a.registry.registerProperty({ id: 'scenario:extraQ', classification: 'input', dataType: 'number', value: 7 });
+ad73a.loadDrawing({ drawingId: 'drawing-s3a', elements: [], portsFor: function () { return []; } });
+var scenEvents73 = [];
+ad73a.registry.subscribe(function (evt) { scenEvents73.push(evt); });
+ad73a.setScenarioValue('flowM3h', 30);
+ok(ad73a.getScenarioValue('flowM3h') === 25 + 5 && ad73a.getScenarioValue('extraQ') === 7 &&
+  scenEvents73.some(function (e) { return e.type === 'value' && e.id === 'scenario:flowM3h'; }),
+  'direct registry scenario writes survive loadDrawing (harvest); value events fire for shell reactivity (S3-01 lock)');
+var ad73b = ADAPTER.createAdapter();
+ad73b.registerScenarios([{ name: 'temperatureC', label: 'Temp', unit: 'K', value: 293.15 },
+  { name: 'flowM3h', label: 'Flow', unit: 'kPa', value: 100 }]);
+var tempState73 = ad73b.getScenarioState('temperatureC');
+var convTemp73 = ad73b.getScenarioValue('temperatureC', '°C');
+var rawTemp73 = ad73b.getScenarioValue('temperatureC');
+var incompat73 = ad73b.getScenarioValue('flowM3h', 'm³/h');
+ad73b.registry.setStatus('scenario:temperatureC', 'error', 'probe failed');
+ok(convTemp73 === 20 && rawTemp73 === 293.15 && incompat73 === null &&
+  tempState73 !== null && tempState73.unit === 'K' && tempState73.usable === true &&
+  ad73b.getScenarioValue('temperatureC', '°C') === null && ad73b.getScenarioState('temperatureC').status === 'error',
+  'scenario reads convert units, refuse incompatible dimensions, and gate on valid status (S3-02/S3-03 lock)');
+var ad73c = ADAPTER.createAdapter();
+ad73c.registerScenarios([
+  { name: 'fluidId', value: 'water', constraints: { enum: ['water', 'ethylene-glycol', 'propylene-glycol', 'brine', 'refrigerant'] } },
+  { name: 'temperatureC', unit: '°C', value: 20, constraints: { min: 0, max: 90 } },
+  { name: 'glycolVolPct', unit: 'vol%', value: 30, constraints: { min: 0, max: 60 } },
+  { name: 'flowM3h', unit: 'm³/h', value: 10, constraints: { min: 0, max: 200 } },
+  { name: 'roughnessMm', unit: 'mm', value: 0.045, constraints: { gte: 0 } },
+  { name: 'bendK', value: 0.3, constraints: { gte: 0 } },
+  { name: 'mode', value: 'manual', constraints: { enum: ['manual', 'solve'] } }]);
+var roughBad73 = SIM.computeSystem([], [], { fluidId: 'water', temperatureC: 20, flowM3h: 10, roughnessMm: -1 });
+var roughOk73 = SIM.computeConnections([], { fluidId: 'water', temperatureC: 20, flowM3h: 10, roughnessMm: 0.045 });
+ok(ad73c.setScenarioValue('flowM3h', -50).ok === false && ad73c.setScenarioValue('flowM3h', 201).ok === false &&
+  ad73c.setScenarioValue('bendK', -99).ok === false && ad73c.setScenarioValue('roughnessMm', -1).ok === false &&
+  ad73c.setScenarioValue('temperatureC', 91).ok === false && ad73c.setScenarioValue('glycolVolPct', 61).ok === false &&
+  ad73c.setScenarioValue('mode', 'bogus').ok === false && ad73c.setScenarioValue('fluidId', '   ').ok === false &&
+  ad73c.setScenarioValue('fluidId', 'brine').ok === true && ad73c.getScenarioValue('flowM3h') === 10 &&
+  roughBad73.ok === false && /roughnessMm/.test(roughBad73.error) && roughOk73.ok === true,
+  'declared scenario constraints refuse out-of-domain writes and leave values intact; stated roughnessMm validates upfront in sim (S3-04 lock)');
+function scenNum73(ad, n, d, u) {
+  try { var v = ad.getScenarioValue(n, u || null); if (typeof v === 'number' && Number.isFinite(v)) return v; } catch (e) { /* fallback */ }
+  return d;
+}
+function scenStr73(ad, n, d) {
+  try { var v = ad.getScenarioValue(n); if (typeof v === 'string' && v.trim() !== '') return v.trim(); } catch (e) { /* fallback */ }
+  return d;
+}
+function scenMode73(ad, d) {
+  var v = scenStr73(ad, 'mode', null);
+  if (v === 'manual' || v === 'solve') return v;
+  return (d === 'manual' || d === 'solve') ? d : 'manual';
+}
+function params73(ad) {
+  return { fluidId: scenStr73(ad, 'fluidId', 'water'), temperatureC: scenNum73(ad, 'temperatureC', 20, '°C'),
+    glycolVolPct: scenNum73(ad, 'glycolVolPct', 30, 'vol%'), flowM3h: scenNum73(ad, 'flowM3h', 10, 'm³/h'),
+    roughnessMm: scenNum73(ad, 'roughnessMm', 0.045, 'mm'), minorK: 0,
+    solveOperatingPoint: scenMode73(ad, 'manual') === 'solve', bendK: scenNum73(ad, 'bendK', 0.3, null),
+    scaleMmPerUnit: 10, defaultDiameterMm: 50 };
+}
+ad73c.setScenarioValue('fluidId', 'water'); /* brine acceptance above leaves the sim honestly failing; reset for the drive checks */
+var base73 = SIM.computeSystem(items72, els72, params73(ad73c));
+ad73c.setScenarioValue('fluidId', 'ethylene-glycol');
+var eg73 = SIM.computeSystem(items72, els72, params73(ad73c));
+var dpEg3073 = eg73.pipe.totalPressureDropPa;
+ad73c.setScenarioValue('glycolVolPct', 0);
+var dpEg073 = SIM.computeSystem(items72, els72, params73(ad73c)).pipe.totalPressureDropPa;
+ad73c.setScenarioValue('fluidId', 'water'); ad73c.setScenarioValue('glycolVolPct', 30);
+ad73c.setScenarioValue('temperatureC', 40);
+var temp73 = SIM.computeSystem(items72, els72, params73(ad73c));
+ad73c.setScenarioValue('temperatureC', 20);
+ad73c.setScenarioValue('flowM3h', 25);
+var flow73 = SIM.computeSystem(items72, els72, params73(ad73c));
+ad73c.setScenarioValue('flowM3h', 10);
+ad73c.setScenarioValue('roughnessMm', 0.26);
+var rough73 = SIM.computeSystem(items72, els72, params73(ad73c));
+ad73c.setScenarioValue('roughnessMm', 0.045);
+var bentItems73 = [{ id: 'b1', sizeDN: 'DN50', floating: false, fromEl: 'el1', fromPort: 'discharge',
+  toEl: 'el2', toPort: 'suction', points: [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 500 }] }];
+var els73b = [{ uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1' }, { uid: 'el2', symbolId: 'chiller', tag: 'CH' }];
+ad73c.setScenarioValue('bendK', 0);
+var bend0_73 = SIM.computeSystem(bentItems73, els73b, params73(ad73c));
+ad73c.setScenarioValue('bendK', 1.5);
+var bend1573 = SIM.computeSystem(bentItems73, els73b, params73(ad73c));
+ad73c.setScenarioValue('bendK', 0.3);
+ad73c.setScenarioValue('mode', 'solve');
+var solve73 = SIM.computeSystem(parItems61, parEls61,
+  Object.assign({}, topoBase12, { solveOperatingPoint: scenMode73(ad73c, 'manual') === 'solve' }));
+var modeBogus73 = ad73c.setScenarioValue('mode', 'bogus');
+var modeFallback73 = scenMode73(ad73c, 'manual');
+var ad73d = ADAPTER.createAdapter();
+ad73d.registerScenarios([{ name: 'mode', value: 'bogus' }]);
+ad73c.setScenarioValue('mode', 'manual');
+ad73c.setScenarioValue('flowM3h', 33);
+ad73c.loadDrawing({ drawingId: 'drawing-s3c', elements: [], portsFor: function () { return []; } });
+var afterLoad73 = SIM.computeSystem(items72, els72, params73(ad73c));
+ok(base73.ok && eg73.pipe.fluid.fluidId === 'ethylene-glycol' && dpEg3073 !== dpEg073 &&
+  temp73.pipe.fluid.temperatureC === 40 && flow73.pipe.flowM3h === 25 &&
+  rough73.pipe.totalPressureDropPa !== base73.pipe.totalPressureDropPa &&
+  bend0_73.pipe.totalPressureDropPa !== bend1573.pipe.totalPressureDropPa &&
+  solve73.operatingPoint && solve73.operatingPoint.solved === true &&
+  modeBogus73.ok === false && modeFallback73 === 'solve' &&
+  scenMode73(ad73d, 'solve') === 'solve' && scenMode73(ad73d, 'manual') === 'manual',
+  'all seven scenarios drive computeSystem through the registry (fluid/temp/glycol/flow/roughness/bendK/mode) (S3-06/S3-07 lock)');
+var origGet73 = ad73c.getScenarioValue;
+ad73c.getScenarioValue = function () { throw new Error('hostile getter'); };
+var hostileFallback73 = scenNum73(ad73c, 'flowM3h', 10, 'm³/h') === 10 && scenStr73(ad73c, 'fluidId', 'water') === 'water';
+ad73c.getScenarioValue = origGet73;
+ok(hostileFallback73 && ad73c.setScenarioValue('flowM3h', NaN).ok === false &&
+  ad73c.setScenarioValue('flowM3h', Infinity).ok === false &&
+  afterLoad73.ok && afterLoad73.pipe.flowM3h === 33 &&
+  scenStr73(ad73c, 'fluidId', 'water') === 'water',
+  'throwing getters and non-finite writes fall back/refuse cleanly; scenarios survive loadDrawing into computeSystem (S3-05/S3-07 lock)');
+var appSrc73 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(/adapter\.registry\.subscribe\(function \(evt\)/.test(appSrc73) &&
+  /SCENARIO_WIDGETS\[parsed\.name\]/.test(appSrc73) && /reflectScenario\(parsed\.name\)/.test(appSrc73) &&
+  /refreshLiveSim\(\);\s*\}\);/.test(appSrc73) && /function reflectScenario\(name\)/.test(appSrc73) &&
+  /reflectScenario\(name\);/.test(appSrc73) &&
+  /constraints: \{ enum: \['water', 'ethylene-glycol', 'propylene-glycol', 'brine', 'refrigerant'\] \}/.test(appSrc73) &&
+  /constraints: \{ min: 0, max: 200 \}/.test(appSrc73) && /constraints: \{ enum: \['manual', 'solve'\] \}/.test(appSrc73) &&
+  /function scenarioMode\(domValue\)/.test(appSrc73),
+  'shell subscribes to scenario registry events, reflects widgets, snaps back refusals, and declares descriptor constraints (S3-01/S3-04 wiring lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
