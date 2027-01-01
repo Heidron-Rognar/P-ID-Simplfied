@@ -1100,6 +1100,17 @@ boiling for liquid calls). Refrigerants have no table fallback —
 CoolProp-only, failing honestly when unavailable. The generic
 `refrigerant` fluid id is retired (a saved drawing naming it now
 fails as an unknown fluid rather than silently defaulting).
+*QA5 audit note (2027-01-01, §89 locks P14-01…P14-04):* external
+audit of PR #48 found the Tsat guard silently bypassed for
+R410A/R407C at ≤15 kPa — pseudo-pure blends return `Infinity`
+for Tsat(P,Q=0) there while `PropsSI(T,P)` returns the vapor
+root (ρ≈0.3 kg/m³). When Tsat is unavailable the guard now
+decides by CoolProp's Phase index (probed: 0 liquid, 1
+supercritical, 2 gas above Tc, 5 vapor), cross-checked by
+Psat(T); only a verified liquid root proceeds, and `state()`
+classifies gas/supercritical from the same index. Refrigerant
+±0.5 K deadband now errors explicitly as near-saturation
+instead of implying CoolProp failed to load.
 
 ## A50. Phase 6 direction — OpenModelica importation for long-duration duty studies (2027-01-01)
 

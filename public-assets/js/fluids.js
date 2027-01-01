@@ -419,7 +419,36 @@
       try { var tv = M.PropsSI('T', 'P', P, 'Q', 0, fluid.coolpropName); if (typeof tv === 'number' && Number.isFinite(tv)) Tsat = tv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); Tsat = null; }
       if (Tsat !== null) {
         if (TK > Tsat + 0.5) return { ok: false, error: fluid.name + ' at ' + tempC + ' °C and ' + Math.round(P) + ' Pa is above its saturation temperature (' + (Tsat - 273.15).toFixed(1) + ' °C at this pressure) — boiling/vapor, no liquid properties. Raise the pressure or lower the temperature.' };
-        if (TK > Tsat - 0.5) return null;
+        if (TK > Tsat - 0.5) {
+          /* QA5 (P14-02): refrigerants have no table to defer to —
+           * say near-saturation explicitly instead of falling
+           * through to the misleading "CoolProp is not loaded"
+           * error. Water keeps deferring to its table. */
+          if (fluid.id !== 'water') return { ok: false, error: fluid.name + ' at ' + tempC + ' °C and ' + Math.round(P) + ' Pa is within 0.5 K of its saturation temperature (' + (Tsat - 273.15).toFixed(1) + ' °C at this pressure) — the (T,P) flash root is ambiguous there and no table fallback exists for this fluid, so no properties are returned. Move the temperature or pressure slightly off saturation.' };
+          return null;
+        }
+      } else {
+        /* QA5 (P14-01): Tsat(P,Q=0) is unavailable for pseudo-pure
+         * blends at low pressure (probed: R410A/R407C return
+         * Infinity at ≤15 kPa while PropsSI(T,P) happily returns
+         * the VAPOR root — density ~0.3 kg/m³ as "liquid"). Decide
+         * by CoolProp's Phase index instead (probed mapping:
+         * 0 liquid, 1 supercritical, 2 gas above Tc, 5 vapor);
+         * if Phase is unavailable in this build, cross-check
+         * Psat(T). Only a verified liquid root proceeds. */
+        var phaseCp = null;
+        try { var pv = M.PropsSI('Phase', 'T', TK, 'P', P, fluid.coolpropName); if (typeof pv === 'number' && Number.isFinite(pv)) phaseCp = pv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); phaseCp = null; }
+        if (phaseCp !== null) {
+          if (phaseCp !== 0) return { ok: false, error: fluid.name + ' at ' + tempC + ' °C and ' + Math.round(P) + ' Pa is a ' + (phaseCp === 1 ? 'supercritical fluid' : 'gas/vapor, not liquid') + ' (CoolProp phase index ' + Math.round(phaseCp) + '; saturation temperature unavailable at this pressure) — no liquid properties. Raise the pressure or lower the temperature.' };
+        } else {
+          var Psat = null;
+          try { var qv = M.PropsSI('P', 'T', TK, 'Q', 0, fluid.coolpropName); if (typeof qv === 'number' && Number.isFinite(qv)) Psat = qv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); Psat = null; }
+          if (Psat !== null) {
+            if (P < Psat) return { ok: false, error: fluid.name + ' at ' + tempC + ' °C and ' + Math.round(P) + ' Pa is above its saturation pressure (' + Math.round(Psat) + ' Pa at ' + tempC + ' °C) — boiling/vapor, no liquid properties. Raise the pressure or lower the temperature.' };
+          } else if (fluid.id !== 'water') {
+            return { ok: false, error: fluid.name + ' liquid state could not be verified at ' + tempC + ' °C and ' + Math.round(P) + ' Pa (saturation/phase probes unavailable in the loaded CoolProp build) — no properties returned rather than risk vapor values. No substitute fluid properties were used.' };
+          } /* water: both probes unavailable -> propsI below, as before (table semantics own the edge) */
+        }
       }
       var d = propsI('Dmass', fluid.coolpropName), mu = propsI('V', fluid.coolpropName), c = propsI('CPMASS', fluid.coolpropName);
       if (d === null || mu === null || c === null) return null;
@@ -613,8 +642,11 @@
    * tables cannot supply h/s/phase, so an unloaded CoolProp fails
    * honestly here. Phase label: Q() in [0,1] -> 'two-phase'; otherwise
    * the single-phase side is decided against Tsat(P) ('liquid' /
-   * 'gas' / 'near-saturation' within 0.5 K / 'single-phase' when Tsat
-   * is unavailable). Probed glue quirks (2027-01-01): phase() returns
+   * 'gas' / 'near-saturation' within 0.5 K; when Tsat is unavailable
+   * — low-pressure blends — by CoolProp's Phase index: 'liquid' /
+   * 'supercritical' / 'gas', QA5 P14-03; 'single-phase' only when
+   * both probes are unavailable in the loaded build). Probed glue
+   * quirks (2027-01-01): phase() returns
    * an empty object and first/second_partial_deriv throw in embind
    * enum marshalling — derivatives are therefore NOT exposed yet
    * rather than faked. Glycol states ride INCOMP at the same mass
@@ -702,6 +734,15 @@
         var Tsat = null;
         try { var tv = M.PropsSI('T', 'P', Pactual, 'Q', 0, fluidName); if (typeof tv === 'number' && Number.isFinite(tv)) Tsat = tv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); Tsat = null; }
         if (Tsat !== null) phaseLabel = (Tactual < Tsat - 0.5) ? 'liquid' : (Tactual > Tsat + 0.5 ? 'gas' : 'near-saturation');
+        else {
+          /* QA5 (P14-03): Tsat(P) unavailable (low-pressure blends
+           * probe Infinity) — classify by CoolProp's Phase index
+           * (probed: 0 liquid, 1 supercritical, 2 gas above Tc,
+           * 5 vapor) instead of the meaningless 'single-phase'. */
+          var phaseCp = null;
+          try { var pv = M.PropsSI('Phase', 'T', Tactual, 'P', Pactual, fluidName); if (typeof pv === 'number' && Number.isFinite(pv)) phaseCp = pv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); phaseCp = null; }
+          if (phaseCp !== null) phaseLabel = (phaseCp === 0) ? 'liquid' : (phaseCp === 1 ? 'supercritical' : 'gas');
+        }
       }
       var Tc = out('T_critical');
       var mm = out('molar_mass');

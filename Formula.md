@@ -552,7 +552,15 @@ the glide span rejects as boiling for liquid calls). Fluids
 absent from the JS wrapper subset (R744/CO2, R1336mzz(Z), R407F,
 R422D, R438A, R448A, R449A, R450A, R452A, R513A) are deliberately
 unregistered. Refrigerants have no table fallback: CoolProp-only,
-honest failure otherwise.
+honest failure otherwise. *QA5 addendum (2027-01-01, §89
+P14-01…P14-03):* when Tsat(P) is unavailable (probed: R410A/
+R407C at ≤15 kPa return `Infinity` for the Q=0 solve) the guard
+decides by CoolProp's Phase index (0 liquid, 1 supercritical,
+2 gas above Tc, 5 vapor), cross-checked by Psat(T) — only a
+verified liquid root is served; `state()` uses the same index
+for gas/supercritical classification. The refrigerant ±0.5 K
+deadband errors explicitly as near-saturation (no table exists
+to defer to).
 
 ## F21. Site pressure from elevation — ISA barometric formula (Phase 5 slice 2b)
 

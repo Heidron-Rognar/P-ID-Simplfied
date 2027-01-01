@@ -152,7 +152,7 @@
           <option value="1.5">Threaded 90° · K 1.5/bend</option>
         </select>
       </label>
-      <span id="sim-readout" role="status">Live sim off. Draw pipes (add DN tags with the DN tool for real diameters), then press ▶ Live sim. Fluid properties come from CoolProp when loaded (Melinder/saturation tables as fallback) at the stated system pressure — sea level 101.325 kPa by default; set Pressure/Elevation for altitude sites. Generic brine/refrigerant selections need a specific CoolProp fluid and fail explicitly until registered.</span>
+      <span id="sim-readout" role="status">Live sim off. Draw pipes (add DN tags with the DN tool for real diameters), then press ▶ Live sim. Fluid properties come from CoolProp when loaded (Melinder/saturation tables as fallback) at the stated system pressure — sea level 101.325 kPa by default; set Pressure/Elevation for altitude sites. Brine is not yet registered and fails explicitly; registered refrigerants are served by CoolProp HEOS when loaded (no table fallback — they fail explicitly until the WASM lands).</span>
     </div>
     <footer class="statusbar">
       <span id="status-msg">Ready.</span>
@@ -176,7 +176,7 @@
 <script src="js/editor.js?v=20261231-p4-v2"></script>
 <script src="js/calc.js?v=20261231-qa-v1"></script>
 <script src="js/psychrolib.js?v=20270101-p5-v2"></script>
-<script src="js/fluids.js?v=20270101-p5-v5"></script>
+<script src="js/fluids.js?v=20270101-p5-v6"></script>
 <script src="js/equipment.js?v=20270101-qa-v2"></script>
 <script src="js/sim.js?v=20270101-qa-v4"></script>
 <script src="js/deps.js?v=20270101-qa-v2"></script>

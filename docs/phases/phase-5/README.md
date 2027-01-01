@@ -1,6 +1,6 @@
 # Phase 5 — Engineering (HVAC) calculation modules
 
-**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84), QA round 3 landed 2027-01-01 (§85 — Gemini external-audit fixes P10-01…P10-10), QA round 4 landed 2027-01-01 (§86 — Gemini re-audit fixes P11-01…P11-06); slice 3 decision: INCOMP build swap evaluated against genuine official 8.2.0 artifacts and rejected on evidence — no code change (§87 P12-01); slice 4 landed 2027-01-01 (15 refrigerant registrations, §88 P13-01…P13-06; suite 736/0).** No HVAC relationships in the engine
+**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84), QA round 3 landed 2027-01-01 (§85 — Gemini external-audit fixes P10-01…P10-10), QA round 4 landed 2027-01-01 (§86 — Gemini re-audit fixes P11-01…P11-06); slice 3 decision: INCOMP build swap evaluated against genuine official 8.2.0 artifacts and rejected on evidence — no code change (§87 P12-01); slice 4 landed 2027-01-01 (15 refrigerant registrations, §88 P13-01…P13-06); QA5 audit fixes on PR #48 (§89 P14-01…P14-04; suite 743/0).** No HVAC relationships in the engine
 core (plan §9) — engineering modules register properties/calculations
 with the Phase 1 registry via the Phase 3 scheduler.
 
@@ -80,6 +80,22 @@ fluids (blends: bubble point); refrigerants have no table
 fallback — CoolProp-only with honest failure. Generic
 `refrigerant` id retired; sim-bar gains a Refrigerants optgroup;
 registry enum extended. Locks §88 (P13-01…P13-06).
+
+**QA5 audit fixes on PR #48 (2027-01-01; §89 P14-01…P14-04):**
+external audit reproduced 1 HIGH + 1 MEDIUM + 1 LOW. HIGH: at
+≤15 kPa the Tsat(P,Q=0) solve returns `Infinity` for R410A/R407C
+while `PropsSI(T,P)` returns the vapor root (ρ≈0.3 kg/m³,
+previously served as liquid `ok:true`, and `state()` labelled
+it `'single-phase'`). The guard now falls back to CoolProp's
+Phase index (probed mapping 0 liquid / 1 supercritical / 2
+gas-above-Tc / 5 vapor) and a Psat(T) cross-check whenever Tsat
+is unavailable; `state()` classifies gas/supercritical from the
+same index. MEDIUM: the refrigerant ±0.5 K deadband fell
+through to a false "CoolProp is not loaded" error — now an
+explicit near-saturation error (water still defers to its
+table). LOW: stale idle-readout copy corrected (brine pending;
+refrigerants registered). Real-WASM repros from the audit all
+now reject/classify correctly; suite 743/0.
 
 Watch-outs inherited from Phase 1:
 - Dimension *semantics* are the module's responsibility: distinct
