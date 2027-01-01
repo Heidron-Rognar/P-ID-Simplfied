@@ -921,3 +921,32 @@ drift an unedited paired input by ~1e-7 on re-save — both below
 any engineering significance. The dimension input's `min` is
 unit-aware (0.01 mm expressed in the display unit) and the
 toggle re-guards on engine availability.
+
+## A49. Phase 5 sourcing decision — import authoritative libraries, tables as fallback (2027-01-01)
+
+Decided with the project owner during Phase 4 close-out: fluid and
+psychrometric properties come from *imported authoritative
+implementations*, not hand-transcribed local engines.
+(1) *CoolProp*: vendor the official JavaScript build
+(`coolprop.js` + `coolprop.wasm`, ~10.4 MB total, MIT) obtained
+from coolprop.org, self-hosted under `public-assets/` with the
+wasm served as `application/wasm`; registered as the rank-0
+backend in `js/fluids.js` (per A8's ladder), lazy-loaded behind a
+prefetch cache with the existing Melinder/saturation tables as
+rank-100 fallback (never a rival engine, never water substituted
+for another fluid). This gives exact CoolProp values for every
+fluid in the build at any (T, P) — the browser runs the same
+library a Python server would. (2) *PsychroLib*: vendor the
+official JavaScript implementation from
+`psychrometrics/psychrolib` (MIT; cite the DOI of the pinned
+version), wrapped as its own module — NOT the third-party npm
+copy. Its ASHRAE formulas take barometric pressure as an explicit
+input, so room design is altitude-correct by construction (a
+sea-level chart is not). (3) *Pressure becomes a real input*:
+fluid properties are evaluated at actual system pressure,
+retiring A8's pressure-neglect for backends that support it.
+Rationale: imported implementations are upstream-tested at
+standard-grade accuracy; hand transcription earns the same trust
+only through digit-for-digit validation effort (the glycol
+precedent) and then drifts. Local code remains fallback and
+validation cross-checks, never the primary source of truth.
