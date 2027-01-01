@@ -166,20 +166,26 @@ two-phase flow; transients; air-side ducts (different branch law —
 later stage); vapour-compression cycles; OpenModelica (Phase 6);
 any change to fluids property models (`js/fluids.js` untouched).
 
-## 6. Owner decisions needed before C1 builds
+## 6. Owner decisions — CONFIRMED 2027-01-01
 
-- **D1 — Circuit identity:** auto-detected connected components
-  (recommended: zero new drawing semantics) vs user-grouped loops.
-- **D2 — Default boundary:** pump-solve when a pump is present, else
-  stated flow (recommended, matches today's behaviour) vs always
-  stated flow.
-- **D3 — C2 parameter UI:** per-circuit params accepted by the engine
-  in C2; editing UI deferred to C3 (recommended) vs editing in C2.
-- **D4 — Vocabulary:** use **circuit** in code/API/reasons; UI label
-  "Loop" acceptable. (One term in reasons to avoid lock churn.)
-- **D5 — Shim fidelity:** bit-identical single-circuit results
-  through the shim (recommended; goldens already pin current
-  numbers) vs tolerance-identical.
+- **D1 — Circuit identity: CONFIRMED (auto components).** A loop is
+  whatever is disconnected: each connected pipe component is its own
+  circuit and is live-simulated — e.g. elements connected through a
+  chiller form another circuit with its own state, solved alongside
+  the first. No user grouping.
+- **D2 — Default boundary: CONFIRMED (recommended).** Pump-solve
+  when the circuit contains a pump, else stated flow.
+- **D3 — C2 parameter UI: CONFIRMED (recommended).** Engine accepts
+  per-circuit params in C2; editing UI in C3.
+- **D4 — Vocabulary: CONFIRMED (recommended).** "Circuit" in
+  code/API/reasons; "Loop" in UI labels.
+- **D5 — Shim fidelity: CONFIRMED (recommended).** Bit-identical
+  single-circuit results through the shim; any intentional numeric
+  change needs its own golden justification.
+
+Open inside C1 (not owner decisions): the arbitrary-junction K rule
+(§7) — element-supplied K with tee presets, explicit refusal
+otherwise, to be locked in C1 tests.
 
 ## 7. Risks
 
