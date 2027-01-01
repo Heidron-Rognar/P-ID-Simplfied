@@ -1145,6 +1145,15 @@ recovery, critical-point honesty, and a real drawn pipe through
 `sim.js`. Core physics cross-checks in the audit (Darcy–
 Weisbach vs hand calc ≤1e-10 Pa, Antoine ≤0.13 K, ISA, Melinder
 anchors) verified exact.
+*QA8 note (2027-01-01, §93 locks P18-01…P18-04):* re-audit
+follow-ups — smoke assertions pinned to hand-computed anchors;
+triple-point refusal made consistent across backends (water
+only, toFixed(1) wording); bugs.md backfilled (QA7-01…03,
+QA8-01). The water ±0.5 K saturation-deadband deferral to the
+liquid table (including the vapor-side edge, so 100 °C/1 atm
+stays table-served; hard rejection only above Tsat+0.5 K) was
+explicitly re-confirmed as the intended QA2 trade-off — a
+documented decision, not an oversight.
 
 ## A50. Phase 6 direction — OpenModelica importation for long-duration duty studies (2027-01-01)
 

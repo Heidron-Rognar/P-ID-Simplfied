@@ -8,7 +8,8 @@
     "start": "node server.js",
     "build": "node -e \"console.log('Static site ready')\"",
     "lint": "node tests/test-logic.js",
-    "test": "node tests/test-logic.js"
+    "test": "node tests/test-logic.js",
+    "test:smoke": "node tests/smoke-wasm.mjs"
   },
   "dependencies": {
     "express": "^4.21.2"

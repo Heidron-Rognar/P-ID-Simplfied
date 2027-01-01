@@ -56,6 +56,8 @@ for (const id of refrigIds) {
   if (!(liq.ok && liq.densityKgM3 > 100 && liq.dynamicViscosityPaS > 0 && liq.cpJkgK > 0)) sweepBad.push(id + ':liq');
   const vap = F.properties(id, { temperatureC: 20, pressurePa: 10000 });
   if (vap.ok !== false) sweepBad.push(id + ':vap');
+  const vap90 = F.properties(id, { temperatureC: 20, pressurePa: psat * 0.9 });
+  if (vap90.ok !== false) sweepBad.push(id + ':vap90'); /* QA8: bracket just below Psat catches guard drift */
 }
 chk('all 15 refrigerants liquid@1.5xPsat + vapor@10kPa rejected (' + refrigIds.length + ' fluids)',
   refrigIds.length === 15 && sweepBad.length === 0, sweepBad.join(',') || 'clean');
@@ -79,8 +81,9 @@ chk('state() Phase-1 label', stSup.ok && stSup.phase === 'supercritical', stSup.
 
 /* QA7 replay: exact critical point labels critical-point, nulls cp. */
 const stCrit = F.state('water', { temperatureC: 373.946, pressurePa: 22064000 });
-chk('state() critical point honest (label + cp null)', stCrit.ok && stCrit.phase === 'critical-point' &&
-  stCrit.cpJkgK === null && stCrit.cvJkgK === null,
+chk('state() critical point honest (label + cp/cv/mu/k/Pr null)', stCrit.ok && stCrit.phase === 'critical-point' &&
+  stCrit.cpJkgK === null && stCrit.cvJkgK === null && stCrit.dynamicViscosityPaS === null &&
+  stCrit.thermalConductivityWmK === null && stCrit.prandtl === null,
   'phase=' + stCrit.phase + ' cp=' + stCrit.cpJkgK);
 
 /* QA5 MEDIUM replay: explicit near-saturation deadband error. */
@@ -124,14 +127,26 @@ chk('airProperties PsychroLib + HAPropsSI cross-check agree <1%',
   Math.abs(air.coolpropCrossCheck.humidityRatioKgKg - air.humidityRatioKgKg) / air.humidityRatioKgKg < 0.01 &&
   Math.abs(air.coolpropCrossCheck.enthalpyJkg - air.enthalpyJkg) / air.enthalpyJkg < 0.01,
   air.ok ? ('W=' + air.humidityRatioKgKg.toFixed(6) + ' Wx=' + (air.coolpropCrossCheck && air.coolpropCrossCheck.humidityRatioKgKg.toFixed(6))) : air.error);
+const airAlt = F.airProperties({ temperatureC: 24, relativeHumidity: 0.5, pressurePa: 54020 });
+chk('airProperties at 5000m pressure (54020 Pa) cross-checks',
+  airAlt.ok === true && airAlt.coolpropCrossCheck !== null &&
+  Math.abs(airAlt.coolpropCrossCheck.humidityRatioKgKg - airAlt.humidityRatioKgKg) / airAlt.humidityRatioKgKg < 0.01,
+  airAlt.ok ? ('W=' + airAlt.humidityRatioKgKg.toFixed(6)) : airAlt.error);
 
 /* Sim integration with a real drawn pipe (not an empty drawing). */
 const sr = sim.computeConnections(
   [{ id: 'c1', sizeDN: 'DN50', floating: false, points: [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 500 }] }],
   { fluidId: 'r134a', temperatureC: 20, pressurePa: 857610, flowM3h: 10, roughnessMm: 0.045, minorK: 0, bendK: 0.3, scaleMmPerUnit: 10, defaultDiameterMm: 50 });
-chk('sim.js real-pipe R134a integration', sr.ok === true && sr.fluid.backend === 'coolprop' &&
-  near(sr.fluid.densityKgM3, 1226.905, 0.05) && sr.results[0].pressureDropPa > 0,
-  sr.ok ? ('dp=' + sr.results[0].pressureDropPa.toFixed(1) + ' Pa') : sr.error);
+/* QA8: pinned to independently hand-computed anchors (audit-verified:
+ * dp 5242.395 Pa, v 1.415 m/s, Re 416417, f 0.01985) — a bare >0 check
+ * would pass a 10x unit error. */
+chk('sim.js real-pipe R134a pinned anchors', sr.ok === true && sr.fluid.backend === 'coolprop' &&
+  near(sr.fluid.densityKgM3, 1226.905, 0.05) &&
+  near(sr.results[0].pressureDropPa, 5242.395, 1) &&
+  near(sr.results[0].velocityMps, 1.415, 0.01) &&
+  near(sr.results[0].reynolds, 416417, 416417 * 0.02) &&
+  near(sr.results[0].frictionFactor, 0.01985, 0.01985 * 0.03),
+  sr.ok ? ('dp=' + sr.results[0].pressureDropPa.toFixed(2) + ' Pa Re=' + Math.round(sr.results[0].reynolds)) : sr.error);
 
 /* Abort recovery: abort-class throw poisons to failed + tables,
  * then reinstalling the real module restores ready (QA4 P11-01). */

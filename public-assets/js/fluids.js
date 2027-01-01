@@ -216,7 +216,7 @@
          * guard alone returns null there (outside its -10..100 °C
          * range) and the table previously served liquid values. */
         if (pressurePa < 611.657) {
-          return { ok: false, error: 'Water at ' + tempC + ' °C and ' + Math.round(pressurePa) + ' Pa is below the triple-point pressure (611.657 Pa) — liquid water cannot exist there (sublimation region); no liquid properties. Raise the pressure above the triple point.' };
+          return { ok: false, error: 'Water at ' + tempC + ' °C and ' + pressurePa.toFixed(1) + ' Pa is below the triple-point pressure (611.657 Pa) — liquid water cannot exist there (sublimation region); no liquid properties. Raise the pressure above the triple point.' };
         }
         var tsatC = waterTsatC(pressurePa);
         if (tsatC !== null && tempC > tsatC + 0.5) {
@@ -445,6 +445,15 @@
       } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); return null; }
     }
     if (fluid.coolpropName) {
+      /* QA8 (P18-02): water below the triple-point pressure gets the
+       * same explicit refusal on the CoolProp path as the table
+       * fallback (P17-03) — otherwise the sublimation-line Tsat
+       * (-22.6 °C at 100 Pa, probed) produced a misleading
+       * "above its saturation temperature" message. Water only:
+       * refrigerant triple points differ. */
+      if (fluid.id === 'water' && P < 611.657) {
+        return { ok: false, error: 'Water at ' + tempC + ' °C and ' + P.toFixed(1) + ' Pa is below the triple-point pressure (611.657 Pa) — liquid water cannot exist there (sublimation region); no liquid properties. Raise the pressure above the triple point.' };
+      }
       /* Saturation guard (A49 pressure input; generalized to all
        * registered HEOS fluids in slice 4): a plain HEOS fluid name
        * at (T,P) above Tsat(P) returns VAPOR properties (probed:
