@@ -1,0 +1,214 @@
+# Stage C scope — multi-loop node–branch network solver (2027-01-01)
+
+**Status: SCOPED, not built.** This document defines the slice so the
+build can start from agreed decisions. No code changes in the scoping
+commit. Roadmap context: Stage A (close PR #48) ✅ merged `b5528ec`;
+Stage B (real-WASM smoke + CI) ✅ merged `a6badc7`; **Stage C is this
+document**; Stage D (thermal/energy-balance modules + room design
+conditions) and Stage E (brine, air/duct, cycles, OpenModelica export)
+follow after.
+
+## 1. Objective
+
+Generalise the hydraulic solver from *one supported pattern per
+drawing* to a **domain-agnostic multi-loop node–branch network
+solver**: any connected pipe network the user can draw is solved as a
+network (junction heads/flows from continuity + branch
+pressure-drop/head curves), and **several independent circuits on one
+drawing are solved in one pass, each with its own fluid state and
+boundary condition**. Circuits stay hydraulically independent in
+Stage C; thermal coupling through equipment (chiller, HX, coils) is
+Stage D's `coupling ports`, stubbed in C3 only.
+
+Hard constraint carried from every prior slice: **honesty doctrine** —
+unsupported or unsolvable states fail with an explicit reason, never a
+fabricated operating point; and **single-circuit results stay
+bit-identical** (the existing 758-lock suite is the regression net).
+
+## 2. Where the solver stands today (evidence)
+
+| Capability | Today | Evidence |
+|---|---|---|
+| Per-pipe Δp at stated flow | ✅ | `computeConnections` (`js/sim.js:144`) over `calc.js` primitives (`frictionFactor`, `pipePressureDrop`, `orificeDp`) |
+| Topology patterns | Series open/closed loop; two-junction/three-path (trunk-pumps, parallel-pumps, branch-pumps) | `detectTopology` (`js/sim.js:470`) |
+| Multiple pump circuits | ❌ explicit rejection | "multiple separate pump circuits — this slice solves one circuit at a time" (`js/sim.js`, `detectTopology` components stage) |
+| Arbitrary junctions/meshes | ❌ explicit rejection | "branching topology is not a supported pattern … supported: single series loop, or two parallel branches between two junctions" |
+| Junction elements | Tee junctions only; non-tee rejected | `teeKForPorts`/`junctionK` (`js/sim.js:365-375`) |
+| Operating point | ✅ bisection on pump ∩ system curve (series; trunk/branch splits via head equality) | `computeSystem` (`js/sim.js:813`), `bisectFn`/`expandBracket` |
+| Fluid state | **One global state per drawing** (`fluidId, temperatureC, pressurePa, flowM3h` in one params object) | `cleanParams` (`js/sim.js:123`), app scenario registry |
+| Fabricated-point guard | ✅ residual check at finish | `finishSolved` doctrine (CRIT-02/03 in `bugs.md`) |
+
+The pattern matcher (`detectTopology`) is the ceiling: it *classifies*
+a drawing into one of a few shapes and refuses everything else. The
+graph it already builds (adjacency, edges, resolved equipment values)
+is exactly the input a general network solver needs — Stage C keeps
+the graph, replaces the classifier.
+
+## 3. Proposed architecture
+
+### 3.1 Graph model (mostly reused)
+
+- **Nodes** = equipment elements (and their ports where orientation
+  matters, as today via `endpointPort`).
+- **Branches** = completed pipes between elements, each with a
+  signed Δp(Q) law assembled from the existing primitives:
+  pipe friction + minors (`calc.js`), valve Cv/K and junction losses
+  (`EQUIP.valuesFor`, `junctionK`), pump **head** curves as negative
+  Δp(Q) along the branch orientation (`pumpSign` generalises to
+  branch orientation).
+- The `detectTopology` graph build (adjacency/edges/`resolved`)
+  becomes `buildNetworkGraph` — same hostile-input hardening, no
+  pattern classification.
+
+### 3.2 Circuits (new concept, auto-detected)
+
+- A **circuit** = one connected component of the pipe graph
+  (today's `components`). No new drawing semantics: if it connects,
+  it's one circuit; if it's disconnected, it's another circuit or an
+  explicit error (island with no boundary condition).
+- Each circuit carries its **own parameter set**:
+  `{ fluidId, temperatureC, pressurePa, concentration?, boundary }`
+  where `boundary` is one of:
+  - `{ mode: 'pump' }` — operating point solved from pump curve(s)
+    in the circuit (default when the circuit contains a pump), or
+  - `{ mode: 'flow', flowM3h }` — stated total flow (entering branch
+    splits are solved, not stated).
+  A circuit with neither pump nor stated flow → explicit error
+  ("no boundary condition"), never an invented flow.
+
+### 3.3 Numerical method
+
+**Nodal-head Newton** (unknowns: junction heads; equations: continuity
+ΣQ = 0 at every free node; branch Q from its Δp(Q)/head(Q) law,
+inverted per branch — quadratic-region branches invert analytically,
+pump branches by the existing bracketed bisection). Rationale over
+loop-flow Hardy–Cross: pumps as head sources fit naturally, meshes
+and trees are the same code path, and the existing
+`bisectFn`/`expandBracket` helpers (BF-02/SIM-08 hardened) are reused
+for branch inversions. Convergence guardrails, mirroring current
+doctrine:
+
+- Finish check: max nodal imbalance and head residuals below scaled
+  tolerance, else explicit failure (generalises `finishSolved`).
+- Singular systems (pump-less closed ring with no flow boundary,
+  single-node-dangling branches) → explicit reasons, enumerated in
+  tests, never a least-squares guess.
+- Bracket failures inside pump curves (curve exhausted) propagate as
+  the existing NaN-aware path — a branch that cannot deliver its
+  inverted flow makes the *circuit* fail honestly.
+
+### 3.4 API shape
+
+```js
+computeNetwork(items, elements, paramsByCircuit)
+// paramsByCircuit: { [circuitId]: {fluidId, temperatureC, pressurePa,
+//   concentration?, boundary:{mode:'flow',flowM3h}|{mode:'pump'} } }
+//   circuitId: stable id from the anchor element (pump uid else
+//   lexicographically-first node uid) — deterministic, host-independent.
+// returns { ok, circuits: [{ id, nodes, branches, ok/error,
+//   fluid, totals, operatingPoint?, branchResults[], warnings[] }],
+//   warnings[] }
+```
+
+`computeSystem` becomes a shim: single-circuit case delegates to
+`computeNetwork` and re-shapes the result to today's contract, so the
+app and all 758 locks keep working bit-identically. Whether the shim
+path must be bit-identical or merely tolerance-identical is decision
+D5 below.
+
+### 3.5 Scheduler/dependency integration (outline; built in C3)
+
+Per-circuit calculations register as separate property-graph nodes
+(Phase 3 scheduler, traceability via `traceFor`), so a circuit's
+failure invalidates only its own readouts. The global scenario
+registry gains per-circuit parameter groups (see §5 C3).
+
+## 4. Slice breakdown
+
+### C1 — solver core (engine only, no UI)
+- `buildNetworkGraph` extracted from `detectTopology`; nodal solver
+  for **one** circuit of arbitrary topology (series/branch patterns
+  become special cases, verified against existing goldens).
+- `computeNetwork` API with per-circuit params; `computeSystem` shim.
+- Goldens computed **before** implementation (standing rule —
+  expected values never tuned to code output):
+  - 3-junction mesh with analytic flow split (equal-head conductances,
+    hand-derived branch flows),
+  - closed ring with one pump (operating point by hand iteration),
+  - uneven parallel branches (flow split by equal Δp, hand-solved),
+  - regression: every existing single-circuit lock unchanged.
+- Failure-mode locks: island node, pump-less ring without boundary,
+  reversed pumps in one branch, curve-exhausted inversion.
+
+### C2 — multiple circuits (engine + minimal readout)
+- All circuits on a drawing solved in one `computeNetwork` call;
+  per-circuit fluid states (two circuits, different fluids/T/P —
+  e.g. water loop + EG loop on one drawing).
+- `detectTopology`'s "multiple separate pump circuits" rejection
+  retired; islands/self-loops keep explicit reasons.
+- App readout lists per-circuit totals/status (no per-circuit editing
+  UI yet — parameters come from the registry defaults per circuit,
+  see D2/D3).
+
+### C3 — integration (UI + scheduler)
+- Per-circuit scenario editing in the sim bar (circuit picker;
+  fluid/T/P/concentration/boundary per circuit; Pressure/Elevation
+  ISA mirror becomes per-circuit).
+- Scheduler registration + traceability per circuit; readout and
+  inspector consume `computeNetwork` directly (shim retired).
+- **Coupling-port stub only:** circuits expose named boundary nodes
+  where Stage D will attach HX/chiller thermal links. No duty math.
+
+## 5. Non-goals (explicit)
+
+Thermal/energy balance, equipment duties, room/zone loads (Stage D);
+two-phase flow; transients; air-side ducts (different branch law —
+later stage); vapour-compression cycles; OpenModelica (Phase 6);
+any change to fluids property models (`js/fluids.js` untouched).
+
+## 6. Owner decisions — CONFIRMED 2027-01-01
+
+- **D1 — Circuit identity: CONFIRMED (auto components).** A loop is
+  whatever is disconnected: each connected pipe component is its own
+  circuit and is live-simulated — e.g. elements connected through a
+  chiller form another circuit with its own state, solved alongside
+  the first. No user grouping.
+- **D2 — Default boundary: CONFIRMED (recommended).** Pump-solve
+  when the circuit contains a pump, else stated flow.
+- **D3 — C2 parameter UI: CONFIRMED (recommended).** Engine accepts
+  per-circuit params in C2; editing UI in C3.
+- **D4 — Vocabulary: CONFIRMED (recommended).** "Circuit" in
+  code/API/reasons; "Loop" in UI labels.
+- **D5 — Shim fidelity: CONFIRMED (recommended).** Bit-identical
+  single-circuit results through the shim; any intentional numeric
+  change needs its own golden justification.
+
+Open inside C1 (not owner decisions): the arbitrary-junction K rule
+(§7) — element-supplied K with tee presets, explicit refusal
+otherwise, to be locked in C1 tests.
+
+## 7. Risks
+
+- **Convergence** on meshed networks with pump curves (non-monotonic
+  branch laws): mitigated by bracketed branch inversion + finish
+  residual check; worst case is an honest failure, by design.
+- **Junction-loss modelling** at arbitrary junctions: today only tee
+  K exists (`teeKForPorts`). C1 must define K for degree ≥ 4 or
+  non-tee junctions (element-supplied K or explicit unsupported
+  reason) — flagged as the main modelling decision inside C1.
+- **Regression:** the shim + 758 locks are the net; any intentional
+  numeric change needs its own golden justification (never tune
+  expected values to new output).
+- **Scope creep toward Stage D:** resisted by the coupling-port stub
+  boundary — C3 ends where duty math would begin.
+
+## 8. Acceptance criteria (per slice)
+
+- C1: existing suite unchanged-green; new hand-calc mesh/ring/split
+  goldens pass; failure-mode locks pass; smoke-wasm extended with one
+  mesh case (real engine). Formula.md F15 addendum + binder entry.
+- C2: two-circuit drawing (different fluids) solves both circuits in
+  one call with independent totals; island/self-loop reasons locked.
+- C3: per-circuit editing live in UI; traceability per circuit;
+  shim retired; browser-independent locks + smoke only (browser
+  click-through still pending its runner).

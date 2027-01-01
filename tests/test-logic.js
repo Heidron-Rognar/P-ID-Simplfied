@@ -6221,5 +6221,21 @@ ok(bugs93.indexOf('QA7-01') >= 0 && bugs93.indexOf('QA7-02') >= 0 && bugs93.inde
   bugs93.indexOf('QA8-01') >= 0 && binder93.indexOf('glade rejects') === -1,
   'bugs.md registry backfilled (QA7-01..03, QA8-01); README glide typo fixed (P18-04)');
 
+/* §94 Stage C scope (2027-01-01, docs only): the multi-loop
+ * node-branch solver is scoped in STAGE-C-SCOPE.md before any code
+ * is touched — evidence-based limits of today's pattern matcher,
+ * nodal-head architecture, slice breakdown C1-C3, owner decisions
+ * D1-D5. Locks pin the document's existence and decision surface
+ * so the scope cannot silently drift from the binder. */
+var scope94 = '';
+try { scope94 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8'); } catch (e) { scope94 = ''; }
+ok(scope94.indexOf('computeNetwork') >= 0 && scope94.indexOf('bit-identical') >= 0 &&
+  scope94.indexOf('Owner decisions') >= 0 && scope94.indexOf('D1') >= 0 && scope94.indexOf('D5') >= 0 &&
+  scope94.indexOf('detectTopology') >= 0,
+  'Stage C scope doc vendored (API, bit-identical constraint, decisions D1-D5) (P19-01)');
+var binder94 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/README.md', 'utf8');
+ok(binder94.indexOf('STAGE-C-SCOPE.md') >= 0 && binder94.indexOf('Stage C scoped') >= 0,
+  'binder points at the Stage C scope (no code change claimed) (P19-02)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
