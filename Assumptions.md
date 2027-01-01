@@ -1085,6 +1085,22 @@ Emscripten build would be a permanent maintenance burden for no
 accuracy gain. The capability-driven seam remains: any future
 build with working parametric INCOMP is adopted automatically.
 
+*Slice 4 note (2027-01-01, §88 locks P13-01…P13-06):* fifteen
+refrigerants are registered as HEOS fluids (`coolpropName`):
+pures R12, R22, R32, R134a, R152a, R290, R600a, R717, R1234yf,
+R1234ze(E), R1233zd(E) and pseudo-pure blends R404A, R407C,
+R410A, R507A — each probe-verified against the vendored build at
+compressed-liquid states before registration. The JS wrapper's
+fluid subset is curated, not complete: R744/CO2, R1336mzz(Z) and
+most newer blends answer `Infinity` and stay unregistered
+(honest unknown-fluid failure, never a substitute). The HEOS
+saturation guard generalizes from Water to every registered
+fluid (blends: Q=0 bubble point; the glide span rejects as
+boiling for liquid calls). Refrigerants have no table fallback —
+CoolProp-only, failing honestly when unavailable. The generic
+`refrigerant` fluid id is retired (a saved drawing naming it now
+fails as an unknown fluid rather than silently defaulting).
+
 ## A50. Phase 6 direction — OpenModelica importation for long-duration duty studies (2027-01-01)
 
 Owner decision: after Phase 5, add Phase 6 — OpenModelica

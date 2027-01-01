@@ -3569,7 +3569,7 @@ var fluids55 = FLUIDS.listFluids ? FLUIDS.listFluids() : FLUIDS.FLUIDS;
 var unsupported55 = (fluids55 || []).filter(function (f) { return f.supported === false; })
   .map(function (f) { return f.id; }).sort().join(',');
 ok(clean55, 'no TODO/FIXME/dummy markers in calculation modules (R34 lock)');
-ok(unsupported55 === '' || unsupported55 === 'brine,refrigerant',
+ok(unsupported55 === '' || unsupported55 === 'brine',
   'unsupported fluids are exactly the documented Phase-5 pending set (R34 lock)');
 
 /* §56 Brute-force audit BF-01..03 (solver): pumpHeadAt clamps the
@@ -4770,7 +4770,7 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v5/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v6/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/sim\.js\?v=20270101-qa-v4/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
@@ -4984,7 +4984,7 @@ ok(/adapter\.registry\.subscribe\(function \(evt\)/.test(appSrc73) &&
   /SCENARIO_WIDGETS\[parsed\.name\]/.test(appSrc73) && /reflectScenario\(parsed\.name\)/.test(appSrc73) &&
   /refreshLiveSim\(\);\s*\}\);/.test(appSrc73) && /function reflectScenario\(name\)/.test(appSrc73) &&
   /reflectScenario\(name\);/.test(appSrc73) &&
-  /constraints: \{ enum: \['water', 'ethylene-glycol', 'propylene-glycol', 'brine', 'refrigerant'\] \}/.test(appSrc73) &&
+  /constraints: \{ enum: \['water', 'ethylene-glycol', 'propylene-glycol', 'brine', 'r134a', 'r410a', 'r407c', 'r404a', 'r507a', 'r32', 'r22', 'r12', 'r152a', 'r290', 'r600a', 'r717', 'r1234yf', 'r1234ze-e', 'r1233zd-e'\] \}/.test(appSrc73) &&
   /constraints: \{ min: 0, max: 200 \}/.test(appSrc73) && /constraints: \{ enum: \['manual', 'solve'\] \}/.test(appSrc73) &&
   /function scenarioMode\(domValue\)/.test(appSrc73),
   'shell subscribes to scenario registry events, reflects widgets, snaps back refusals, and declares descriptor constraints (S3-01/S3-04 wiring lock)');
@@ -5391,7 +5391,7 @@ delete global.psychrolib;
 var headers80 = fs70.readFileSync(__dirname + '/../_headers', 'utf8');
 var index80 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(/script-src 'self' 'wasm-unsafe-eval'/.test(headers80) && headers80.indexOf('/*.wasm') >= 0 &&
-  index80.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 && index80.indexOf('js/fluids.js?v=20270101-p5-v4') >= 0,
+  index80.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 && index80.indexOf('js/fluids.js?v=20270101-p5-v5') >= 0,
   'CSP permits self-hosted WASM compilation only; wasm cache rule + p5 script tags pinned (P5-20 lock)');
 
 /* §81 Phase 5 slice 2a (A49): AbstractState state() API + HAPropsSI
@@ -5551,7 +5551,7 @@ ok(/window\.PID_FLUIDS\.elevationFromPressurePa\(kpa \* 1000\)/.test(appSrc82) &
   /reflectPressureMirror\('pressureKpa'/.test(appSrc82) &&
   /function strictInputVal\(el\)/.test(appSrc82),
   'listeners keep Pressure <-> Elevation mirrors consistent via ISA helpers; strict parse (P7-09 lock)');
-ok(/js\/app\.js\?v=20270101-p5-v5/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
+ok(/js\/app\.js\?v=20270101-p5-v6/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
   idx82.indexOf('101.325 kPa by default') >= 0,
   'app cache tag bumped for the new widgets; readout documents the sea-level default (P7-10 lock)');
 
@@ -5759,9 +5759,9 @@ ok(/constraints: \{ min: 10, max: 2000 \}/.test(appSrc85) &&
   idx85.indexOf('id="sim-pressure" min="10" max="2000"') >= 0 &&
   FLUIDS.elevationFromPressurePa(2000000).ok === false,
   'loop-pressure cap is 2000 kPa (widget, registry, ranges); pressurized loops have no ISA elevation mirror (P10-05)');
-ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v4') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v5') >= 0 &&
+ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v5') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v6') >= 0 &&
   idx85.indexOf('js/sim.js?v=20270101-qa-v4') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
-  idx85.indexOf('js/fluids.js?v=20270101-p5-v3') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v4') === -1 &&
+  idx85.indexOf('js/fluids.js?v=20270101-p5-v4') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v5') === -1 &&
   idx85.indexOf('js/sim.js?v=20270101-qa-v3') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
   'cache tags follow content for fluids/app/sim/psychrolib (P10-04)');
 var psychroSrc85 = fs70.readFileSync(__dirname + '/../js/psychrolib.js', 'utf8');
@@ -5853,7 +5853,7 @@ var dead86 = FLUIDS.properties('water', { temperatureC: 212, pressurePa: 2000000
 ok(dead86.ok === false && /0\.5 K from 212 °C/.test(dead86.error) &&
   FLUIDS.properties('water', { temperatureC: 150 }).ok === false,
   'above-table-range error explains the saturation deadband when pressure is stated (P11-06)');
-ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v4') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v5') >= 0 &&
+ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v5') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v6') >= 0 &&
   idx86.indexOf('js/sim.js?v=20270101-qa-v4') >= 0,
   'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
@@ -5877,6 +5877,88 @@ ok(binder87.indexOf('P12-01') >= 0 && binder87.indexOf('84730105') >= 0 &&
 ok(assum87.indexOf('Slice 3 decision') >= 0 && assum87.indexOf('rejected on evidence') >= 0 &&
   assum87.indexOf('one-and-done') >= 0,
   'A49 records the accuracy/one-and-done/no-maintenance decision (P12-01)');
+
+/* §88 Phase 5 slice 4 (registrations): 15 refrigerants (11 pure +
+ * 4 pseudo-pure blends) probe-verified against the vendored build
+ * at liquid states (2027-01-01: Psat@20°C·1.5 compressed liquid —
+ * finite ρ/cp/μ and factory update for every entry) are registered
+ * as HEOS fluids via coolpropName; fluids absent from the JS
+ * subset (R744/CO2, R1336mzz(Z), R407F, R422D, R438A, R448A,
+ * R449A, R450A, R452A, R513A — probed Infinity) stay unregistered.
+ * The saturation guard generalizes from Water to every
+ * coolpropName fluid (blends: Q=0 bubble point); refrigerants
+ * have NO table fallback (honest CoolProp-only error). The fake
+ * below replays recorded real-build anchors (R134a liquid @20°C:
+ * ρ=1226.9 cp=1402 μ=2.08e-4; R410A ρ=1089.4). */
+ok(FLUIDS.byId('r134a') && FLUIDS.byId('r134a').coolpropName === 'R134a' &&
+  FLUIDS.byId('r410a') && FLUIDS.byId('r410a').coolpropName === 'R410A' &&
+  FLUIDS.byId('r1233zd-e') && FLUIDS.byId('r1233zd-e').coolpropName === 'R1233zd(E)' &&
+  FLUIDS.byId('r744') === null && FLUIDS.byId('refrigerant') === null && FLUIDS.FLUIDS.length === 19,
+  '15 refrigerants registered by coolpropName; R744 + generic refrigerant absent; 19 fluids total (P13-01)');
+var heosRec88 = { fluid: null, backend: null };
+var cpFake88 = {
+  PropsSI: function (key, in1, v1, in2, v2, fluid) {
+    if (key === 'T' && in2 === 'Q') {
+      if (fluid === 'R134a') return v1 >= 500000 ? 313.15 : 246.85; /* fake bubble curve */
+      return 333.15;
+    }
+    if (key === 'Dmass') return fluid === 'R134a' ? 1226.9 : (fluid === 'R410A' ? 1089.4 : 1000);
+    if (key === 'CPMASS') return fluid === 'R134a' ? 1402 : 1500;
+    if (key === 'V') return 0.0002;
+    return Infinity;
+  },
+  input_pairs: { PT_INPUTS: 'PT', HmassP_INPUTS: 'HP', PSmass_INPUTS: 'PS', PQ_INPUTS: 'PQ' },
+  factory: function (backend, fluid) {
+    heosRec88.backend = backend; heosRec88.fluid = fluid;
+    return {
+      _pair: null, _v: [null, null],
+      update: function (pair, v1, v2) { this._pair = pair; this._v = [v1, v2]; },
+      delete: function () {},
+      T: function () { return this._v[1]; }, p: function () { return this._v[0]; },
+      rhomass: function () { return 1226.9; }, hmass: function () { return 100000; },
+      smass: function () { return 400; }, cpmass: function () { return 1402; },
+      cvmass: function () { return 1200; }, viscosity: function () { return 0.000208; },
+      conductivity: function () { return 0.08; }, Prandtl: function () { return 3.5; },
+      Q: function () { return -1; }, molar_mass: function () { return 0.10203; },
+      acentric_factor: function () { return 0.3271; },
+      T_critical: function () { return 374.2; }, p_critical: function () { return 4059000; }
+    };
+  }
+};
+FLUIDS.setCoolpropModule(cpFake88);
+var r134aLiq88 = FLUIDS.properties('r134a', { temperatureC: 20, pressurePa: 857610 });
+ok(r134aLiq88.ok && r134aLiq88.backend === 'coolprop' && r134aLiq88.densityKgM3 === 1226.9 &&
+  r134aLiq88.cpJkgK === 1402 && /HEOS R134a/.test(r134aLiq88.source),
+  'registered R134a serves CoolProp liquid properties at recorded anchors (P13-02)');
+var r134aBoil88 = FLUIDS.properties('r134a', { temperatureC: 20, pressurePa: 101325 });
+ok(r134aBoil88.ok === false && /above its saturation temperature/.test(r134aBoil88.error),
+  'saturation guard generalizes to refrigerants (vapor answer rejected as boiling) (P13-03)');
+var r410a88 = FLUIDS.properties('r410a', { temperatureC: 20, pressurePa: 2000000 });
+ok(r410a88.ok && r410a88.backend === 'coolprop' && r410a88.densityKgM3 === 1089.4,
+  'pseudo-pure blend R410A serves through the same HEOS branch (P13-02)');
+var water88 = FLUIDS.properties('water', { temperatureC: 60 });
+ok(water88.ok && water88.backend === 'tables' && Math.abs(water88.densityKgM3 - 983.1958) < 0.01,
+  'water deadband still defers to the table under the generalized branch (P13-03 guard)');
+var stR88 = FLUIDS.state('r134a', { temperatureC: 20, pressurePa: 857610 });
+ok(stR88.ok && stR88.fluidId === 'r134a' && stR88.phase === 'liquid' &&
+  heosRec88.backend === 'HEOS' && heosRec88.fluid === 'R134a',
+  'state() serves registered refrigerants via HEOS factory by coolpropName (P13-04)');
+FLUIDS.setCoolpropLoader(null); /* Node -> failed: no table fallback for refrigerants */
+var rOff88 = FLUIDS.properties('r134a', { temperatureC: 20, pressurePa: 857610 });
+ok(rOff88.ok === false && /only from the CoolProp backend/.test(rOff88.error) && /No substitute/.test(rOff88.error) &&
+  FLUIDS.properties('r744', { temperatureC: 20 }).ok === false,
+  'without CoolProp, refrigerants fail honestly (no table substitute); R744 unknown (P13-05)');
+var appSrc88 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+var idx88 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
+var fluidsSrc88 = fs70.readFileSync(__dirname + '/../js/fluids.js', 'utf8');
+ok(appSrc88.indexOf("'r134a'") >= 0 && appSrc88.indexOf("'r507a'") >= 0 &&
+  idx88.indexOf('<option value="r134a">R134a</option>') >= 0 &&
+  idx88.indexOf('<optgroup label="Refrigerants (CoolProp HEOS)">') >= 0 &&
+  idx88.indexOf('value="refrigerant"') === -1 &&
+  (fluidsSrc88.match(/fluid\.coolpropName/g) || []).length >= 4,
+  'UI offers the registered refrigerants grouped; generic refrigerant option retired (P13-06)');
+ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v5') >= 0 && idx88.indexOf('js/app.js?v=20270101-p5-v6') >= 0,
+  'cache tags bumped for slice-4 fluids/app (P13-06)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

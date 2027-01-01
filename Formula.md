@@ -541,6 +541,19 @@ Derivative outputs are not exposed: this glue's
 ratio + enthalpy; ≈0.5% from PsychroLib at the probed state),
 null when CoolProp is unavailable — PsychroLib remains primary.
 
+*Slice 4 update (2027-01-01, §88 locks P13-01…P13-06):* fifteen
+refrigerants are registered HEOS fluids (`coolpropName`: pures
+R12, R22, R32, R134a, R152a, R290, R600a, R717, R1234yf,
+R1234ze(E), R1233zd(E); pseudo-pure blends R404A, R407C, R410A,
+R507A), each probe-verified at compressed-liquid states against
+the vendored build. The saturation guard above applies to every
+registered HEOS fluid (for blends, Q=0 is the bubble point, so
+the glide span rejects as boiling for liquid calls). Fluids
+absent from the JS wrapper subset (R744/CO2, R1336mzz(Z), R407F,
+R422D, R438A, R448A, R449A, R450A, R452A, R513A) are deliberately
+unregistered. Refrigerants have no table fallback: CoolProp-only,
+honest failure otherwise.
+
 ## F21. Site pressure from elevation — ISA barometric formula (Phase 5 slice 2b)
 
 Absolute pressure at site elevation h (ISA standard atmosphere,

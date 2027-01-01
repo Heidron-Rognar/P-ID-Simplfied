@@ -37,16 +37,52 @@
   ];
 
   var FLUIDS = [
-    { id: 'water', name: 'Water', supported: true,
+    { id: 'water', name: 'Water', supported: true, coolpropName: 'Water',
       source: 'CoolProp HEOS (vendored WASM, Phase 5) when loaded; saturated-liquid table fallback (ASHRAE Fundamentals)' },
     { id: 'ethylene-glycol', name: 'Ethylene glycol / water', supported: true,
       source: 'Melinder (2010) correlations (fallback); CoolProp INCOMP (MEG) primary when the loaded build provides it' },
     { id: 'propylene-glycol', name: 'Propylene glycol / water', supported: true,
       source: 'Melinder (2010) correlations (fallback); CoolProp INCOMP (PG) primary when the loaded build provides it' },
     { id: 'brine', name: 'Brine', supported: false,
-      requires: 'a specific CoolProp brine fluid (e.g. CaCl2[]) registered in js/fluids.js (Phase 5)' },
-    { id: 'refrigerant', name: 'Refrigerant', supported: false,
-      requires: 'a specific CoolProp refrigerant fluid (e.g. R134a) registered in js/fluids.js (Phase 5)' }
+      requires: 'a specific brine correlation registered in js/fluids.js (CoolProp INCOMP unavailable in JS builds — P12-01)' },
+    /* Slice 4 registrations: HEOS pure fluids + pseudo-pure blends
+     * probe-verified against the vendored build at liquid states
+     * (2027-01-01: finite D/cp/μ + factory update for every entry).
+     * Absent from the JS subset and therefore NOT registered: R744/
+     * CO2, R1336mzz(Z), R407F, R422D, R438A, R448A, R449A, R450A,
+     * R452A, R513A (probed Infinity — see binder slice 4). No table
+     * fallback exists for these fluids: the CoolProp backend is the
+     * only source, and its absence fails honestly. */
+    { id: 'r134a', name: 'R134a', supported: true, coolpropName: 'R134a',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r410a', name: 'R410A (blend)', supported: true, coolpropName: 'R410A',
+      source: 'CoolProp HEOS pseudo-pure blend (vendored WASM; slice-4 registration)' },
+    { id: 'r407c', name: 'R407C (blend)', supported: true, coolpropName: 'R407C',
+      source: 'CoolProp HEOS pseudo-pure blend (vendored WASM; slice-4 registration)' },
+    { id: 'r404a', name: 'R404A (blend)', supported: true, coolpropName: 'R404A',
+      source: 'CoolProp HEOS pseudo-pure blend (vendored WASM; slice-4 registration)' },
+    { id: 'r507a', name: 'R507A (blend)', supported: true, coolpropName: 'R507A',
+      source: 'CoolProp HEOS pseudo-pure blend (vendored WASM; slice-4 registration)' },
+    { id: 'r32', name: 'R32', supported: true, coolpropName: 'R32',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r22', name: 'R22', supported: true, coolpropName: 'R22',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r12', name: 'R12', supported: true, coolpropName: 'R12',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r152a', name: 'R152a', supported: true, coolpropName: 'R152a',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r290', name: 'R290 (propane)', supported: true, coolpropName: 'R290',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r600a', name: 'R600a (isobutane)', supported: true, coolpropName: 'R600a',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r717', name: 'R717 (ammonia)', supported: true, coolpropName: 'R717',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r1234yf', name: 'R1234yf', supported: true, coolpropName: 'R1234yf',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r1234ze-e', name: 'R1234ze(E)', supported: true, coolpropName: 'R1234ze(E)',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' },
+    { id: 'r1233zd-e', name: 'R1233zd(E)', supported: true, coolpropName: 'R1233zd(E)',
+      source: 'CoolProp HEOS (vendored WASM; slice-4 registration)' }
   ];
 
   function byId(id) {
@@ -176,6 +212,13 @@
      * The water guard exists because HEOS plain-Water above Tsat
      * silently returns vapor properties — a category error, not a
      * loop-pressure statement. */
+    /* Registered HEOS fluids other than water (slice-4 refrigerants)
+     * have NO table data: fail honestly pointing at the CoolProp
+     * backend rather than the generic unsupported-fluid message.
+     * (Water returns above, so this branch is refrigerants only.) */
+    if (fluid.coolpropName) {
+      return { ok: false, error: fluid.name + ' properties are available only from the CoolProp backend (no table fallback exists for this fluid); CoolProp is not loaded, or ' + fluid.coolpropName + ' is not provided by the loaded build. No substitute fluid properties were used.' };
+    }
     var model = GLYCOL_MODELS[fluid.id];
     if (!model) return null;
     /* Concentration is the HVAC charging basis: VOLUME fraction (0–0.6).
@@ -359,25 +402,31 @@
         return (typeof v === 'number' && Number.isFinite(v) && v > 0) ? v : null; /* this glue returns Infinity on error (probed) */
       } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); return null; }
     }
-    if (fluid.id === 'water') {
-      /* Saturation guard (A49 pressure input): plain 'Water' at (T,P)
-       * above Tsat(P) returns VAPOR properties (probed: density 0.28
-       * kg/m³ at 120 °C/0.5 atm) — a silent category error for a liquid
-       * call. Above saturation we fail honestly; within 0.5 K of it the
-       * (T,P) flash root is ambiguous, so the liquid table answers.
-       * Below, PropsSI is unambiguously the liquid root. */
+    if (fluid.coolpropName) {
+      /* Saturation guard (A49 pressure input; generalized to all
+       * registered HEOS fluids in slice 4): a plain HEOS fluid name
+       * at (T,P) above Tsat(P) returns VAPOR properties (probed:
+       * density 0.28 kg/m³ for Water at 120 °C/0.5 atm) — a silent
+       * category error for a liquid call. Above saturation we fail
+       * honestly; within 0.5 K of it the (T,P) flash root is
+       * ambiguous, so the next backend answers (the water table for
+       * Water; an honest no-fallback error for refrigerants).
+       * Below, PropsSI is the liquid root. For pseudo-pure blends
+       * Q=0 is the bubble point: liquid lives below it, and the
+       * guard rejects the glide/two-phase span and superheated
+       * vapor alike, as a liquid call requires. */
       var Tsat = null;
-      try { var tv = M.PropsSI('T', 'P', P, 'Q', 0, 'Water'); if (typeof tv === 'number' && Number.isFinite(tv)) Tsat = tv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); Tsat = null; }
+      try { var tv = M.PropsSI('T', 'P', P, 'Q', 0, fluid.coolpropName); if (typeof tv === 'number' && Number.isFinite(tv)) Tsat = tv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); Tsat = null; }
       if (Tsat !== null) {
-        if (TK > Tsat + 0.5) return { ok: false, error: 'Water at ' + tempC + ' °C and ' + Math.round(P) + ' Pa is above its saturation temperature (' + (Tsat - 273.15).toFixed(1) + ' °C at this pressure) — boiling/vapor, no liquid properties. Raise the pressure or lower the temperature.' };
+        if (TK > Tsat + 0.5) return { ok: false, error: fluid.name + ' at ' + tempC + ' °C and ' + Math.round(P) + ' Pa is above its saturation temperature (' + (Tsat - 273.15).toFixed(1) + ' °C at this pressure) — boiling/vapor, no liquid properties. Raise the pressure or lower the temperature.' };
         if (TK > Tsat - 0.5) return null;
       }
-      var d = propsI('Dmass', 'Water'), mu = propsI('V', 'Water'), c = propsI('CPMASS', 'Water');
+      var d = propsI('Dmass', fluid.coolpropName), mu = propsI('V', fluid.coolpropName), c = propsI('CPMASS', fluid.coolpropName);
       if (d === null || mu === null || c === null) return null;
-      return { ok: true, fluidId: 'water', temperatureC: tempC, pressurePa: P,
+      return { ok: true, fluidId: fluid.id, temperatureC: tempC, pressurePa: P,
         densityKgM3: d, dynamicViscosityPaS: mu, kinematicViscosityM2S: mu / d,
         cpJkgK: c, backend: 'coolprop',
-        source: 'CoolProp HEOS Water (vendored WASM build)' };
+        source: 'CoolProp HEOS ' + fluid.coolpropName + ' (vendored WASM build)' };
     }
     if (GLYCOL_MODELS[fluid.id]) {
       /* Tables validate first (composition/range/freeze errors stay
@@ -402,7 +451,7 @@
         cpJkgK: c2, freezingPointC: t.freezingPointC, backend: 'coolprop',
         source: 'CoolProp INCOMP (vendored WASM build); freeze point from Melinder fit' };
     }
-    return null; /* generic brine/refrigerant: no specific CoolProp fluid registered yet */
+    return null; /* brine: no specific fluid registered (no working INCOMP/table source in JS builds — P12-01) */
   }
 
   /* QA2 (load cost): NO idle prefetch — the 6.5 MB WASM downloads on
@@ -600,7 +649,7 @@
     else if (stated.length === 1 && Q !== null) { pair = 'PQ_INPUTS'; v1 = Puse; v2 = Q; }
     else return { ok: false, error: 'state() needs exactly one state variable beside pressure — temperatureC, enthalpyJkg, entropyJkgK or quality (got ' + (stated.length ? stated.join(', ') : 'none') + ').' };
     var M = cp.mod, backendName = 'HEOS', fluidName = null;
-    if (fluid.id === 'water') fluidName = 'Water';
+    if (fluid.coolpropName) fluidName = fluid.coolpropName; /* HEOS pure/blend: water + slice-4 refrigerants */
     else if (GLYCOL_MODELS[fluid.id]) {
       var model = GLYCOL_MODELS[fluid.id];
       if (typeof concentration !== 'number' || !Number.isFinite(concentration) || concentration < 0 || concentration > 0.6) {

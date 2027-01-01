@@ -770,7 +770,7 @@
        * fluids.js keeps failing it explicitly, as before). */
       adapter.registerScenarios([
         { name: 'fluidId', label: 'Working fluid', value: $('sim-fluid').value,
-          constraints: { enum: ['water', 'ethylene-glycol', 'propylene-glycol', 'brine', 'refrigerant'] } },
+          constraints: { enum: ['water', 'ethylene-glycol', 'propylene-glycol', 'brine', 'r134a', 'r410a', 'r407c', 'r404a', 'r507a', 'r32', 'r22', 'r12', 'r152a', 'r290', 'r600a', 'r717', 'r1234yf', 'r1234ze-e', 'r1233zd-e'] } },
         { name: 'temperatureC', label: 'Fluid temperature', unit: '°C',
           value: bootCanonicalSeeds.temperatureC != null ? bootCanonicalSeeds.temperatureC : toCanonicalValue(+$('sim-temp').value, '°C'),
           constraints: { min: 0, max: 90 } },

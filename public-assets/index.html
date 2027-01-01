@@ -114,7 +114,23 @@
           <option value="ethylene-glycol">Ethylene glycol / water</option>
           <option value="propylene-glycol">Propylene glycol / water</option>
           <option value="brine">Brine</option>
-          <option value="refrigerant">Refrigerant</option>
+          <optgroup label="Refrigerants (CoolProp HEOS)">
+            <option value="r134a">R134a</option>
+            <option value="r410a">R410A (blend)</option>
+            <option value="r407c">R407C (blend)</option>
+            <option value="r404a">R404A (blend)</option>
+            <option value="r507a">R507A (blend)</option>
+            <option value="r32">R32</option>
+            <option value="r22">R22</option>
+            <option value="r12">R12</option>
+            <option value="r152a">R152a</option>
+            <option value="r290">R290 (propane)</option>
+            <option value="r600a">R600a (isobutane)</option>
+            <option value="r717">R717 (ammonia)</option>
+            <option value="r1234yf">R1234yf</option>
+            <option value="r1234ze-e">R1234ze(E)</option>
+            <option value="r1233zd-e">R1233zd(E)</option>
+          </optgroup>
         </select>
       </label>
       <label>Glycol <input type="range" id="sim-glycol" min="0" max="60" step="1" value="30" aria-label="Glycol concentration vol% (EG/PG only)"><output id="sim-glycol-out">30 vol%</output></label>
@@ -160,13 +176,13 @@
 <script src="js/editor.js?v=20261231-p4-v2"></script>
 <script src="js/calc.js?v=20261231-qa-v1"></script>
 <script src="js/psychrolib.js?v=20270101-p5-v2"></script>
-<script src="js/fluids.js?v=20270101-p5-v4"></script>
+<script src="js/fluids.js?v=20270101-p5-v5"></script>
 <script src="js/equipment.js?v=20270101-qa-v2"></script>
 <script src="js/sim.js?v=20270101-qa-v4"></script>
 <script src="js/deps.js?v=20270101-qa-v2"></script>
 <script src="js/graph.js?v=20261231-graph-v2"></script>
 <script src="js/scheduler.js?v=20270101-qa-v2"></script>
 <script src="js/adapter.js?v=20270101-p4-v10"></script>
-<script src="js/app.js?v=20270101-p5-v5"></script>
+<script src="js/app.js?v=20270101-p5-v6"></script>
 </body>
 </html>
