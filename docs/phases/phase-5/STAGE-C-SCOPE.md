@@ -212,3 +212,26 @@ otherwise, to be locked in C1 tests.
 - C3: per-circuit editing live in UI; traceability per circuit;
   shim retired; browser-independent locks + smoke only (browser
   click-through still pending its runner).
+
+## Appendix A — C1b mesh golden (computed 2027-01-01, pre-implementation)
+
+Independent Python nodal solve (iterated Colebrook, Newton on heads;
+continuity residuals ~1e-13 m³/s) — expected values for C1b tests,
+never tuned to solver output. Network: square mesh S–A–T (top),
+S–B–T (bottom), A–B cross-link; all DN50, roughness 0.045 mm,
+minors K=0; water 20 °C nominal (ρ=998.2 kg/m³, μ=1.002e-3 Pa·s).
+Boundary: inflow 18 m³/h at S, outflow at T. Branch lengths:
+S–A 10 m, A–T 10 m, S–B 20 m, B–T 10 m, A–B 5 m.
+
+| Branch | L (m) | Q (m³/h) | ΔP (Pa) |
+|---|---|---|---|
+| S–A | 10 | 10.6132 | 5071.33 |
+| A–T | 10 | 9.0500 | 3760.25 |
+| S–B | 20 | 7.3868 | 5148.65 |
+| B–T | 10 | 8.9500 | 3682.92 |
+| A–B | 5 | 1.5633 (A→B) | 77.33 |
+
+Junction heads (T = 0 reference): HS = 8831.57 Pa, HA = 3760.25 Pa,
+HB = 3682.92 Pa. Required S–T ΔP = **8831.57 Pa**. C1b tolerance:
+±1 % on flows/heads (solver fluid props come from `fluids.js`
+tables/EOS at the stated state, nominally ρ=998.2/μ=1.002e-3).

@@ -467,7 +467,12 @@
     return 1;
   }
 
-  function detectTopology(items, elements) {
+  /* Stage C1a (STAGE-C-SCOPE.md §3.1): network graph extraction —
+   * behaviour-identical refactor of detectTopology's graph build.
+   * C1b's nodal solver will consume this graph directly; the
+   * pattern classification below stays until the shim lands.
+   * components = connected components (Stage C circuits, D1). */
+  function buildNetworkGraph(items, elements) {
     var byUid = Object.create(null), resolved = Object.create(null);
     (Array.isArray(elements) ? elements : []).forEach(function (el) {
       if (!el || typeof el !== 'object') return;
@@ -486,7 +491,6 @@
       (adjacency[item.toEl] = adjacency[item.toEl] || []).push({ to: item.fromEl, edge: e });
     });
     var graph = { byUid: byUid, resolved: resolved, adjacency: adjacency, edges: edges };
-    if (!edges.length) return { unsupportedReason: 'no completed pipe connections between components', hasBranching: false, graph: graph };
     /* connected components (nodes with edges) */
     var seen = Object.create(null), components = [];
     Object.keys(adjacency).forEach(function (start) {
@@ -500,6 +504,14 @@
       }
       components.push(comp);
     });
+    return { graph: graph, hasSelfLoop: hasSelfLoop, components: components };
+  }
+
+  function detectTopology(items, elements) {
+    var bg = buildNetworkGraph(items, elements);
+    var graph = bg.graph, hasSelfLoop = bg.hasSelfLoop, components = bg.components;
+    var adjacency = graph.adjacency, edges = graph.edges, resolved = graph.resolved;
+    if (!edges.length) return { unsupportedReason: 'no completed pipe connections between components', hasBranching: false, graph: graph };
     function compHasPump(comp) {
       return comp.some(function (uid) { return isPumpResolved(resolved[uid]); });
     }
@@ -1471,6 +1483,7 @@
 
   var api = { parseDN: parseDN, polylineLength: polylineLength,
     computeConnections: computeConnections, computeSystem: computeSystem, detectTopology: detectTopology,
+    buildNetworkGraph: buildNetworkGraph,
     velocityByConnection: velocityByConnection, bendWeight: bendWeight,
     DEFAULT_DIAMETER_MM: DEFAULT_DIAMETER_MM, DEFAULT_SCALE_MM_PER_UNIT: DEFAULT_SCALE_MM_PER_UNIT };
   global.PID_SIM = api;
