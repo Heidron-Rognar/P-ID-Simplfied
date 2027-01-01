@@ -1067,6 +1067,24 @@ silently bypassing it on the first call). The elevation '—' mirror
 state is enforced by `reflectScenario` on every reflection path,
 and the readout's backend wording follows `coolpropStatus()`.
 
+*Slice 3 decision (2027-01-01, §87 lock P12-01):* the long-planned
+official-build INCOMP swap was evaluated against the genuine
+official 8.2.0 artifacts (user-supplied from SourceForge
+`CoolProp/8.2.0/Javascript`; hashes in the phase-5 binder P12-01)
+and rejected on evidence: the official Emscripten JS wrapper build
+lacks working parametric INCOMP in all three builds probed
+(vendored npm 7.2.1dev runtime, npm 8.0.1dev, official 8.2.0) —
+MEG/CaCl2 mixtures return `Infinity`, PG answers pure-PG values at
+every fraction through `PropsSI` (a silent ~36% cp error at
+30 vol% through our seam), and `factory('INCOMP', …)` rejects
+mixture names. Decision criteria (owner): most accurate +
+one-and-done + no maintenance. Melinder glycol correlations at
+exact composition are in the same accuracy class as CoolProp
+INCOMP fits and are already validated and locked; a custom
+Emscripten build would be a permanent maintenance burden for no
+accuracy gain. The capability-driven seam remains: any future
+build with working parametric INCOMP is adopted automatically.
+
 ## A50. Phase 6 direction — OpenModelica importation for long-duration duty studies (2027-01-01)
 
 Owner decision: after Phase 5, add Phase 6 — OpenModelica
