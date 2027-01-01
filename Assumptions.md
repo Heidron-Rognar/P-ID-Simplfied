@@ -844,3 +844,20 @@ converted values are display-rounded in shell labels only; enum
 constraints compare as sets; a dead (error/stale) scenario leaves
 the widget at its prior value as the DOM fallback — an accepted
 limitation flagged for the slice-4 unit work.
+
+*Addendum 3 (PR #41 QA round 3 S3-13…16, §75):* wholesale means
+every semantic field, not just the visible ones. `unitKind`
+('delta' temperature differences) and `classification`
+('constant'/'reference') now ride the harvest/re-register path
+like unit and constraints — flattening a delta to 'absolute' is a
++273.15 K silent corruption, and rewriting 'constant' to 'input'
+silently makes an immutable property mutable. Descriptors that
+omit either inherit from the live record (unspecified means
+preserve); descriptors that specify them are authoritative.
+Orphaned-state preservation no longer depends on prior adapter
+state existing (a directly-registered record orphaned by a failed
+`registerScenarios` recovers at load), while `setScenarioValue`
+reuses prior state only when orphaned — a policy-deleted
+scenario's stale bounds never leak into its fresh registration.
+Hostile registry listings (null/non-object entries) are guarded
+at every adapter listing loop.

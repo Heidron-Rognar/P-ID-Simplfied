@@ -159,5 +159,16 @@ null) and `vol%` became a real dimensionless registry unit;
 display-only rounding, enum set-equality, and honest stale-widget
 documentation landed as polish.
 
+Round-3 brute-force QA (S3-13…16, §75: 60k-op fuzzer, 355-pair unit
+round-trip sweep, prototype-name matrix — all clean) closed the
+last fidelity gaps: `unitKind` ('delta') and `classification`
+('constant'/'reference') survive harvest/re-registration instead
+of flattening to 'absolute'/'input'; orphaned scenarios recover
+even without prior adapter state; `setScenarioValue` no longer
+reuses policy-deleted stale state; hostile registry listings are
+guarded everywhere. `deps.setStatus` takes no reason argument —
+`statusReason` staying null in the registry is confirmed API
+shape, not a regression.
+
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

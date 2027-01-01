@@ -4768,7 +4768,7 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v8/.test(idx70) && /js\/app\.js\?v=20270101-p4-v7/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v9/.test(idx70) && /js\/app\.js\?v=20270101-p4-v7/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/sim\.js\?v=20270101-qa-v3/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
@@ -5086,6 +5086,77 @@ ok(/function fmtScenarioVal\(v\)/.test(appSrc74) &&
   /possibly stale/.test(appSrc74) && /Slice 4/.test(appSrc74) &&
   /falls back to the[\s\S]*?widget value if valid/.test(appSrc74),
   'shell rounds converted values for display only; stale-widget limitation and scenarioMode fallback documented honestly (S3-12 lock)');
+
+/* §75 PR #41 QA round-3 findings S3-13..16 (brute-force stress test
+ * @ e8f81e2): unitKind 'delta' must survive harvest/re-registration
+ * (flattening to 'absolute' silently adds 273.15 K to temperature
+ * differences); classification 'constant'/'reference' must not be
+ * rewritten to mutable 'input'; an orphaned failed re-registration
+ * must survive registerScenarios even with no prior adapter state;
+ * setScenarioValue must not reuse policy-deleted stale state; every
+ * registry listing loop must tolerate hostile null entries. */
+var ad75a = ADAPTER.createAdapter();
+ad75a.registry.registerProperty({ id: 'scenario:dt', name: 'Delta T', classification: 'input',
+  dataType: 'number', unit: '°C', unitKind: 'delta', value: 5 });
+var dtBefore75 = ad75a.getScenarioValue('dt', 'K');
+ad75a.setScenarioValue('dt', 10);
+ad75a.loadDrawing({ elements: [], portsFor: function () { return []; } });
+var rec75a = ad75a.registry.getProperty('scenario:dt');
+ok(dtBefore75 === 5 && rec75a.unitKind === 'delta' && ad75a.getScenarioValue('dt', 'K') === 10 &&
+  ad75a.getScenarioValue('dt', '°C') === 10,
+  "unitKind 'delta' survives harvest + setScenarioValue + loadDrawing: 10 K delta T, never 283.15 K (S3-13 lock)");
+var ad75b = ADAPTER.createAdapter();
+ad75b.registerScenarios([{ name: 'dt2', label: 'DT2', unit: '°C', unitKind: 'delta', value: 7 }]);
+ad75b.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ok(ad75b.registry.getProperty('scenario:dt2').unitKind === 'delta' && ad75b.getScenarioValue('dt2', 'K') === 7,
+  "descriptor-declared unitKind 'delta' registers and survives loadDrawing (S3-13 lock)");
+var ad75c = ADAPTER.createAdapter();
+ad75c.registry.registerProperty({ id: 'scenario:kConst', name: 'K', classification: 'constant',
+  dataType: 'number', unit: 'm³/h', value: 3 });
+ad75c.registry.registerProperty({ id: 'scenario:kRef', name: 'K', classification: 'reference',
+  dataType: 'number', unit: 'm³/h', value: 4 });
+ad75c.loadDrawing({ elements: [], portsFor: function () { return []; } });
+var constWrite75 = ad75c.setScenarioValue('kConst', 9);
+ok(ad75c.registry.getProperty('scenario:kConst').classification === 'constant' &&
+  ad75c.registry.getProperty('scenario:kRef').classification === 'reference' &&
+  constWrite75.ok === false && ad75c.getScenarioValue('kConst') === 3,
+  "classification 'constant'/'reference' survives loadDrawing; constant stays immutable, never silently mutable 'input' (S3-14 lock)");
+var ad75d = ADAPTER.createAdapter();
+ad75d.registry.registerProperty({ id: 'scenario:flowM3h', name: 'Flow', classification: 'input',
+  dataType: 'number', unit: 'L/s', value: 10, constraints: { min: 0, max: 50 } });
+var origReg75 = ad75d.registry.registerProperty;
+ad75d.registry.registerProperty = function (d) {
+  if (d.id === 'scenario:flowM3h') return { ok: false, error: 'forced refusal' };
+  return origReg75(d);
+};
+var reg75d = ad75d.registerScenarios([{ name: 'flowM3h', unit: 'm³/h', value: 99, constraints: { min: 0, max: 200 } }]);
+ad75d.registry.registerProperty = origReg75;
+ad75d.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ok(reg75d.skipped.length === 1 && ad75d.getScenarioValue('flowM3h') === 10 &&
+  ad75d.registry.getProperty('scenario:flowM3h').unit === 'L/s',
+  'orphaned directly-registered scenario survives a failed registerScenarios with prevSt null; recovered at load (S3-15 lock)');
+var ad75e = ADAPTER.createAdapter();
+ad75e.registry.registerProperty({ id: 'scenario:temperatureC', name: 'Temp', classification: 'input',
+  dataType: 'number', unit: 'K', value: 293.15, constraints: { min: 273.15, max: 363.15 } });
+ad75e.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ad75e.registry.unregisterProperty('scenario:temperatureC');
+var set75e = ad75e.setScenarioValue('temperatureC', 20);
+var rec75e = ad75e.registry.getProperty('scenario:temperatureC');
+ok(set75e.ok === true && rec75e && rec75e.unit === null && rec75e.constraints === null &&
+  ad75e.getScenarioValue('temperatureC') === 20,
+  'setScenarioValue after direct unregister starts fresh — deleted Kelvin bounds never leak into the new registration (S3-16 lock)');
+var ad75f = ADAPTER.createAdapter();
+ad75f.registerScenarios([{ name: 'flowM3h', label: 'Flow', unit: 'm³/h', value: 10 }]);
+var origList75 = ad75f.registry.listProperties;
+ad75f.registry.listProperties = function () { var r = origList75(); r.push(null, undefined, 42, {}); return r; };
+var load75f = null, listThrew75 = false;
+try {
+  load75f = ad75f.loadDrawing({ elements: [], portsFor: function () { return []; } });
+  ad75f.scenarioProperties();
+} catch (e) { listThrew75 = true; }
+ad75f.registry.listProperties = origList75;
+ok(!listThrew75 && load75f && load75f.ok === true && ad75f.getScenarioValue('flowM3h') === 10,
+  'hostile registry listing entries (null/undefined/number/object) never crash loadDrawing or scenarioProperties (S3-16 lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

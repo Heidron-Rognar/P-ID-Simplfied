@@ -254,6 +254,16 @@
       return null;
     }
 
+    /* S3-13/S3-14 validators: only registry-legal values pass;
+     * anything else reads as "unspecified" (inherit/default). */
+    function validScenarioUnitKind(unitKind) {
+      return (unitKind === 'absolute' || unitKind === 'delta') ? unitKind : null;
+    }
+    function validScenarioClassification(classification) {
+      return (classification === 'input' || classification === 'derived' ||
+              classification === 'reference' || classification === 'constant') ? classification : null;
+    }
+
     /* Desired port + field properties for a drawing's elements.
      * Junk entries (non-objects, missing/duplicate uids, throwing
      * getters, ports without string ids) are skipped with reasons,
@@ -471,7 +481,14 @@
         hasDefault: !!rec.hasDefault,
         constraints: cloneScenarioConstraints(rec.constraints),
         status: rec.status || null,
-        statusReason: rec.statusReason || null
+        statusReason: rec.statusReason || null,
+        /* S3-13/S3-14: unitKind ('delta' temperature differences
+         * must never flatten to 'absolute' — a silent +273.15 K
+         * corruption) and classification ('constant'/'reference'
+         * must not silently become mutable 'input') ride along
+         * with every other wholesale field. */
+        unitKind: rec.unitKind || null,
+        classification: (typeof rec.classification === 'string' && rec.classification) ? rec.classification : null
       };
     }
 
@@ -546,6 +563,7 @@
        * no longer desired. Scenario properties are never swept —
        * they are app state, not drawing state. */
       registry.listProperties().forEach(function (rec) {
+        if (!rec || typeof rec.id !== 'string') return; /* hostile listing entry (S3-16) */
         if ((parsePortPropertyId(rec.id) && !desired.portDefs[rec.id]) ||
             (parseElementFieldPropertyId(rec.id) && !desired.fieldDefs[rec.id])) {
           registry.unregisterProperty(rec.id);
@@ -614,6 +632,7 @@
     function signatureMatchesRegistryState(desired) {
       var portsNow = [], fieldsNow = [];
       registry.listProperties().forEach(function (rec) {
+        if (!rec || typeof rec.id !== 'string') return; /* hostile listing entry (S3-16) */
         if (parsePortPropertyId(rec.id)) portsNow.push(rec.id);
         else if (parseElementFieldPropertyId(rec.id)) fieldsNow.push(rec.id);
       });
@@ -807,8 +826,19 @@
       var stHasValue = st.hasValue != null ? !!st.hasValue : true;
       var stHasDefault = !!st.hasDefault;
       var existingRec = registry.getProperty(id);
+      /* S3-13/S3-14: unitKind/classification — a descriptor that
+       * does not specify them inherits from the live record
+       * (unspecified means preserve, never flatten 'delta' →
+       * 'absolute' or 'constant' → mutable 'input'); a descriptor
+       * that specifies them is authoritative. */
+      var stUnitKind = validScenarioUnitKind(st.unitKind) ||
+        (existingRec ? validScenarioUnitKind(existingRec.unitKind) : null);
+      var stClass = validScenarioClassification(st.classification) ||
+        (existingRec ? validScenarioClassification(existingRec.classification) : null);
       if (existingRec && existingRec.name === (st.label || name) &&
           existingRec.dataType === st.dataType && (existingRec.unit || null) === knownU &&
+          (existingRec.unitKind || 'absolute') === (stUnitKind || 'absolute') &&
+          (existingRec.classification || 'input') === (stClass || 'input') &&
           scenarioConstraintsEqual(existingRec.constraints, st.constraints) &&
           !!existingRec.hasDefault === stHasDefault &&
           (!stHasDefault || JSON.stringify(existingRec.defaultValue) === JSON.stringify(st.defaultValue))) {
@@ -847,9 +877,10 @@
       var regDef = {
         id: id, name: st.label || name,
         description: 'Scenario input ' + name + ' (app-level, B0-5)',
-        ownerId: 'scenario', classification: 'input', dataType: st.dataType
+        ownerId: 'scenario', classification: stClass || 'input', dataType: st.dataType
       };
       if (knownU) regDef.unit = knownU;
+      if (stUnitKind) regDef.unitKind = stUnitKind;
       if (st.constraints) regDef.constraints = cloneScenarioConstraints(st.constraints);
       if (stHasDefault) regDef.defaultValue = st.defaultValue;
       if (stHasValue) regDef.value = st.value;
@@ -859,13 +890,16 @@
       if (r && r.ok) { st.orphaned = false; return true; }
       /* Registration refused after unregister: best-effort restore
        * of the prior live property at full fidelity. */
-      if (existingRec && existingRec.classification === 'input') {
+      if (existingRec) {
         try {
           var restoreDef = {
             id: id, name: existingRec.name, description: existingRec.description,
-            ownerId: existingRec.ownerId, classification: 'input', dataType: existingRec.dataType
+            ownerId: existingRec.ownerId,
+            classification: validScenarioClassification(existingRec.classification) || 'input',
+            dataType: existingRec.dataType
           };
           if (existingRec.unit) restoreDef.unit = existingRec.unit;
+          if (validScenarioUnitKind(existingRec.unitKind)) restoreDef.unitKind = existingRec.unitKind;
           if (existingRec.constraints) restoreDef.constraints = existingRec.constraints;
           if (existingRec.hasDefault) restoreDef.defaultValue = existingRec.defaultValue;
           if (existingRec.hasValue) restoreDef.value = existingRec.value;
@@ -928,7 +962,9 @@
             hasDefault: false,
             constraints: cloneScenarioConstraints(desc.constraints),
             status: null,
-            statusReason: null
+            statusReason: null,
+            unitKind: validScenarioUnitKind(desc.unitKind),
+            classification: validScenarioClassification(desc.classification)
           };
           if (registerOneScenario(name)) {
             registered.push(scenarioPropertyId(name));
@@ -936,10 +972,14 @@
             /* State commits only on success (S2-07): a refused
              * registration must not resurrect at the next load. */
             var failedSt = scenarioState[name];
-            if (prevSt) scenarioState[name] = prevSt; else delete scenarioState[name];
             /* …unless the failure itself orphaned the prior live
              * record (adapter unregistered, replacement refused):
-             * that state stays load-recoverable (PR39-03). */
+             * that state stays load-recoverable (PR39-03) — even
+             * when there was no adapter state before the call
+             * (prevSt null, directly-registered record): the
+             * orphan stamp IS the preserved state (S3-15). */
+            if (prevSt) scenarioState[name] = prevSt;
+            else if (!(failedSt && failedSt.orphaned)) delete scenarioState[name];
             if (failedSt && failedSt.orphaned && scenarioState[name]) scenarioState[name].orphaned = true;
             skipped.push({ name: name, reason: 'scenario "' + name + '" could not be registered' });
           }
@@ -991,21 +1031,31 @@
         scenarioState[name] = liveState;
         return { ok: true };
       }
+      /* S3-16: prior state is reused only when it is orphaned
+       * (adapter-caused loss awaiting recovery). A merely stale
+       * state — e.g. the record was directly unregistered, an
+       * authoritative deletion the next harvest would discard —
+       * must not leak its unit/bounds into a fresh registration. */
+      var reuse = (prevState && prevState.orphaned) ? prevState : null;
       var st = {
-        label: prevState ? prevState.label : name,
-        unit: prevState ? prevState.unit : null,
+        label: reuse ? reuse.label : name,
+        unit: reuse ? reuse.unit : null,
         dataType: scenarioDataTypeOf(value),
         value: value,
         hasValue: true,
-        defaultValue: prevState ? prevState.defaultValue : null,
-        hasDefault: prevState ? !!prevState.hasDefault : false,
-        constraints: prevState ? (prevState.constraints || null) : null,
+        defaultValue: reuse ? reuse.defaultValue : null,
+        hasDefault: reuse ? !!reuse.hasDefault : false,
+        constraints: reuse ? (reuse.constraints || null) : null,
         status: 'valid',
-        statusReason: null
+        statusReason: null,
+        unitKind: reuse ? validScenarioUnitKind(reuse.unitKind) : null,
+        classification: reuse ? validScenarioClassification(reuse.classification) : null
       };
       scenarioState[name] = st;
       if (!registerOneScenario(name)) {
-        if (prevState) scenarioState[name] = prevState; else delete scenarioState[name];
+        /* Roll back to the reused orphan only; a stale non-orphaned
+         * prevState was already policy-deleted conceptually (S3-16). */
+        if (reuse) scenarioState[name] = reuse; else delete scenarioState[name];
         return fail('scenario "' + name + '" could not be registered');
       }
       return { ok: true, registered: true };
@@ -1063,7 +1113,7 @@
 
     function scenarioProperties() {
       if (!usable) return [];
-      return registry.listProperties().filter(function (rec) { return !!parseScenarioPropertyId(rec.id); });
+      return registry.listProperties().filter(function (rec) { return !!rec && typeof rec.id === 'string' && !!parseScenarioPropertyId(rec.id); });
     }
 
     /* ---------- element field properties (slice 2) ---------- */
@@ -1087,7 +1137,7 @@
 
     function fieldProperties() {
       if (!usable) return [];
-      return registry.listProperties().filter(function (rec) { return !!parseElementFieldPropertyId(rec.id); });
+      return registry.listProperties().filter(function (rec) { return !!rec && typeof rec.id === 'string' && !!parseElementFieldPropertyId(rec.id); });
     }
 
     /* Registry-backed view of one field for UI display: effective
@@ -1267,7 +1317,7 @@
 
     function portProperties() {
       if (!usable) return [];
-      return registry.listProperties().filter(function (rec) { return !!parsePortPropertyId(rec.id); });
+      return registry.listProperties().filter(function (rec) { return !!rec && typeof rec.id === 'string' && !!parsePortPropertyId(rec.id); });
     }
     function getPortProperty(uid, portId) {
       if (!usable) return null;
