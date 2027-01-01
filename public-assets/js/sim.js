@@ -539,23 +539,24 @@
       focus.forEach(function (n) { inFocus[n] = true; });
       return edges.filter(function (e) { return inFocus[e.from]; });
     }
+    var focusEdgeCount = compEdges().length; /* QA9-01: hoisted (was an O(E) filter per walk step -> O(N^2) chains); value is static for this focus component */
     function walkFrom(start, firstEntry, endNode) {
-      var seq = [start], pathEdges = [], prev = null, cur = start, entry = firstEntry || null;
+      var seq = [start], pathEdges = [], pathEdgeSet = new Set(), prev = null, cur = start, entry = firstEntry || null;
       while (true) {
         var next = null;
         if (entry && entry.edge !== prev && seq.length === 1) next = entry;
         else {
-          var cands = (adjacency[cur] || []).filter(function (a) { return a.edge !== prev && pathEdges.indexOf(a.edge) < 0; });
+          var cands = (adjacency[cur] || []).filter(function (a) { return a.edge !== prev && !pathEdgeSet.has(a.edge); });
           next = cands[0] || null;
         }
         if (!next) break;
-        pathEdges.push(next.edge);
+        pathEdges.push(next.edge); pathEdgeSet.add(next.edge);
         prev = next.edge;
         cur = next.to;
         seq.push(cur);
         if (endNode && cur === endNode) break;
         if (!endNode && cur === start) break;
-        if (pathEdges.length > compEdges().length) break;
+        if (pathEdges.length > focusEdgeCount) break;
       }
       return { seq: seq, edges: pathEdges };
     }
@@ -564,9 +565,9 @@
       var startNode = focus.filter(function (n) { return degrees[n] === 1; })[0] || focus[0];
       var walked = walkFrom(startNode, null, null);
       var closed = walked.seq.length > 1 && walked.seq[walked.seq.length - 1] === startNode;
-      if (walked.edges.length !== compEdges().length) {
+      if (walked.edges.length !== focusEdgeCount) {
         return { unsupportedReason: 'could not trace the series circuit (graph walk covered ' + walked.edges.length +
-          ' of ' + compEdges().length + ' pipes)', hasBranching: false, focusNodes: focus, graph: graph };
+          ' of ' + focusEdgeCount + ' pipes)', hasBranching: false, focusNodes: focus, graph: graph };
       }
       var seriesPath = { seq: walked.seq, edges: walked.edges.map(function (e) { return e.item; }),
         evalUids: closed ? walked.seq.slice(0, -1) : walked.seq.slice(), cycle: closed };
