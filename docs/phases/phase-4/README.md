@@ -145,5 +145,19 @@ registry-read params produce byte-identical sim output to the old
 DOM-literal params on the same fixture. `minorK` remains hardcoded
 0 (no UI input, unregistered — unchanged).
 
+Round-2 QA (S3-08…12, §74) hardened preservation to full fidelity:
+the loadDrawing harvest now copies the whole live record (unit,
+constraints, default, status) so externally unit-swapped scenarios
+can never re-register under stale metadata; `setScenarioValue`
+mirrors the live record it wrote; direct unregister is
+authoritative deletion while error status and default-only
+scenarios otherwise survive loads (adapter-caused orphans stay
+recoverable, PR39-03); failed re-registrations are excluded from
+`scenariosRegistered` and named in `skipped`; the unit:null read
+contract is tightened (unit-bearing caller + unit-less record →
+null) and `vol%` became a real dimensionless registry unit;
+display-only rounding, enum set-equality, and honest stale-widget
+documentation landed as polish.
+
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

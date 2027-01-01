@@ -335,9 +335,10 @@
     }
     return domValue;
   }
-  /* Mode is an enum, not free text (S3-06): anything outside
-   * ['manual','solve'] from either source reads as manual —
-   * a bogus registry string never silently masquerades. */
+  /* Mode is an enum, not free text (S3-06): a valid registry
+   * mode wins; a bogus/absent registry mode falls back to the
+   * widget value if valid, else manual — never a silent
+   * fall-through of an unknown string into the solve check. */
   function scenarioMode(domValue) {
     var v = scenarioString('mode', null);
     if (v === 'manual' || v === 'solve') return v;
@@ -478,11 +479,15 @@
    * programmatic registry writes must show up in the sim-bar
    * widgets + output labels, and a refused widget edit snaps
    * back to the registry value instead of split-braining. */
+  /* Display rounding only (S3-12): converted values like
+   * 300 K → 26.850000000000023 °C read clean in labels; the
+   * registry and sim keep full precision. */
+  function fmtScenarioVal(v) { return Number(Number(v).toFixed(6)); }
   var SCENARIO_WIDGETS = {
     fluidId: { widget: 'sim-fluid' },
-    temperatureC: { widget: 'sim-temp', output: 'sim-temp-out', unit: '°C', format: function (v) { return v + ' °C'; } },
-    glycolVolPct: { widget: 'sim-glycol', output: 'sim-glycol-out', unit: 'vol%', format: function (v) { return v + ' vol%'; } },
-    flowM3h: { widget: 'sim-flow', output: 'sim-flow-out', unit: 'm³/h', format: function (v) { return Number(v).toLocaleString() + ' m³/h'; } },
+    temperatureC: { widget: 'sim-temp', output: 'sim-temp-out', unit: '°C', format: function (v) { return fmtScenarioVal(v) + ' °C'; } },
+    glycolVolPct: { widget: 'sim-glycol', output: 'sim-glycol-out', unit: 'vol%', format: function (v) { return fmtScenarioVal(v) + ' vol%'; } },
+    flowM3h: { widget: 'sim-flow', output: 'sim-flow-out', unit: 'm³/h', format: function (v) { return fmtScenarioVal(v).toLocaleString() + ' m³/h'; } },
     roughnessMm: { widget: 'sim-rough', unit: 'mm' },
     bendK: { widget: 'sim-bendk' },
     mode: { widget: 'sim-mode' }
@@ -492,7 +497,7 @@
     if (!spec || !adapter || !adapter.getScenarioValue) return;
     var v = null;
     try { v = adapter.getScenarioValue(name, spec.unit || null); } catch (e) { return; }
-    if (v === null || v === undefined) return; /* nothing authoritative: leave the widget as the fallback truth */
+    if (v === null || v === undefined) return; /* nothing authoritative (error/stale/missing): the widget keeps its prior — possibly stale — value as the DOM fallback truth. Accepted limitation (S3-12): fixing this properly (blanking widgets on dead states) lands with the Slice 4 unit work. */
     if (typeof v === 'number' && !Number.isFinite(v)) return;
     var el = $(spec.widget);
     if (el) {

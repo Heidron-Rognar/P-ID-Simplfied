@@ -94,6 +94,7 @@
     '°': { system: 'metric', dimension: 'angle' },
     '—': { system: 'metric', dimension: 'dimensionless' },
     '%': { system: 'metric', dimension: 'dimensionless' },
+    'vol%': { system: 'metric', dimension: 'dimensionless' },
     'in': { system: 'imperial', dimension: 'length' }, 'ft': { system: 'imperial', dimension: 'length' },
     'ft³': { system: 'imperial', dimension: 'volume' }, 'ft3': { system: 'imperial', dimension: 'volume' },
     'gal': { system: 'imperial', dimension: 'volume' },
@@ -189,7 +190,7 @@
     'viscosity-kinematic': { 'm²/s': 1, 'm2/s': 1 },
     'acceleration': { 'm/s²': 1, 'm/s2': 1 },
     'angle': { '°': 1 },
-    'dimensionless': { '—': 1, '%': 0.01, 'kg/kg': 1, 'lb/lb': 1 },
+    'dimensionless': { '—': 1, '%': 0.01, 'vol%': 0.01, 'kg/kg': 1, 'lb/lb': 1 },
     /* Metric flow coefficient: m³/h/√bar. Factor vs US Cv, from the
      * exact definitions (1 gal = 3.785411784 L; 1 psi =
      * 6.894757293168361 kPa, so 1 bar = 14.503773773… psi):

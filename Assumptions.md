@@ -811,3 +811,36 @@ includes brine/refrigerant — accepted by the registry, still
 failing explicitly in fluids until Phase 5); `sim.js` now also
 validates a stated `roughnessMm` upfront (finite ≥ 0) like
 `minorK`/`bendK`.
+
+*Addendum 2 (PR #41 QA round 2 S3-08…12, §74):* preservation must
+be full-fidelity or it corrupts silently. (1) *Wholesale harvest:*
+the pre-clear harvest copies the live record whole — label, unit,
+dataType, value+hasValue, defaultValue+hasDefault, constraints,
+status, statusReason — never the value alone under stale metadata
+(the L/s=10-read-as-10 m³/h and K=293.15-read-as-°C corruptions).
+Re-registration reconciles value/status in place when metadata
+matches and lands harvested status directly via `def.status`
+otherwise; `statusReason` rides in adapter state only (the
+registration API has no reason field). Failed re-registrations are
+excluded from `scenariosRegistered` and named in `skipped` —
+reporting is driven by live records, not intentions. (2) *Writes
+mirror the live record:* `setScenarioValue` preserves state from
+the record it just wrote, so a directly-registered Kelvin scenario
+keeps its unit and bounds (310 K never reads back as 310 °C).
+(3) *Deletion semantics:* a directly-unregistered scenario is
+authoritatively deleted (no resurrection at load), while its
+`error`/`stale` status and `defaultValue`-only shape otherwise
+survive loads; the sole exception is adapter-caused orphaning
+(the adapter's own clear/unregister destroyed the record and the
+replacement refused, PR39-03) — that state stays load-recoverable
+and marked, never indistinguishable from a policy deletion.
+(4) *Unit contract:* a unit-bearing caller reading a unit-less
+record gets null (failure → DOM fallback), never a silent
+reinterpretation — the 293.15-with-no-unit-read-as-°C hole is
+closed; genuinely dimensionless scenarios pass no expected unit.
+`vol%` joined the registry's dimensionless units (factor 0.01,
+F18), so `glycolVolPct` carries a unit end-to-end. (5) *Polish:*
+converted values are display-rounded in shell labels only; enum
+constraints compare as sets; a dead (error/stale) scenario leaves
+the widget at its prior value as the DOM fallback — an accepted
+limitation flagged for the slice-4 unit work.
