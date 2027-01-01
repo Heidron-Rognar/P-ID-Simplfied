@@ -337,9 +337,12 @@
          * refresh must still re-sync the registry value. The
          * unchanged fast-path may only fire when effective inputs
          * are unchanged too. */
+        /* d.value AND d.defaultValue ride along unconditionally
+         * (PR39-04): encoding only the effective value hid
+         * defaultValue-only changes while an override was active. */
         return [d.id, d.name, d.description, d.ownerId, d.registerUnit || '',
           JSON.stringify(d.constraints || null),
-          d.hasOverride ? d.value : d.defaultValue, d.hasOverride ? 1 : 0];
+          d.value, d.defaultValue, d.hasOverride ? 1 : 0];
       });
       var signature = JSON.stringify({ p: portRows, f: fieldRows });
       return { portDefs: portDefs, fieldDefs: fieldDefs, skipped: skipped, signature: signature };
@@ -540,6 +543,8 @@
         var def = desired.fieldDefs[id];
         var rec = registry.getProperty(id);
         if (!rec) { ok = false; return; }
+        if (!rec.hasDefault || rec.defaultValue !== def.defaultValue) { ok = false; return; }
+        if (JSON.stringify(rec.constraints || null) !== JSON.stringify(def.constraints || null)) { ok = false; return; }
         if (def.hasOverride) {
           if (!rec.hasValue || rec.value !== def.value) ok = false;
         } else if (rec.hasValue && rec.value !== rec.defaultValue) {
@@ -624,6 +629,9 @@
     /* (Re)register one scenario property from preserved state.
      * Returns false on refusal (callers count sync failures). */
     function registerOneScenario(name) {
+      try { return registerOneScenarioImpl(name); } catch (e) { return false; }
+    }
+    function registerOneScenarioImpl(name) {
       var st = scenarioState[name];
       if (!st) return false;
       var id = scenarioPropertyId(name);
@@ -717,7 +725,9 @@
           return fail('scenario "' + name + '" is registered as ' + rec.dataType +
             ' — refusing a ' + wantType + ' value');
         }
-        var r = registry.setValue(id, value);
+        var r;
+        try { r = registry.setValue(id, value); }
+        catch (e) { r = { ok: false, error: (e && e.message ? e.message : e) }; }
         if (!r.ok) return fail('scenario "' + name + '" value rejected (' + r.error + ')');
         scenarioState[name] = {
           label: prevState ? prevState.label : name,
@@ -872,11 +882,20 @@
       } catch (e) {
         return fail('element "' + uid + '" could not be read (' + (e && e.message ? e.message : e) + ')', 'shape');
       }
-      var undoStack = null, undoDepthBefore = null;
+      var undoStack = null, undoDepthBefore = null, undoHead = null, hasUndoHead = false;
+      var prevRedoStack = null, hasPrevRedo = false;
       try {
         if (Array.isArray(attachedEditor._undo)) {
           undoStack = attachedEditor._undo;
           undoDepthBefore = undoStack.length;
+          /* At the editor's 60-entry cap, _pushUndo pushes then
+           * shifts the oldest out (length unchanged) — save the
+           * head so rollback can restore it (PR39-02). */
+          if (undoDepthBefore >= 60) { undoHead = undoStack[0]; hasUndoHead = true; }
+        }
+        if (Array.isArray(attachedEditor._redo)) {
+          prevRedoStack = attachedEditor._redo;
+          hasPrevRedo = true;
         }
       } catch (e) { undoStack = null; undoDepthBefore = null; }
       try {
@@ -886,9 +905,20 @@
       }
       function rollbackCheckpoint() {
         try {
-          if (undoStack && undoDepthBefore !== null && undoStack.length === undoDepthBefore + 1) {
-            undoStack.pop();
+          var rolledBack = false;
+          if (undoStack && undoDepthBefore !== null) {
+            if (undoStack.length === undoDepthBefore + 1) {
+              undoStack.pop();
+              rolledBack = true;
+            } else if (hasUndoHead && undoStack.length === undoDepthBefore) {
+              /* push+shift at cap: our snapshot is on top, the
+               * oldest entry was dropped — restore both. */
+              undoStack.pop();
+              undoStack.unshift(undoHead);
+              rolledBack = true;
+            }
           }
+          if (rolledBack && hasPrevRedo) attachedEditor._redo = prevRedoStack;
         } catch (e) { /* best effort (duck-typed stacks only) */ }
       }
       var createdEng = false;
@@ -900,7 +930,9 @@
         rollbackCheckpoint();
         return fail('element "' + uid + '" eng could not be written (' + (e && e.message ? e.message : e) + ')', 'shape');
       }
-      var r = registry.setValue(id, value);
+      var r;
+      try { r = registry.setValue(id, value); }
+      catch (e) { r = { ok: false, error: (e && e.message ? e.message : e) }; }
       if (!r.ok) {
         try {
           if (createdEng) delete el.eng;

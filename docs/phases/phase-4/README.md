@@ -79,10 +79,14 @@ re-registered typed properties (stranding dependents) and refused
 scenario writes mutated preserved state (resurrecting at load);
 `__proto__` field keys diverged; defaultValue-only changes didn't
 re-register; CSS cache unpinned. Fixes + locks §66. Carried
-Phase-3 items QA-01 (sim throwProxy params), QA-03 (scheduler
-mid-run unregister traces), QA-07 (`traceFor` after calc replace)
-remain open by design-decision — separate follow-up, not slice-2
-regressions.
+Phase-3 items: QA-01 (sim throwProxy params) and QA-07 (`traceFor`
+after calc replace) remain open — separate follow-ups, not
+slice-2 regressions. QA-03a/b verified already fixed (scheduler
+running-guard refuses mid-run registration changes). PR #39
+review follow-ups PR39-01…04 (throw-safe write paths, cap-60
+checkpoint rollback, signature completeness) fixed same PR, locks
+§67; QA-08 test hygiene (cwd-independent SMALL-07, adapter/
+scheduler mirror coverage) fixed with §67.
 
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

@@ -699,3 +699,13 @@ so refusals never resurrect at load. Identical re-registration is
 a no-op. defaultValue/constraint changes alone now re-register
 fields. `createAdapter` tolerates hostile opts (throwing
 Proxies/getters degrade to defaults). Locks §66.
+
+*Addendum 2 (PR #39 review, PR39-01…04):* adapter write paths are
+throw-safe against sabotaged registry methods — `setValue` throws
+roll back like refusals, and `registerOneScenario` never throws
+(state restore rides the existing false path). Checkpoint rollback
+handles the editor's 60-entry undo cap (head saved/restored around
+push+shift) and restores the redo stack. The refresh signature
+encodes field `defaultValue` unconditionally, and the fast-path
+verifies `defaultValue` + constraints against registry state, so
+external drift in either is repaired. Locks §67.

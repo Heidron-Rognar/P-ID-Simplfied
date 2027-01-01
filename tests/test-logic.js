@@ -1878,9 +1878,10 @@ ok(RT.rotateDir('N', 45) === 'E' && RT.rotateDir('N', 'junk') === 'N' && RT.rota
   'rotateDir/rotatePoint snap non-quarter-turns instead of undefined/identity (SEMI-03)');
 var fs12 = require('fs');
 var deployFiles12 = ['index.html', '_headers', 'css/style.css'];
-['app', 'calc', 'deps', 'editor', 'equinor-symbols', 'equipment', 'fluids', 'graph', 'iso10628-symbols', 'legacy-symbols', 'routing', 'sim', 'symbols'].forEach(function (n) { deployFiles12.push('js/' + n + '.js'); });
+['adapter', 'app', 'calc', 'deps', 'editor', 'equinor-symbols', 'equipment', 'fluids', 'graph', 'iso10628-symbols', 'legacy-symbols', 'routing', 'scheduler', 'sim', 'symbols'].forEach(function (n) { deployFiles12.push('js/' + n + '.js'); });
 ok(deployFiles12.every(function (f) {
-  try { return fs12.readFileSync('public-assets/' + f, 'utf8') === fs12.readFileSync(f, 'utf8'); }
+  /* __dirname-based paths (QA-08): the suite must pass from any cwd */
+  try { return fs12.readFileSync(__dirname + '/../public-assets/' + f, 'utf8') === fs12.readFileSync(__dirname + '/../' + f, 'utf8'); }
   catch (e) { return false; }
 }), 'public-assets/ copies are byte-identical to served sources (SMALL-07) — re-copy after editing html/css/js');
 
@@ -4477,6 +4478,86 @@ var idx66 = require('fs').readFileSync(__dirname + '/../index.html', 'utf8');
 ok(/css\/style\.css\?v=20261231-p4-v3/.test(idx66) && /wr\.code === 'value'/.test(appSrc65) &&
   /range: window\.PID_EQUIPMENT\.FIELD_RANGES/.test(appSrc65),
   'stylesheet cache bumped; app fallback honors value refusals and passes field ranges (S2-10/S2-01 wiring lock)');
+
+/* §67 PR #39 review follow-ups (Gemini): PR39-01 throwing
+ * registry.setValue in setFieldValue, PR39-02 checkpoint rollback
+ * at the 60-entry undo cap (+ redo restore), PR39-03 throwing
+ * registerOneScenario leaking scenarioState, PR39-04 signature /
+ * fast-path completeness for defaultValue + constraints. */
+var ed67a = makeEditorHarness();
+ed67a.loadJSON({ elements: [{ uid: 'p1', symbolId: 'centrifugal-pump', x: 0, y: 0 }], connections: [], texts: [], dimensions: [] });
+var ad67a = ADAPTER.createAdapter({ fieldsFor: fieldsFor65 });
+ad67a.attach(ed67a);
+ad67a.setFieldValue('p1', 'ratedFlowM3h', 50);
+var depth67a = ed67a._undo.length;
+var origSet67 = ad67a.registry.setValue;
+ad67a.registry.setValue = function () { throw new Error('registry-explode'); };
+var boomRes67 = null, boomThrew67 = false;
+try { boomRes67 = ad67a.setFieldValue('p1', 'ratedFlowM3h', 80); } catch (e) { boomThrew67 = true; }
+ad67a.registry.setValue = origSet67;
+ok(!boomThrew67 && boomRes67.ok === false && boomRes67.code === 'shape' &&
+  ed67a.getElement('p1').eng.ratedFlowM3h === 50 && ed67a._undo.length === depth67a,
+  'throwing registry.setValue in setFieldValue rolls back write + checkpoint, never escapes (PR39-01 lock)');
+var ed67b = makeEditorHarness();
+ed67b.loadJSON({ elements: [{ uid: 'p1', symbolId: 'centrifugal-pump', x: 0, y: 0 }], connections: [], texts: [], dimensions: [] });
+ed67b._undo.length = 0;
+for (var i67 = 0; i67 < 60; i67++) ed67b._undo.push('snap-' + i67);
+ed67b._redo = ['redo-keep'];
+var ad67b = ADAPTER.createAdapter({ fieldsFor: fieldsFor65 });
+ad67b.attach(ed67b);
+var origSet67b = ad67b.registry.setValue;
+ad67b.registry.setValue = function () { return { ok: false, error: 'forced refusal' }; };
+var capRes67 = ad67b.setFieldValue('p1', 'ratedFlowM3h', 80);
+ad67b.registry.setValue = origSet67b;
+ok(capRes67.ok === false && ed67b._undo.length === 60 && ed67b._undo[0] === 'snap-0' &&
+  ed67b._undo[59] === 'snap-59' && ed67b._redo.length === 1 && ed67b._redo[0] === 'redo-keep',
+  'checkpoint rollback at the 60-entry undo cap restores head, tail and redo stack (PR39-02 lock)');
+var ed67c = makeEditorHarness();
+ed67c.loadJSON({ elements: [{ uid: 'ch1', symbolId: 'chiller', x: 0, y: 0 }], connections: [], texts: [], dimensions: [] });
+var ad67c = ADAPTER.createAdapter({ fieldsFor: fieldsFor65 });
+ad67c.attach(ed67c);
+ad67c.registerScenarios([{ name: 'tSupply', value: 7 }]);
+var origReg67 = ad67c.registry.registerProperty;
+ad67c.registry.registerProperty = function (d) {
+  if (d.id.indexOf('scenario:') === 0) throw new Error('boom-reg');
+  return origReg67(d);
+};
+var regThrew67 = false, setThrew67 = false, regRes67 = null, setRes67 = null;
+try { regRes67 = ad67c.registerScenarios([{ name: 'tSupply', value: 99 }, { name: 'brandNew', value: 42 }]); } catch (e) { regThrew67 = true; }
+try { setRes67 = ad67c.setScenarioValue('newUnreg', 123); } catch (e) { setThrew67 = true; }
+ad67c.registry.registerProperty = origReg67;
+ad67c.loadDrawing(ed67c);
+ok(!regThrew67 && !setThrew67 && regRes67.skipped.length === 2 && setRes67.ok === false &&
+  ad67c.getScenarioValue('tSupply') === 7 && ad67c.getScenarioValue('brandNew') === null &&
+  ad67c.getScenarioValue('newUnreg') === null,
+  'throwing registerProperty rolls back scenarioState in registerScenarios + setScenarioValue (PR39-03 lock)');
+var dflt67 = 50;
+var ed67d = { elements: [{ uid: 'p1', symbolId: 'x', ports: [], eng: { ratedFlowM3h: 80 } }],
+  portsFor: function () { return []; }, pushUndo: function () {} };
+var ad67d = ADAPTER.createAdapter({ fieldsFor: function () {
+  return [{ key: 'ratedFlowM3h', label: 'Rated flow', unit: 'm³/h', range: [0, Infinity], value: 80, defaultValue: dflt67, hasOverride: true }];
+} });
+ad67d.attach(ed67d);
+dflt67 = 65;
+var rf67d = ad67d.refresh();
+var st67d = ad67d.getFieldState('p1', 'ratedFlowM3h');
+ok(rf67d.ok && rf67d.unchanged === false && st67d.defaultValue === 65 && st67d.value === 80,
+  'defaultValue change while overridden re-registers (signature encodes default unconditionally, PR39-04 lock)');
+var ed67e = makeEditorHarness();
+ed67e.loadJSON({ elements: [{ uid: 'p1', symbolId: 'centrifugal-pump', x: 0, y: 0 }], connections: [], texts: [], dimensions: [] });
+var ad67e = ADAPTER.createAdapter({ fieldsFor: fieldsFor65 });
+ad67e.attach(ed67e);
+var effId67 = ADAPTER.elementFieldPropertyId('p1', 'efficiency');
+var effOrig67 = ad67e.registry.getProperty(effId67);
+ad67e.registry.unregisterProperty(effId67);
+ad67e.registry.registerProperty({ id: effId67, name: effOrig67.name, description: effOrig67.description,
+  ownerId: effOrig67.ownerId, classification: 'input', dataType: 'number', unit: effOrig67.unit,
+  defaultValue: 0.75, constraints: { gte: 0, lte: 0.9 } });
+var rf67e = ad67e.refresh();
+var effRec67 = ad67e.registry.getProperty(effId67);
+ok(rf67e.ok && rf67e.unchanged === false && effRec67.defaultValue === 0.65 &&
+  effRec67.constraints.lte === 1,
+  'external defaultValue/constraints drift is detected and repaired by refresh (PR39-04 lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
