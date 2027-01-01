@@ -37,7 +37,7 @@
         var raw = eng[f.key];
         return {
           key: f.key, label: f.label, unit: f.unit,
-          range: window.PID_EQUIPMENT.FIELD_RANGES[f.key] || null,
+          range: Object.prototype.hasOwnProperty.call(window.PID_EQUIPMENT.FIELD_RANGES, f.key) ? window.PID_EQUIPMENT.FIELD_RANGES[f.key] : null,
           value: resolved.values[f.key],
           defaultValue: resolved.type.defaults[f.key],
           hasOverride: typeof raw === 'number' && Number.isFinite(raw) &&
@@ -722,7 +722,11 @@
     });
     box.querySelectorAll('.insp-eng-field').forEach(function (input) {
       input.addEventListener('change', function () {
-        var v = parseFloat(input.value);
+        /* Strict parse (P4-03/PR40-02): Number rejects trailing
+         * junk ('100abc' -> NaN) where parseFloat would accept
+         * 100; empty/whitespace-only is NaN, never 0 — missing
+         * is not zero (Number('   ') === 0 unguarded). */
+        var v = input.value.trim() === '' ? NaN : Number(input.value);
         if (!Number.isFinite(v)) { renderInspector(); return; }
         var key = input.getAttribute('data-eng-key');
         /* Registry write path first (slice 2, A45): the adapter
@@ -803,7 +807,11 @@
         row.querySelectorAll('input').forEach(function (input) {
           input.addEventListener('change', function () {
             var pts = pcCurrentPoints();
-            pts[idx] = { qM3h: parseFloat(row.querySelector('.pump-curve-q').value), hM: parseFloat(row.querySelector('.pump-curve-h').value) };
+            /* Strict parse, same rule as insp-eng-field (P4-03):
+             * '' -> NaN (refused below), trailing junk -> NaN. */
+            var qRaw70 = row.querySelector('.pump-curve-q').value;
+            var hRaw70 = row.querySelector('.pump-curve-h').value;
+            pts[idx] = { qM3h: qRaw70.trim() === '' ? NaN : Number(qRaw70), hM: hRaw70.trim() === '' ? NaN : Number(hRaw70) };
             if (!Number.isFinite(pts[idx].qM3h) || !Number.isFinite(pts[idx].hM)) { renderInspector(); return; }
             pcSavePoints(pts);
           });

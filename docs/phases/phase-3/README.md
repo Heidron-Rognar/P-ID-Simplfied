@@ -27,8 +27,10 @@ Watch-outs inherited from Phase 1:
 
 ## Bugs
 
-None yet. Add entries here (symptom → cause → fix → test lock) in the
-same commit as any fix.
+Tracked in `bugs.md` (P3-01 hostile definitions, P3-02 calculating
+churn removed, P3-03 brute-force BF-04…14 + addenda incl. QA-07
+traceFor successor semantics, §70). Add entries there (symptom →
+cause → fix → test lock) in the same commit as any fix.
 
 **Audit A1–A6 (2026-12-31):** state-machine edges (§40), trace
 integrity (§41), snapshot-equality safety (§42), mid-run mutation /

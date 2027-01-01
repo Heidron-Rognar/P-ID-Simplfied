@@ -365,3 +365,19 @@ each was fixed. Read before touching editor duplicate/undo/load paths.
   pointercancel mid-drag left the editor stuck (pointerup-only
   handling). Fix: window pointercancel → cancelDrag() restores
   pre-drag state (landed with Batch F editor changes).
+
+## Gemini full audit Phase 0–4 slice 2 (2027-01-01, §70) — hostile ownKeys
+
+- **P0-01 / QA-01 — `sim.js` `cleanParams` threw on a throwing-`ownKeys`
+  Proxy params.** Symptom: `computeConnections([], throwProxy)` and
+  `computeSystem([], [], throwProxy)` threw `proxy-keys` out of the
+  public API. Cause: `Object.keys(params)` sat outside any guard
+  (per-key getters were already guarded). Fix: keys collection is
+  try/caught; a hostile params object degrades to absent params and
+  downstream fails honestly on the missing stated inputs. Lock: §70.
+- **P0-02 — `equipment.js` `valuesFor` threw on a throwing-`ownKeys`
+  Proxy `el.eng`.** Symptom: `valuesFor` threw where line 306 already
+  guarded the `el.eng` read and per-field reads were guarded.
+  Cause: `Object.keys(eng)` unguarded. Fix: the eng-keys iteration is
+  try/caught; hostile eng degrades to type defaults (the documented
+  intent). Lock: §70.

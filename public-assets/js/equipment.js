@@ -282,7 +282,10 @@
   function valueInRange(key, v) {
     if (typeof key !== 'string') return true; /* audit R22: junk keys are unconstrained, never throw */
     try {
-      var r = FIELD_RANGES[key];
+      /* hasOwnProperty: prototype keys ('constructor', 'toString')
+       * are junk keys too — unconstrained, never the inherited
+       * function treated as a range (P4-04 same-class guard). */
+      var r = Object.prototype.hasOwnProperty.call(FIELD_RANGES, key) ? FIELD_RANGES[key] : null;
       return !r || (typeof v === 'number' && Number.isFinite(v) && v >= r[0] && v <= r[1]);
     } catch (e) { return true; }
   }
@@ -305,11 +308,14 @@
     var eng = null;
     try { eng = (el && el.eng) || null; } catch (e) { eng = null; } /* hostile eng records degrade to defaults */
     function engField(k) { if (!eng) return undefined; try { return eng[k]; } catch (e) { return undefined; } }
-    if (eng) Object.keys(eng).forEach(function (k) {
+    /* Hostile ownKeys (throwing Proxy eng) degrades to the type
+     * defaults seeded above; the per-field engField reads below
+     * stay individually guarded (P0-02). */
+    if (eng) { try { Object.keys(eng).forEach(function (k) {
       var v;
       try { v = eng[k]; } catch (e) { return; }
       if (Object.prototype.hasOwnProperty.call(type.defaults, k) && typeof v === 'number' && Number.isFinite(v) && valueInRange(k, v)) values[k] = v;
-    });
+    }); } catch (e) { /* hostile eng keys: defaults stand */ } }
     if (type.id === 'pump-centrifugal') {
       var src = engField('curveSource');
       values.curveSource = (src === 'points' || src === 'none' || src === 'parametric') ? src : 'parametric';
