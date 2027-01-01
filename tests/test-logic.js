@@ -4577,7 +4577,6 @@ ok(inPlace68.skipped.length === 0 && ad68a.getScenarioValue('tSupply') === 99 &&
   metaFail68.skipped.length === 1,
   'value-only scenario update commits in place under throwing registerProperty; metadata-change refusal leaves state recoverable at load (PR39-03 follow-up lock)');
 var ed68b = makeEditorHarness();
-ed66a && 0; /* (harness reuse pattern from §66) */
 ed68b.loadJSON({ elements: [{ uid: 'p1', symbolId: 'centrifugal-pump', x: 0, y: 0 }], connections: [], texts: [], dimensions: [] });
 Object.defineProperty(ed68b, '_redo', { get: function () { throw new Error('redo boom'); }, set: function () {} });
 var ad68b = ADAPTER.createAdapter({ fieldsFor: fieldsFor65 });
@@ -4622,6 +4621,69 @@ ok(!nullFieldThrew68 && nullField68.ok === false && nullField68.code === 'shape'
   ed68d.getElement('p1').eng.ratedFlowM3h === 50 && ed68d._undo.length === depth68d &&
   !nullScenThrew68 && nullScen68.ok === false && ad68d.getScenarioValue('s1') === 1,
   'hostile null setValue results refuse cleanly with full rollback (PR39 Low lock)');
+
+/* §69 PR #39 final-review round 2 (Gemini): §68-01 throwing
+ * registerProperty skipping restoreDef, §68-02 duplicate-top
+ * snapshot misclassified as no-op pushUndo, §68-03 null registry
+ * results in applyModel aborting sync. (§68-04 stray test line
+ * deleted in the same commit.) */
+var ad69a = ADAPTER.createAdapter();
+ad69a.registerScenarios([{ name: 'tSupply', label: 'Supply', unit: '°C', value: 7 }]);
+var origReg69 = ad69a.registry.registerProperty;
+ad69a.registry.registerProperty = function (d) {
+  if (d.name === 'Supply temperature') throw new Error('boom-name');
+  return origReg69(d);
+};
+var meta69 = ad69a.registerScenarios([{ name: 'tSupply', label: 'Supply temperature', unit: '°C', value: 12 }]);
+ad69a.registry.registerProperty = origReg69;
+var live69 = ad69a.registry.getProperty('scenario:tSupply');
+ok(meta69.skipped.length === 1 && live69 !== null && live69.name === 'Supply' &&
+  live69.unit === '°C' && ad69a.getScenarioValue('tSupply') === 7,
+  'throwing registerProperty enters the restore path; prior live scenario property survives immediately (§68-01 lock)');
+var ed69b = makeEditorHarness();
+ed69b.loadJSON({ elements: [{ uid: 'p1', symbolId: 'centrifugal-pump', x: 0, y: 0 }], connections: [], texts: [], dimensions: [] });
+var sharedSnap69 = { dedup: true };
+ed69b._undo.length = 0;
+for (var i69 = 0; i69 < 59; i69++) ed69b._undo.push('snap-' + i69);
+ed69b._undo.push(sharedSnap69);
+ed69b._snapshot = function () { return sharedSnap69; };
+var ad69b = ADAPTER.createAdapter({ fieldsFor: fieldsFor65 });
+ad69b.attach(ed69b);
+var origSet69b = ad69b.registry.setValue;
+ad69b.registry.setValue = function () { return { ok: false, error: 'forced refusal' }; };
+var dupRes69 = ad69b.setFieldValue('p1', 'ratedFlowM3h', 80);
+ad69b.registry.setValue = origSet69b;
+ok(dupRes69.ok === false && ed69b._undo.length === 60 && ed69b._undo[0] === 'snap-0' &&
+  ed69b._undo[59] === sharedSnap69,
+  'duplicate top snapshot at cap 60 still rolls back (head identity detects push+shift, §68-02 lock)');
+var ed69c = { elements: [{ uid: 'e1', symbolId: 'x', ports: [{ id: 'a' }] }], portsFor: function (el) { return el.ports || []; }, pushUndo: function () {} };
+var ad69c = ADAPTER.createAdapter({ fieldsFor: function () {
+  return [{ key: 'k', label: 'K', unit: 'kW', value: 5, defaultValue: 5, hasOverride: false }];
+} });
+var origReg69c = ad69c.registry.registerProperty;
+ad69c.registry.registerProperty = function (d) {
+  if (d.id.indexOf('el:') === 0) return null;
+  return origReg69c(d);
+};
+var load69c = ad69c.loadDrawing(ed69c);
+ad69c.registry.registerProperty = origReg69c;
+var fieldNull69c = ad69c.getFieldState('e1', 'k') === null;
+ok(load69c.ok && ad69c.getPortProperty('e1', 'a') !== null && fieldNull69c &&
+  load69c.skipped.some(function (x) { return x.fieldKey === 'k' && /no result/.test(x.reason || ''); }),
+  'null registerProperty result in applyModel skips the field and completes the sync (§68-03 lock)');
+var ed69d = { elements: [{ uid: 'e1', symbolId: 'x', ports: [], eng: { k: 5 } }], portsFor: function () { return []; }, pushUndo: function () {} };
+var ad69d = ADAPTER.createAdapter({ fieldsFor: function (el) {
+  var has = !!(el.eng && typeof el.eng.k === 'number');
+  return [{ key: 'k', label: 'K', unit: 'kW', value: has ? el.eng.k : 5, defaultValue: 5, hasOverride: has }];
+} });
+ad69d.attach(ed69d);
+var origSet69d = ad69d.registry.setValue;
+ad69d.registry.setValue = function () { return null; };
+ed69d.elements[0].eng.k = 9; /* external write; refresh setValue sync hits the null mock */
+var rf69d = ad69d.refresh();
+ad69d.registry.setValue = origSet69d;
+ok(rf69d.ok && rf69d.skipped.some(function (x) { return x.fieldKey === 'k' && /no result/.test(x.reason || ''); }),
+  'null setValue result in applyModel refresh records the field skip instead of aborting (§68-03 lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

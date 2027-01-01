@@ -720,3 +720,13 @@ copied, and cap-60 rollback verifies push identity by stack-top
 before treating same-length as push+shift. Hostile
 null/undefined registry results guard every adapter write path.
 Locks §68.
+
+*Addendum 4 (PR #39 final review round 2):* a throwing
+`registerProperty` in scenario (re-)registration enters the same
+restore path as a refusal — the prior live property is restored
+immediately, not just at next load. Cap-60 checkpoint rollback
+detects push+shift by head OR top identity (duplicate-top
+snapshots are not no-ops). `applyModel` guards null/undefined
+registry results on all four write sites, completing Addendum 3's
+"every adapter write path" claim — a hostile null records a
+per-item skip and the sync continues. Locks §69.

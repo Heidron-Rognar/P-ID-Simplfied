@@ -478,7 +478,7 @@
             id: id, name: def.name, description: def.description, ownerId: def.ownerId,
             classification: 'input', dataType: 'any'
           });
-          if (!r.ok) { failures++; skipped.push({ uid: def.uid, portId: def.portId, reason: r.error }); }
+          if (!r || !r.ok) { failures++; skipped.push({ uid: def.uid, portId: def.portId, reason: r && r.error ? r.error : 'no result' }); }
         }
       });
       Object.keys(desired.fieldDefs).forEach(function (id) {
@@ -500,17 +500,17 @@
           if (def.constraints) regDef.constraints = def.constraints;
           if (def.hasOverride) regDef.value = def.value;
           var rf = registry.registerProperty(regDef);
-          if (!rf.ok) { failures++; skipped.push({ uid: def.uid, fieldKey: def.fieldKey, reason: rf.error }); }
+          if (!rf || !rf.ok) { failures++; skipped.push({ uid: def.uid, fieldKey: def.fieldKey, reason: rf && rf.error ? rf.error : 'no result' }); }
         } else if (def.hasOverride) {
           if (!existing.hasValue || existing.value !== def.value) {
             var rs = registry.setValue(id, def.value);
-            if (!rs.ok) { failures++; skipped.push({ uid: def.uid, fieldKey: def.fieldKey, reason: rs.error }); }
+            if (!rs || !rs.ok) { failures++; skipped.push({ uid: def.uid, fieldKey: def.fieldKey, reason: rs && rs.error ? rs.error : 'no result' }); }
           }
         } else if (existing.hasValue && existing.value !== existing.defaultValue) {
           /* Stored override removed (undo / type switch): fall back
            * to the type default with 'default' provenance. */
           var rr = registry.resetValue(id);
-          if (!rr.ok) { failures++; skipped.push({ uid: def.uid, fieldKey: def.fieldKey, reason: rr.error }); }
+          if (!rr || !rr.ok) { failures++; skipped.push({ uid: def.uid, fieldKey: def.fieldKey, reason: rr && rr.error ? rr.error : 'no result' }); }
         }
       });
       return failures;
@@ -659,7 +659,8 @@
         ownerId: 'scenario', classification: 'input', dataType: st.dataType, value: st.value
       };
       if (knownU) regDef.unit = knownU;
-      var r = registry.registerProperty(regDef);
+      var r = null;
+      try { r = registry.registerProperty(regDef); } catch (e) { r = null; }
       if (r && r.ok) return true;
       /* Registration refused after unregister: best-effort restore
        * of the prior live property (scenarios are input-classified,
@@ -943,11 +944,13 @@
               undoStack.pop();
               rolledBack = true;
             } else if (hasUndoHead && undoStack.length === undoDepthBefore &&
-                (!hasUndoTop || undoStack[undoStack.length - 1] !== undoTopBefore)) {
+                (!hasUndoTop || undoStack[undoStack.length - 1] !== undoTopBefore ||
+                 undoStack[0] !== undoHead)) {
               /* push+shift at cap: our snapshot is on top, the
-               * oldest entry was dropped — restore both. The top
-               * identity check distinguishes this from a no-op
-               * pushUndo (top unchanged), which must not pop. */
+               * oldest entry was dropped — restore both. Head+top
+               * identity checks distinguish this from a no-op
+               * pushUndo (both unchanged), which must not pop; a
+               * duplicate top snapshot alone is not a no-op (§68-02). */
               undoStack.pop();
               undoStack.unshift(undoHead);
               rolledBack = true;
