@@ -1023,11 +1023,19 @@
          * prevState — otherwise a later loadDrawing silently
          * re-registers the new value under the old unit/bounds.
          * The write itself landed `valid`, so state status does. */
-        var liveState = scenarioStateFromRecord(name, rec);
+        /* Mirror the record AS WRITTEN (round-4 nit, QA-approved
+         * follow-up): a same-value write on a dead-status property
+         * returns {unchanged:true} with status untouched — internal
+         * state must claim the record's actual status, not assume
+         * 'valid'. The written record rides on the result; fall
+         * back to a fresh read, then to the pre-write snapshot. */
+        var writtenRec = null;
+        try { writtenRec = registry.getProperty(id); } catch (e) { writtenRec = null; }
+        if (!writtenRec && r && r.property) writtenRec = r.property;
+        var liveState = scenarioStateFromRecord(name, writtenRec || rec);
         liveState.value = value;
         liveState.hasValue = true;
-        liveState.status = 'valid';
-        liveState.statusReason = null;
+        if (!writtenRec) { liveState.status = 'valid'; liveState.statusReason = null; }
         scenarioState[name] = liveState;
         return { ok: true };
       }

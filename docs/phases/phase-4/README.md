@@ -170,5 +170,10 @@ guarded everywhere. `deps.setStatus` takes no reason argument —
 `statusReason` staying null in the registry is confirmed API
 shape, not a regression.
 
+Round-4 QA: **Approve** (4429689) — 60k-op fuzzer incl. delta/
+constant/hostile listings at 0 drifts; the one prescribed nit
+(as-written status mirroring in `setScenarioValue`, §76) landed
+before merge.
+
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

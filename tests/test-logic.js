@@ -4768,7 +4768,7 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v9/.test(idx70) && /js\/app\.js\?v=20270101-p4-v7/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p4-v7/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/sim\.js\?v=20270101-qa-v3/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
@@ -5157,6 +5157,28 @@ try {
 ad75f.registry.listProperties = origList75;
 ok(!listThrew75 && load75f && load75f.ok === true && ad75f.getScenarioValue('flowM3h') === 10,
   'hostile registry listing entries (null/undefined/number/object) never crash loadDrawing or scenarioProperties (S3-16 lock)');
+
+/* §76 PR #41 QA round-4 approved nit (4429689): setScenarioValue
+ * preserved state must mirror the as-written record — a
+ * same-value write on a dead-status property returns
+ * {unchanged:true} from deps with status untouched, so internal
+ * state must not assume 'valid' (harvest corrected it later;
+ * Slice-4 dead-state consumers read state pre-harvest). */
+var ad76a = ADAPTER.createAdapter();
+ad76a.registerScenarios([{ name: 'flowM3h', label: 'Flow', unit: 'm³/h', value: 10 }]);
+ad76a.registry.setStatus('scenario:flowM3h', 'not-applicable');
+var w76a = ad76a.setScenarioValue('flowM3h', 10); /* same value: deps unchanged */
+var live76a = ad76a.registry.getProperty('scenario:flowM3h');
+var w76b = ad76a.setScenarioValue('flowM3h', 11); /* real change: deps transitions */
+ad76a.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ok(w76a.ok && live76a.status === 'not-applicable' && w76b.ok &&
+  ad76a.registry.getProperty('scenario:flowM3h').status === 'valid' &&
+  ad76a.getScenarioValue('flowM3h') === 11,
+  'unchanged write keeps dead status; changed write transitions valid — state mirrors the as-written record (round-4 nit lock)');
+var adapterSrc76 = fs70.readFileSync(__dirname + '/../js/adapter.js', 'utf8');
+ok(/writtenRec = registry\.getProperty\(id\)/.test(adapterSrc76) &&
+  /scenarioStateFromRecord\(name, writtenRec \|\| rec\)/.test(adapterSrc76),
+  'setScenarioValue builds preserved state from the as-written record, not an assumed valid (round-4 nit source lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

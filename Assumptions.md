@@ -861,3 +861,13 @@ reuses prior state only when orphaned — a policy-deleted
 scenario's stale bounds never leak into its fresh registration.
 Hostile registry listings (null/non-object entries) are guarded
 at every adapter listing loop.
+
+*Addendum 4 (PR #41 QA round 4, §76):* approved as-is; the one
+prescribed nit landed — `setScenarioValue` builds preserved state
+from the as-written record (fresh registry read, then result
+payload, then pre-write snapshot) instead of assuming a landed
+write implies `valid`, since a same-value write on a dead-status
+property returns `{unchanged:true}` with status untouched.
+Behavior-neutral today (harvest always corrected it before any
+consumer); it keeps internal state truthful for pre-harvest
+consumers such as the slice-4 dead-state widget work.
