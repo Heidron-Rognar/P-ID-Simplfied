@@ -233,6 +233,11 @@ body.has-selection .layout { grid-template-columns: 260px minmax(0, 1fr) 280px; 
 #btn-sim-toggle[aria-pressed="true"] { background: var(--accent-weak); border-color: var(--accent); color: var(--accent); box-shadow: inset 0 -2px 0 var(--orange); }
 #sim-readout { flex: 1 1 320px; min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 #sim-readout.sim-error { color: var(--danger); font-weight: 600; }
+/* Slice 4 (S3-12 closed): a scenario whose registry state is dead
+ * (error/stale/missing) is flagged, not blanked — the widget value
+ * stays editable and remains the sim's DOM fallback truth. */
+.scenario-dead { opacity: 0.45; }
+output.scenario-dead { color: var(--danger); font-weight: 600; opacity: 1; }
 .pid-sim-flow { /* dash animation driven by shell rAF via stroke-dashoffset */ }
 
 /* ---------- inspector ---------- */

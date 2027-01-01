@@ -1,6 +1,6 @@
 # Phase 4 — App wiring
 
-**Status: in progress — slice 3 landed (2027-01-01, A47/§72).**
+**Status: in progress — slice 4 landed (2027-01-01, A48/§77).**
 `js/adapter.js` owns one registry+scheduler per drawing: port/element/
 scenario id scheme defined (B0-7), `loadDrawing()` clears on every
 load path (B0-6), diff-based `refresh()` on edits/undo restores.
@@ -11,8 +11,9 @@ Slice 3 flipped the sim read path: `refreshLiveSimNow` reads all
 seven scenario params back from the registry (A47/§72), with the
 DOM widgets as validated fallback. Element `eng` reads stay on
 `el.eng` (kept in sync by slice-2 write-through) — flipping those
-is a separate later step if ever needed. Remaining slices:
-metric/imperial UI toggle.
+is a separate later step if ever needed. Slice 4 (below) added the
+metric/imperial display toggle. Remaining slices: none defined —
+Phase 5 (registered calculations) is next per the phase plan.
 
 Scope (per `DEPENDENCY_ENGINE_PLAN.md` + Phase 0 §6.4): one registry
 per drawing owned by an adapter; `el.eng` backstops Primary Inputs,
@@ -174,6 +175,29 @@ Round-4 QA: **Approve** (4429689) — 60k-op fuzzer incl. delta/
 constant/hostile listings at 0 drifts; the one prescribed nit
 (as-written status mirroring in `setScenarioValue`, §76) landed
 before merge.
+
+**Slice 4 semantics (2027-01-01, A48/§77):** the sim-bar Units
+toggle is display-only preference (persisted `pid-display-system`,
+metric primary). Canonical storage (registry scenarios, `el.eng`,
+sim inputs) never changes units; widgets, readout, inspector
+fields/live line, pump-curve titles, and the dimension field
+convert at the boundary via `PID_DEPS.convert`, and every write
+path (slider sync, registration seeds, inspector write-through,
+dimension edit, sim DOM fallbacks) converts display→canonical
+first. Imperial slider bounds are shaved inside canonical
+constraints (880 gpm ≈ 199.87 m³/h ≤ 200) so drag extremes cannot
+epsilon-refuse; selects keep canonical values and convert labels
+only; the canonical Cv field displays as Kv in metric mode.
+Dead-state scenario widgets are now flagged (output `—` in danger
+color, widget dimmed) with values retained as DOM fallback truth
+(S3-12 closed). Canvas-rendered dimension text and DN
+designations stay canonical — editor scope, documented in A48.
+Metric-mode output is the identity conversion, byte-identical to
+pre-toggle rendering. PR #42 QA (S4-01…05, §78) closed the fail-degrade range gate,
+exact boot seeding, pump-table conversion, rounded/unit-aware
+surfaces, and strict parses. Round-2 QA approved; the unit-aware dimension
+min + toggle re-guard landed before merge (§79), remaining nits
+accepted as documented-negligible.
 
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

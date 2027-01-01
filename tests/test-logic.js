@@ -4477,7 +4477,7 @@ var rf66i = ad66i.refresh();
 ok(rf66i.ok && ad66i.getFieldState('e1', 'k').defaultValue === 25 && ad66i.getFieldState('e1', 'k').value === 25,
   'defaultValue-only change re-registers the field on refresh (S2-09 lock)');
 var idx66 = require('fs').readFileSync(__dirname + '/../index.html', 'utf8');
-ok(/css\/style\.css\?v=20261231-p4-v3/.test(idx66) && /wr\.code === 'value'/.test(appSrc65) &&
+ok(/css\/style\.css\?v=20270101-p4-v4/.test(idx66) && /wr\.code === 'value'/.test(appSrc65) &&
   /hasOwnProperty\.call\(window\.PID_EQUIPMENT\.FIELD_RANGES, f\.key\)/.test(appSrc65),
   'stylesheet cache bumped; app fallback honors value refusals and passes field ranges (S2-10/S2-01 wiring lock)');
 
@@ -4768,7 +4768,7 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p4-v7/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p4-v10/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/sim\.js\?v=20270101-qa-v3/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
@@ -5083,9 +5083,11 @@ ok(ev74j.indexOf('unregister:scenario:fluidId') < 0 && ad74j.getScenarioValue('f
   'enum constraints compare as sets, not positionally — reversed order causes no unregister churn (S3-12 lock)');
 var appSrc74 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
 ok(/function fmtScenarioVal\(v\)/.test(appSrc74) &&
-  /possibly stale/.test(appSrc74) && /Slice 4/.test(appSrc74) &&
+  /* Slice-4 refresh: the stale-widget limitation is implemented
+   * now (dead-state flagging in reflectScenario), not documented. */
+  /scenario-dead/.test(appSrc74) && /outEl\.textContent = '—'/.test(appSrc74) &&
   /falls back to the[\s\S]*?widget value if valid/.test(appSrc74),
-  'shell rounds converted values for display only; stale-widget limitation and scenarioMode fallback documented honestly (S3-12 lock)');
+  'shell rounds converted values for display only; dead scenario states flag their widgets; scenarioMode fallback documented (S3-12 lock, slice-4 refresh)');
 
 /* §75 PR #41 QA round-3 findings S3-13..16 (brute-force stress test
  * @ e8f81e2): unitKind 'delta' must survive harvest/re-registration
@@ -5179,6 +5181,111 @@ var adapterSrc76 = fs70.readFileSync(__dirname + '/../js/adapter.js', 'utf8');
 ok(/writtenRec = registry\.getProperty\(id\)/.test(adapterSrc76) &&
   /scenarioStateFromRecord\(name, writtenRec \|\| rec\)/.test(adapterSrc76),
   'setScenarioValue builds preserved state from the as-written record, not an assumed valid (round-4 nit source lock)');
+
+/* §77 Phase 4 slice 4 (A48): metric/imperial display toggle.
+ * Canonical storage never changes; conversion happens only at
+ * display boundaries via PID_DEPS.convert. Behavioral locks ride
+ * the deps/adapter seams (the shell itself is DOM-bound, locked
+ * by source regexes per house pattern): imperial slider bounds
+ * convert inside the canonical constraints (no epsilon refusals
+ * at drag extremes), Cv<->Kv round-trips, display-unit reads
+ * through getScenarioValue convert exactly, metric is identity. */
+var DEPS77 = require(__dirname + '/../js/deps.js');
+var tLo77 = DEPS77.convert(32, '°F', '°C'), tHi77 = DEPS77.convert(194, '°F', '°C');
+var fHi77 = DEPS77.convert(880, 'gpm', 'm³/h');
+var cv77 = DEPS77.convert(100, 'gpm/√psi', 'm³/h/√bar');
+var cvBack77 = cv77.ok ? DEPS77.convert(cv77.value, 'm³/h/√bar', 'gpm/√psi') : { ok: false };
+var ident77 = ['°C', 'm³/h', 'kPa', 'kW', 'm', 'mm', 'm/s'].every(function (u) {
+  var r = DEPS77.convert(37.5, u, u);
+  return r.ok && r.value === 37.5;
+});
+ok(tLo77.ok && tLo77.value === 0 && tHi77.ok && tHi77.value === 90 &&
+  fHi77.ok && fHi77.value <= 200 && fHi77.value > 199 &&
+  cvBack77.ok && Math.abs(cvBack77.value - 100) < 1e-9 && ident77,
+  'imperial slider bounds land inside canonical constraints; Cv<->Kv round-trips; same-unit conversion is metric identity (slice-4 seam lock)');
+var ad77 = ADAPTER.createAdapter();
+ad77.registerScenarios([
+  { name: 'temperatureC', label: 'Fluid temperature', unit: '°C', value: 20, constraints: { min: 0, max: 90 } },
+  { name: 'flowM3h', label: 'Volumetric flow', unit: 'm³/h', value: 10, constraints: { min: 0, max: 200 } }
+]);
+var dragMax77 = ad77.setScenarioValue('flowM3h', fHi77.value);
+var gpmRead77 = ad77.getScenarioValue('flowM3h', 'gpm');
+ok(dragMax77.ok === true && Math.abs(gpmRead77 - 880) < 1e-9 &&
+  ad77.getScenarioValue('temperatureC', '°F') === 68 &&
+  ad77.getScenarioValue('flowM3h', 'm³/h') === fHi77.value,
+  'display-unit reads convert from canonical storage; a dragged-to-max imperial write registers inside constraints (slice-4 seam lock)');
+var appSrc77 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+var cssSrc77 = fs70.readFileSync(__dirname + '/../css/style.css', 'utf8');
+ok(/<select id="sim-units"/.test(idx70) && /<option value="imperial">Imperial<\/option>/.test(idx70) &&
+  /pid-display-system/.test(appSrc77) && /DISPLAY_IMPERIAL = \{ '°C': '°F', 'm³\/h': 'gpm', 'kPa': 'psi', 'kW': 'hp', 'm': 'ft', 'mm': 'in', 'm\/s': 'ft\/s' \}/.test(appSrc77) &&
+  /DISPLAY_METRIC = \{ 'gpm\/√psi': 'm³\/h\/√bar' \}/.test(appSrc77) &&
+  /imperial: \{ min: 0, max: 880, step: 2 \}/.test(appSrc77) && /imperial: \{ min: 32, max: 194, step: 1 \}/.test(appSrc77),
+  'sim-bar Units toggle exists with a persisted preference; imperial maps and shaved slider bounds declared (slice-4 wiring lock)');
+ok(/function dispUnitFor\(canonicalUnit\)/.test(appSrc77) && /function toCanonicalValue\(v, canonicalUnit\)/.test(appSrc77) &&
+  /adapter\.getScenarioValue\(name, readUnit\)/.test(appSrc77) &&
+  /syncScenario\('temperatureC', toCanonicalValue\(\+e\.target\.value, '°C'\)\)/.test(appSrc77) &&
+  /syncScenario\('flowM3h', toCanonicalValue\(\+e\.target\.value, 'm³\/h'\)\)/.test(appSrc77) &&
+  /* S4-02 refresh: seeds are the pre-snap canonical captures. */
+  /bootCanonicalSeeds\.temperatureC != null \? bootCanonicalSeeds\.temperatureC/.test(appSrc77) &&
+  /bootCanonicalSeeds\.flowM3h != null \? bootCanonicalSeeds\.flowM3h/.test(appSrc77) &&
+  /scenarioNumber\('temperatureC', toCanonicalValue\(/.test(appSrc77) &&
+  /scenarioNumber\('flowM3h', toCanonicalValue\(/.test(appSrc77),
+  'every display boundary converts: reflection reads display units, slider writes + registration seeds + sim DOM fallbacks convert to canonical (slice-4 conversion lock)');
+ok(/function dsp\(v, canonicalUnit, digits\)/.test(appSrc77) &&
+  /dsp\(result\.flowM3h, 'm³\/h', 1\)/.test(appSrc77) && /dsp\(system\.totals\.componentDpPa \/ 1000, 'kPa', 2\)/.test(appSrc77) &&
+  /dsp\(engLive\.headM, 'm', 1\)/.test(appSrc77) && /dsp\(op\.flowM3h, 'm³\/h', 2\)/.test(appSrc77) &&
+  /data-eng-unit=/.test(appSrc77) && /v = toCanonicalValue\(v, input\.getAttribute\('data-eng-unit'\)/.test(appSrc77) &&
+  /fmtDispVal\(editor\._dimensionValueMm\(dimension\), 'mm'\)/.test(appSrc77) &&
+  /\.scenario-dead \{/.test(cssSrc77),
+  'readout, inspector live line, eng fields, pump curve and dimension field render in display units; dead-state flag styled (slice-4 surface lock)');
+
+/* §78 PR #42 QA round 1 (S4-01..05): fail-degrade range gating,
+ * exact boot seeding (no step-snap drift, outputs seeded),
+ * pump-curve table conversion + rounded axes with Y unit,
+ * rounded/unit-aware readout + dimension surfaces, strict
+ * parses, dead-state recovery hint. */
+var appSrc78 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(/depsConvertOk\(\) && spec\.ranges\[displaySystem\]/.test(appSrc78) &&
+  /if \(!depsConvertOk\(\)\) displaySystem = 'metric'/.test(appSrc78) &&
+  /impOpt\.disabled = true/.test(appSrc78),
+  'imperial slider ranges are gated on the conversion engine; without it the shell boots metric and disables the option (S4-01 lock)');
+ok(/bootCanonicalSeeds\[name\] = \+el\.value/.test(appSrc78) &&
+  /oEl\.textContent = spec\.format\(\+wEl\.value\)/.test(appSrc78),
+  'boot captures canonical seeds before range snapping and seeds output labels from display values (S4-02 lock)');
+var pumpBack78 = DEPS77.convert(44.028675393024734, 'gpm', 'm³/h');
+ok(pumpBack78.ok && Math.abs(pumpBack78.value - 10) < 1e-9 &&
+  /value="' \+ fmtDispVal\(p\.qM3h, 'm³\/h'\)/.test(appSrc78) &&
+  /Q \(' \+ dispUnitFor\('m³\/h'\) \+ '\)/.test(appSrc78) &&
+  /qM3h: toCanonicalValue\(qDisp70, 'm³\/h'\), hM: toCanonicalValue\(hDisp70, 'm'\)/.test(appSrc78) &&
+  /fmtDispVal\(pcMaxQ, 'm³\/h'\)/.test(appSrc78) &&
+  /fmtDispVal\(pcMaxH, 'm'\) \+ ' ' \+ dispUnitFor\('m'\)/.test(appSrc78) &&
+  /The solver interpolates \(Q ' \+ dispUnitFor\('m³\/h'\)/.test(appSrc78),
+  'pump curve table + hint + SVG axes convert and round like the rest of the surface; save converts back (S4-03 lock)');
+ok(/fmtScenarioVal\(toDisplayValue\(result\.fluid\.temperatureC, '°C'\)\)/.test(appSrc78) &&
+  /fmtScenarioVal\(toDisplayValue\(10, 'mm'\)\)/.test(appSrc78) &&
+  /fmtScenarioVal\(toDisplayValue\(\+editor\.scaleMmPerUnit, 'mm'\)\)/.test(appSrc78) &&
+  /var dvMm = e\.target\.value\.trim\(\) === '' \? NaN : Number\(e\.target\.value\)/.test(appSrc78) &&
+  /dispUnitFor\('mm'\) === 'in' \? 'Enter a positive dimension in inches\.'/.test(appSrc78) &&
+  /fmtDispVal\(engResolved\.values\[f\.key\], f\.unit\)/.test(appSrc78),
+  'readout temperature + scale hints are rounded and unit-aware; dimension parse is strict with a unit-aware alert (S4-04 lock)');
+ok(/fmtScenarioVal\(\+e\.target\.value\)\.toLocaleString\(\)/.test(appSrc78) &&
+  /var cv = Number\(opt\.value\);/.test(appSrc78) &&
+  /Scenario state is not valid — enter a different value to recover\./.test(appSrc78),
+  'flow drag formatting matches reflection; roughness rebuild parses strictly; dead states explain recovery (S4-05 lock)');
+
+/* §79 PR #42 QA round-2 approved nits (316deda): dimension input
+ * min is unit-aware (0.01 in would block valid sub-0.01 in
+ * dimensions); the Units toggle re-checks the conversion engine
+ * (defense in depth behind the disabled option). The remaining
+ * nits — boot label vs exact seed cosmetic diff and ~1e-7 6dp
+ * round-trip drift on unedited paired inputs — are accepted as
+ * documented-negligible (display rounding doctrine). */
+var appSrc79 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+var dimMin79 = DEPS77.convert(0.01, 'mm', 'in');
+ok(dimMin79.ok && dimMin79.value > 0 && dimMin79.value < 0.01 &&
+  /min="' \+ toDisplayValue\(0\.01, 'mm'\) \+ '"/.test(appSrc79) &&
+  /if \(!depsConvertOk\(\)\) displaySystem = 'metric';\s*\n\s*e\.target\.value = displaySystem;/.test(appSrc79),
+  'dimension min converts with the display system; toggle re-guards on the conversion engine (round-2 nit lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

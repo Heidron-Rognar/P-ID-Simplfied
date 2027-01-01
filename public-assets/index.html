@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>P&ID Simplified — Piping &amp; Instrumentation Diagram Editor</title>
-<link rel="stylesheet" href="css/style.css?v=20261231-p4-v3">
+<link rel="stylesheet" href="css/style.css?v=20270101-p4-v4">
 </head>
 <body>
 <header class="topbar">
@@ -102,6 +102,12 @@
           <option value="solve">Solve with pump</option>
         </select>
       </label>
+      <label>Units
+        <select id="sim-units" aria-label="Display unit system">
+          <option value="metric" selected>Metric</option>
+          <option value="imperial">Imperial</option>
+        </select>
+      </label>
       <label>Fluid
         <select id="sim-fluid" aria-label="Working fluid">
           <option value="water" selected>Water</option>
@@ -158,6 +164,6 @@
 <script src="js/graph.js?v=20261231-graph-v2"></script>
 <script src="js/scheduler.js?v=20270101-qa-v2"></script>
 <script src="js/adapter.js?v=20270101-p4-v10"></script>
-<script src="js/app.js?v=20270101-p4-v7"></script>
+<script src="js/app.js?v=20270101-p4-v10"></script>
 </body>
 </html>
