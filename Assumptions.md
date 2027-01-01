@@ -1111,6 +1111,23 @@ Psat(T); only a verified liquid root proceeds, and `state()`
 classifies gas/supercritical from the same index. Refrigerant
 ±0.5 K deadband now errors explicitly as near-saturation
 instead of implying CoolProp failed to load.
+*QA6 note (2027-01-01, §90 locks P15-01…P15-06):* QA handoff on
+PR #48 @`c99a71f` found phase index 3 (`iphase_supercritical_liquid`)
+falsely rejected as gas/vapor — it is a dense liquid-like root
+(probed: Water 120 °C/250 bar ρ=955.05 kg/m³) and is now
+accepted for liquid calls and labelled `supercritical-liquid`
+in `state()`. The full CoolProp phase enum is mapped in one
+place (`phaseKind`: 0 liquid, 1 supercritical, 2
+supercritical-gas→`gas`, 3 supercritical-liquid, 4
+critical-point, 5 gas, 6 two-phase, 7/8 unknown→reject/label
+`unknown`); the §89 mock was aligned to the real build (R410A
+80 °C/10 kPa = phase 2, not 1). Owner request in the same round:
+every fluid definition now carries an HVAC `warning` text
+(flammability class, ammonia toxicity, legacy-refrigerant
+status, blend glide, uninhibited-glycol and CoolProp-only
+limits), displayed under the Fluid select and updated on every
+fluid change — the tool is an HVAC P&ID hydraulic model, and
+the warnings say so at the point of selection.
 
 ## A50. Phase 6 direction — OpenModelica importation for long-duration duty studies (2027-01-01)
 

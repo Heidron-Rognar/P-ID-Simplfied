@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>P&ID Simplified — Piping &amp; Instrumentation Diagram Editor</title>
-<link rel="stylesheet" href="css/style.css?v=20270101-p4-v4">
+<link rel="stylesheet" href="css/style.css?v=20270101-p4-v5">
 </head>
 <body>
 <header class="topbar">
@@ -133,6 +133,7 @@
           </optgroup>
         </select>
       </label>
+      <span id="sim-fluid-note" role="note"></span>
       <label>Glycol <input type="range" id="sim-glycol" min="0" max="60" step="1" value="30" aria-label="Glycol concentration vol% (EG/PG only)"><output id="sim-glycol-out">30 vol%</output></label>
       <label>Temp <input type="range" id="sim-temp" min="0" max="90" step="1" value="20" aria-label="Fluid temperature °C"><output id="sim-temp-out">20 °C</output></label>
       <label>Flow <input type="range" id="sim-flow" min="0" max="200" step="0.5" value="10" aria-label="Volumetric flow m³/h"><output id="sim-flow-out">10 m³/h</output></label>
@@ -176,13 +177,13 @@
 <script src="js/editor.js?v=20261231-p4-v2"></script>
 <script src="js/calc.js?v=20261231-qa-v1"></script>
 <script src="js/psychrolib.js?v=20270101-p5-v2"></script>
-<script src="js/fluids.js?v=20270101-p5-v6"></script>
+<script src="js/fluids.js?v=20270101-p5-v7"></script>
 <script src="js/equipment.js?v=20270101-qa-v2"></script>
 <script src="js/sim.js?v=20270101-qa-v4"></script>
 <script src="js/deps.js?v=20270101-qa-v2"></script>
 <script src="js/graph.js?v=20261231-graph-v2"></script>
 <script src="js/scheduler.js?v=20270101-qa-v2"></script>
 <script src="js/adapter.js?v=20270101-p4-v10"></script>
-<script src="js/app.js?v=20270101-p5-v6"></script>
+<script src="js/app.js?v=20270101-p5-v7"></script>
 </body>
 </html>

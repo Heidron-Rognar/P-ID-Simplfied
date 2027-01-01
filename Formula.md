@@ -560,7 +560,16 @@ decides by CoolProp's Phase index (0 liquid, 1 supercritical,
 verified liquid root is served; `state()` uses the same index
 for gas/supercritical classification. The refrigerant ±0.5 K
 deadband errors explicitly as near-saturation (no table exists
-to defer to).
+to defer to). *QA6 addendum (2027-01-01, §90 P15-01…P15-04):* the
+Phase index is CoolProp's full enum — 0 liquid, 1
+supercritical, 2 supercritical-gas, 3 supercritical-liquid
+(dense, liquid-like; probed ρ 955–1376 kg/m³), 4 critical
+point, 5 gas, 6 two-phase, 7 unknown, 8 not imposed. Liquid
+calls accept 0 and 3 only; `state()` labels every kind via the
+shared `phaseKind()` map. The Psat(T) fallback rejects at
+P ≤ Psat. Every fluid definition also carries an HVAC
+`warning` (flammability/toxicity/regulatory/model limits)
+surfaced under the Fluid select (P15-05/P15-06).
 
 ## F21. Site pressure from elevation — ISA barometric formula (Phase 5 slice 2b)
 

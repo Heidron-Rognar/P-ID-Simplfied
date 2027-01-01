@@ -614,9 +614,22 @@
     bendK: { widget: 'sim-bendk' },
     mode: { widget: 'sim-mode' }
   };
+  /* Per-fluid HVAC warning line (QA6, owner request): every fluid
+   * definition in js/fluids.js carries a warning (safety/regulatory/
+   * model limits for HVAC P&ID use); show the selected fluid's here.
+   * Reads the select's own value, so user changes, registry
+   * reflections and boot all paint the same text. */
+  function refreshFluidNote() {
+    var noteEl = $('sim-fluid-note');
+    if (!noteEl) return;
+    var sel = $('sim-fluid');
+    var f = (sel && window.PID_FLUIDS && typeof window.PID_FLUIDS.byId === 'function') ? window.PID_FLUIDS.byId(sel.value) : null;
+    noteEl.textContent = (f && f.warning) ? ('⚠ ' + f.name + ': ' + f.warning) : '';
+  }
   function reflectScenario(name) {
     var spec = SCENARIO_WIDGETS[name];
     if (!spec || !adapter || !adapter.getScenarioValue) return;
+    if (name === 'fluidId') refreshFluidNote();
     /* Display-unit read (slice 4): the registry converts from the
      * scenario's canonical unit to what the widget shows. Selects
      * with canonical option values (roughness) read canonical. */
@@ -841,7 +854,8 @@
     refreshLiveSim();
     renderInspector();
   });
-  $('sim-fluid').addEventListener('change', function (e) { syncScenario('fluidId', e.target.value); refreshLiveSim(); });
+  $('sim-fluid').addEventListener('change', function (e) { syncScenario('fluidId', e.target.value); refreshFluidNote(); refreshLiveSim(); });
+  refreshFluidNote(); /* boot: paint the default fluid's warning immediately */
   if ($('sim-glycol')) $('sim-glycol').addEventListener('input', function (e) {
     $('sim-glycol-out').textContent = e.target.value + ' vol%';
     syncScenario('glycolVolPct', +e.target.value); refreshLiveSim();
