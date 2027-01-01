@@ -709,3 +709,14 @@ push+shift) and restores the redo stack. The refresh signature
 encodes field `defaultValue` unconditionally, and the fast-path
 verifies `defaultValue` + constraints against registry state, so
 external drift in either is repaired. Locks §67.
+
+*Addendum 3 (PR #39 final review Lows):* scenario value-only updates
+write in place via `setValue` — a live property is never
+unregistered for a value change; metadata-changing re-registration
+failures best-effort restore the prior property and always restore
+preserved state. Undo/redo stack captures are independent (one
+hostile getter cannot disable the other), the redo snapshot is
+copied, and cap-60 rollback verifies push identity by stack-top
+before treating same-length as push+shift. Hostile
+null/undefined registry results guard every adapter write path.
+Locks §68.

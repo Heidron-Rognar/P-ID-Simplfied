@@ -4527,10 +4527,10 @@ try { regRes67 = ad67c.registerScenarios([{ name: 'tSupply', value: 99 }, { name
 try { setRes67 = ad67c.setScenarioValue('newUnreg', 123); } catch (e) { setThrew67 = true; }
 ad67c.registry.registerProperty = origReg67;
 ad67c.loadDrawing(ed67c);
-ok(!regThrew67 && !setThrew67 && regRes67.skipped.length === 2 && setRes67.ok === false &&
-  ad67c.getScenarioValue('tSupply') === 7 && ad67c.getScenarioValue('brandNew') === null &&
+ok(!regThrew67 && !setThrew67 && regRes67.skipped.length === 1 && setRes67.ok === false &&
+  ad67c.getScenarioValue('tSupply') === 99 && ad67c.getScenarioValue('brandNew') === null &&
   ad67c.getScenarioValue('newUnreg') === null,
-  'throwing registerProperty rolls back scenarioState in registerScenarios + setScenarioValue (PR39-03 lock)');
+  'throwing registerProperty: value-only scenario updates commit in place, new registrations roll back state (PR39-03 lock)');
 var dflt67 = 50;
 var ed67d = { elements: [{ uid: 'p1', symbolId: 'x', ports: [], eng: { ratedFlowM3h: 80 } }],
   portsFor: function () { return []; }, pushUndo: function () {} };
@@ -4558,6 +4558,70 @@ var effRec67 = ad67e.registry.getProperty(effId67);
 ok(rf67e.ok && rf67e.unchanged === false && effRec67.defaultValue === 0.65 &&
   effRec67.constraints.lte === 1,
   'external defaultValue/constraints drift is detected and repaired by refresh (PR39-04 lock)');
+
+/* §68 PR #39 final-review Lows (Gemini): scenario live-property
+ * preservation on failed re-registration, split undo/redo stack
+ * captures, no-op-pushUndo identity guard, hostile null results. */
+var ad68a = ADAPTER.createAdapter();
+ad68a.registerScenarios([{ name: 'tSupply', value: 7 }]);
+var origReg68 = ad68a.registry.registerProperty;
+ad68a.registry.registerProperty = function (d) {
+  if (d.id.indexOf('scenario:') === 0) throw new Error('boom-reg');
+  return origReg68(d);
+};
+var inPlace68 = ad68a.registerScenarios([{ name: 'tSupply', value: 99 }]);
+var metaFail68 = ad68a.registerScenarios([{ name: 'tSupply', label: 'Supply temperature', value: 100 }]);
+ad68a.registry.registerProperty = origReg68;
+ad68a.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ok(inPlace68.skipped.length === 0 && ad68a.getScenarioValue('tSupply') === 99 &&
+  metaFail68.skipped.length === 1,
+  'value-only scenario update commits in place under throwing registerProperty; metadata-change refusal leaves state recoverable at load (PR39-03 follow-up lock)');
+var ed68b = makeEditorHarness();
+ed66a && 0; /* (harness reuse pattern from §66) */
+ed68b.loadJSON({ elements: [{ uid: 'p1', symbolId: 'centrifugal-pump', x: 0, y: 0 }], connections: [], texts: [], dimensions: [] });
+Object.defineProperty(ed68b, '_redo', { get: function () { throw new Error('redo boom'); }, set: function () {} });
+var ad68b = ADAPTER.createAdapter({ fieldsFor: fieldsFor65 });
+ad68b.attach(ed68b);
+ad68b.setFieldValue('p1', 'ratedFlowM3h', 50);
+var depth68b = ed68b._undo.length;
+var origSet68b = ad68b.registry.setValue;
+ad68b.registry.setValue = function () { return { ok: false, error: 'forced refusal' }; };
+var redoBoom68 = ad68b.setFieldValue('p1', 'ratedFlowM3h', 80);
+ad68b.registry.setValue = origSet68b;
+ok(redoBoom68.ok === false && ed68b._undo.length === depth68b &&
+  ed68b.getElement('p1').eng.ratedFlowM3h === 50,
+  'throwing _redo getter does not disable _undo rollback (separate stack captures, PR39-02 follow-up lock)');
+var undo68c = [];
+for (var i68 = 0; i68 < 60; i68++) undo68c.push('snap-' + i68);
+var ed68c = { elements: [{ uid: 'e1', symbolId: 'centrifugal-pump', ports: [] }],
+  portsFor: function () { return []; }, _undo: undo68c, _redo: [], pushUndo: function () {} };
+var ad68c = ADAPTER.createAdapter({ fieldsFor: fieldsFor65 });
+ad68c.attach(ed68c);
+var origSet68c = ad68c.registry.setValue;
+ad68c.registry.setValue = function () { return { ok: false, error: 'forced refusal' }; };
+var noop68 = ad68c.setFieldValue('e1', 'ratedFlowM3h', 80);
+ad68c.registry.setValue = origSet68c;
+ok(noop68.ok === false && ed68c._undo.length === 60 && ed68c._undo[0] === 'snap-0' &&
+  ed68c._undo[59] === 'snap-59',
+  'no-op pushUndo at cap 60 leaves the undo stack untouched on rollback (push identity guard, PR39-02 follow-up lock)');
+var ed68d = makeEditorHarness();
+ed68d.loadJSON({ elements: [{ uid: 'p1', symbolId: 'centrifugal-pump', x: 0, y: 0 }], connections: [], texts: [], dimensions: [] });
+var ad68d = ADAPTER.createAdapter({ fieldsFor: fieldsFor65 });
+ad68d.attach(ed68d);
+ad68d.setFieldValue('p1', 'ratedFlowM3h', 50);
+var depth68d = ed68d._undo.length;
+ad68d.registerScenarios([{ name: 's1', value: 1 }]);
+var origSet68d = ad68d.registry.setValue;
+ad68d.registry.setValue = function () { return null; };
+var nullField68 = null, nullFieldThrew68 = false;
+try { nullField68 = ad68d.setFieldValue('p1', 'ratedFlowM3h', 80); } catch (e) { nullFieldThrew68 = true; }
+var nullScen68 = null, nullScenThrew68 = false;
+try { nullScen68 = ad68d.setScenarioValue('s1', 2); } catch (e) { nullScenThrew68 = true; }
+ad68d.registry.setValue = origSet68d;
+ok(!nullFieldThrew68 && nullField68.ok === false && nullField68.code === 'shape' &&
+  ed68d.getElement('p1').eng.ratedFlowM3h === 50 && ed68d._undo.length === depth68d &&
+  !nullScenThrew68 && nullScen68.ok === false && ad68d.getScenarioValue('s1') === 1,
+  'hostile null setValue results refuse cleanly with full rollback (PR39 Low lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

@@ -639,9 +639,18 @@
       var knownU = knownUnit(st.unit);
       var existingRec = registry.getProperty(id);
       if (existingRec && existingRec.name === (st.label || name) &&
-          existingRec.dataType === st.dataType && (existingRec.unit || null) === knownU &&
-          existingRec.hasValue && existingRec.value === st.value) {
-        return true; /* already exactly this registration — no unregister churn (S2-06) */
+          existingRec.dataType === st.dataType && (existingRec.unit || null) === knownU) {
+        if (existingRec.hasValue && existingRec.value === st.value) {
+          return true; /* already exactly this registration — no unregister churn (S2-06) */
+        }
+        /* Value-only update in place (PR39-03 follow-up): never
+         * unregister a live property for a value change — a refused
+         * write leaves the prior value live instead of vanishing
+         * until the next loadDrawing. */
+        try {
+          var sv = registry.setValue(id, st.value);
+          return !!(sv && sv.ok);
+        } catch (e) { return false; }
       }
       if (existingRec) registry.unregisterProperty(id);
       var regDef = {
@@ -651,7 +660,24 @@
       };
       if (knownU) regDef.unit = knownU;
       var r = registry.registerProperty(regDef);
-      return !!r.ok;
+      if (r && r.ok) return true;
+      /* Registration refused after unregister: best-effort restore
+       * of the prior live property (scenarios are input-classified,
+       * so their value/default can re-seed). */
+      if (existingRec && existingRec.classification === 'input') {
+        try {
+          var restoreDef = {
+            id: id, name: existingRec.name, description: existingRec.description,
+            ownerId: existingRec.ownerId, classification: 'input', dataType: existingRec.dataType
+          };
+          if (existingRec.unit) restoreDef.unit = existingRec.unit;
+          if (existingRec.constraints) restoreDef.constraints = existingRec.constraints;
+          if (existingRec.hasDefault) restoreDef.defaultValue = existingRec.defaultValue;
+          if (existingRec.hasValue) restoreDef.value = existingRec.value;
+          registry.registerProperty(restoreDef);
+        } catch (e) { /* best effort */ }
+      }
+      return false;
     }
 
     /* Register (or update) scenario inputs: [{name, label?, unit?, value}].
@@ -728,7 +754,7 @@
         var r;
         try { r = registry.setValue(id, value); }
         catch (e) { r = { ok: false, error: (e && e.message ? e.message : e) }; }
-        if (!r.ok) return fail('scenario "' + name + '" value rejected (' + r.error + ')');
+        if (!r || !r.ok) return fail('scenario "' + name + '" value rejected (' + (r && r.error ? r.error : 'no result') + ')');
         scenarioState[name] = {
           label: prevState ? prevState.label : name,
           unit: prevState ? prevState.unit : null,
@@ -883,7 +909,10 @@
         return fail('element "' + uid + '" could not be read (' + (e && e.message ? e.message : e) + ')', 'shape');
       }
       var undoStack = null, undoDepthBefore = null, undoHead = null, hasUndoHead = false;
+      var undoTopBefore = undefined, hasUndoTop = false;
       var prevRedoStack = null, hasPrevRedo = false;
+      /* Separate captures (PR39-02 follow-up): a hostile _redo
+       * getter must not disable _undo rollback, and vice versa. */
       try {
         if (Array.isArray(attachedEditor._undo)) {
           undoStack = attachedEditor._undo;
@@ -892,12 +921,15 @@
            * shifts the oldest out (length unchanged) — save the
            * head so rollback can restore it (PR39-02). */
           if (undoDepthBefore >= 60) { undoHead = undoStack[0]; hasUndoHead = true; }
-        }
-        if (Array.isArray(attachedEditor._redo)) {
-          prevRedoStack = attachedEditor._redo;
-          hasPrevRedo = true;
+          if (undoDepthBefore > 0) { undoTopBefore = undoStack[undoDepthBefore - 1]; hasUndoTop = true; }
         }
       } catch (e) { undoStack = null; undoDepthBefore = null; }
+      try {
+        if (Array.isArray(attachedEditor._redo)) {
+          prevRedoStack = attachedEditor._redo.slice(); /* copy: survives in-place clears */
+          hasPrevRedo = true;
+        }
+      } catch (e) { prevRedoStack = null; hasPrevRedo = false; }
       try {
         if (typeof attachedEditor.pushUndo === 'function') attachedEditor.pushUndo();
       } catch (e) {
@@ -910,9 +942,12 @@
             if (undoStack.length === undoDepthBefore + 1) {
               undoStack.pop();
               rolledBack = true;
-            } else if (hasUndoHead && undoStack.length === undoDepthBefore) {
+            } else if (hasUndoHead && undoStack.length === undoDepthBefore &&
+                (!hasUndoTop || undoStack[undoStack.length - 1] !== undoTopBefore)) {
               /* push+shift at cap: our snapshot is on top, the
-               * oldest entry was dropped — restore both. */
+               * oldest entry was dropped — restore both. The top
+               * identity check distinguishes this from a no-op
+               * pushUndo (top unchanged), which must not pop. */
               undoStack.pop();
               undoStack.unshift(undoHead);
               rolledBack = true;
@@ -933,14 +968,14 @@
       var r;
       try { r = registry.setValue(id, value); }
       catch (e) { r = { ok: false, error: (e && e.message ? e.message : e) }; }
-      if (!r.ok) {
+      if (!r || !r.ok) {
         try {
           if (createdEng) delete el.eng;
           else if (prevHas) el.eng[fieldKey] = prevVal;
           else delete el.eng[fieldKey];
         } catch (e) { /* best-effort rollback */ }
         rollbackCheckpoint();
-        return fail('registry refused the value (' + r.error + ')', 'shape');
+        return fail('registry refused the value (' + (r && r.error ? r.error : 'no result') + ')', 'shape');
       }
       return { ok: true, property: r.property };
     }
