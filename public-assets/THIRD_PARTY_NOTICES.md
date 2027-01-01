@@ -53,9 +53,18 @@ the license texts. Sourcing decision: `Assumptions.md` A49 (Phase 5).
   the INCOMP incompressible mixtures (`MEG[x]`, `PG[x]`, `CaCl2[x]`)
   and phase suffixes (`Water|liquid`) return `Infinity`/throw. The
   `js/fluids.js` rank-0 backend is capability-driven: those fluids
-  fall through to the Melinder table backend until the official
-  build (with INCOMP) is swapped in — a drop-in artifact swap, no
-  code change (`|liquid` names are already tried second).
+  fall through to the Melinder table backend (`|liquid` names are
+  already tried second). The official coolprop.org JS wrapper build
+  (8.2.0; `coolprop.js` 175,186 B + `coolprop.wasm` 10,169,680 B,
+  probed 2027-01-01) was evaluated as a swap candidate and rejected
+  on evidence: its INCOMP surface is equally unusable — MEG/CaCl2
+  mixtures return `Infinity`, PG answers pure-PG values at every
+  fraction through `PropsSI` (a silent mixture error), and
+  `factory('INCOMP', …)` rejects mixture names. The vendored build
+  above is therefore retained and Melinder remains the glycol
+  backend by decision (see Assumptions A49 slice-3 note). The
+  capability-driven seam stays: any future build with working
+  parametric INCOMP is adopted automatically, no code change.
 
 ## PsychroLib — `js/psychrolib.js`
 

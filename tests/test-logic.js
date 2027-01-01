@@ -5858,5 +5858,25 @@ ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v4') >= 0 && idx86.indexOf('js/app.
   'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
 
+/* §87 Phase 5 slice 3 decision (no code change): the planned
+ * official-build INCOMP swap was evaluated against genuine 8.2.0
+ * artifacts (user-supplied; probed in Node) and rejected on
+ * evidence — the official Emscripten JS wrapper lacks working
+ * parametric INCOMP (MEG absent; PG pure-only through PropsSI).
+ * Locks assert the corrected record in all three places so the
+ * swap cannot silently resurrect as "pending" again (P12-01). */
+var notices87 = fs70.readFileSync(__dirname + '/../THIRD_PARTY_NOTICES.md', 'utf8');
+var binder87 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/README.md', 'utf8');
+var assum87 = fs70.readFileSync(__dirname + '/../Assumptions.md', 'utf8');
+ok(notices87.indexOf('pure-PG') >= 0 && notices87.indexOf('rejected') >= 0 &&
+  notices87.indexOf('175,186') >= 0 && notices87.indexOf('10,169,680') >= 0,
+  'notices record the probed official-8.2.0 rejection with artifact sizes (P12-01)');
+ok(binder87.indexOf('P12-01') >= 0 && binder87.indexOf('84730105') >= 0 &&
+  binder87.indexOf('official INCOMP build swap, real-browser') === -1,
+  'binder closes the INCOMP swap with hashes and removes it from deferred (P12-01)');
+ok(assum87.indexOf('Slice 3 decision') >= 0 && assum87.indexOf('rejected on evidence') >= 0 &&
+  assum87.indexOf('one-and-done') >= 0,
+  'A49 records the accuracy/one-and-done/no-maintenance decision (P12-01)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

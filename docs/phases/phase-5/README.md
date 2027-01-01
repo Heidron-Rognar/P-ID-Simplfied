@@ -1,6 +1,6 @@
 # Phase 5 — Engineering (HVAC) calculation modules
 
-**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84), QA round 3 landed 2027-01-01 (§85 — Gemini external-audit fixes P10-01…P10-10), QA round 4 landed 2027-01-01 (§86 — Gemini re-audit fixes P11-01…P11-06; suite 724/0).** No HVAC relationships in the engine
+**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84), QA round 3 landed 2027-01-01 (§85 — Gemini external-audit fixes P10-01…P10-10), QA round 4 landed 2027-01-01 (§86 — Gemini re-audit fixes P11-01…P11-06); slice 3 decision: INCOMP build swap evaluated against genuine official 8.2.0 artifacts and rejected on evidence — no code change (§87 P12-01; suite 727/0).** No HVAC relationships in the engine
 core (plan §9) — engineering modules register properties/calculations
 with the Phase 1 registry via the Phase 3 scheduler.
 
@@ -63,8 +63,9 @@ helpers `pressurePaFromElevation`/`elevationFromPressurePa`
 only canonical pressureKpa (×1000 → `pressurePa`, strict-parse
 doctrine). Locks §82 (P7-01…P7-10). **Still deferred:** Open-Meteo
 auto-elevation button (CSP `connect-src` decision), brine/
-refrigerant registrations, official INCOMP build swap, real-browser
-smoke test.
+refrigerant registrations, real-browser smoke test. (The INCOMP
+build swap was evaluated in slice 3 and rejected on evidence —
+see P12-01.)
 
 Watch-outs inherited from Phase 1:
 - Dimension *semantics* are the module's responsibility: distinct
@@ -215,6 +216,29 @@ QA round 4 (Gemini re-audit of `2a00d56`, 2027-01-01; §86 locks):
   = exact widened conversions; also the above-table-range water
   error now explains the ±0.5 K saturation deadband when a
   pressure is stated (212 °C @ 2000 kPa embedder case).
+
+Slice 3 decision (no code change; §87 lock):
+
+- **P12-01** INCOMP build swap evaluated and rejected. Genuine
+  official 8.2.0 artifacts obtained (SourceForge
+  `CoolProp/8.2.0/Javascript`; `coolprop.js` 175,186 B sha256
+  `84730105e16bbae8…`, `coolprop.wasm` 10,169,680 B sha256
+  `e7f14f119e285a0a…`; wasm embeds an `8.2.0` version string) and
+  probed in Node: HEOS anchors identical to the vendored build,
+  but parametric INCOMP does not work in the official Emscripten
+  JS wrapper — MEG/CaCl2 mixtures `Infinity` at every fraction,
+  PG returns pure-PG values (1036.36 kg/m³, cp 2461) at every
+  fraction via `PropsSI` (through our seam that silently
+  mislabels pure-PG cp as a 30 vol% mixture: ~36% error),
+  `factory('INCOMP', …)` rejects mixture names, no `|liquid`
+  suffixes, no usable derivative enums. Same failure shape as
+  the npm 8.0.1dev candidate probed earlier — the limitation is
+  the JS wrapper build configuration, not the packaging. Owner
+  criteria (most accurate + one-and-done + no maintenance):
+  keep the vendored build; Melinder remains the glycol backend
+  (validated, locked, same accuracy class as INCOMP fits). The
+  capability-driven INCOMP seam stays in code — a future build
+  with working parametric INCOMP would be adopted automatically.
 
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.
