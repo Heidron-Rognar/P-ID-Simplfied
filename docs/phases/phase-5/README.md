@@ -1,6 +1,6 @@
 # Phase 5 — Engineering (HVAC) calculation modules
 
-**Status: in progress — slice 1 landed 2027-01-01: CoolProp rank-0 backend (lazy/prefetch WASM) + `pressurePa` fluid input with saturation guard + PsychroLib `airProperties` facade (§80 locks P5-01…P5-20; suite 661/0).** No HVAC relationships in the engine
+**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80) and slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81; suite 672/0).** No HVAC relationships in the engine
 core (plan §9) — engineering modules register properties/calculations
 with the Phase 1 registry via the Phase 3 scheduler.
 
@@ -39,6 +39,19 @@ locks cover logic; table fallback bounds risk); app UI pressure
 field; specific brine/refrigerant CoolProp fluid registrations;
 INCOMP-capable official build swap; then HVAC modules proper
 (coils/pumps/valves as registered calculations).
+
+**Slice 2a landed (2027-01-01; owner picked the two already-vendored
+API items over UI/registrations):** `PID_FLUIDS.state()` — full
+AbstractState (PT/HmassP/PSmass/PQ input pairs; h/s/cp/cv/μ/k/Pr/
+quality/phase/molar mass/acentric/criticals), no table fallback,
+probed phase-label derivation (Q() + Tsat compare; glue `phase()`
+returns `{}`), derivatives deliberately unexposed (glue embind
+throws, probed). `airProperties.coolpropCrossCheck` via HAPropsSI
+(probed ≈0.5% from PsychroLib), null when CoolProp unavailable.
+Locks §81 (P6-01…P6-11). **Deferred by owner decision:** app UI
+pressure/elevation field, Open-Meteo elevation lookup (CSP
+`connect-src` loosening), brine/refrigerant registrations,
+official-build INCOMP swap, real-browser smoke test.
 
 Watch-outs inherited from Phase 1:
 - Dimension *semantics* are the module's responsibility: distinct

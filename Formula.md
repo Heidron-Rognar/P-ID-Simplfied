@@ -521,6 +521,20 @@ field follows in a later slice. Room-air psychrometrics are exposed
 as `PID_FLUIDS.airProperties` over vendored PsychroLib (SI,
 pressure-explicit). Provenance: `THIRD_PARTY_NOTICES.md`.
 
+*Slice 2a update (2027-01-01, §81 locks):* `PID_FLUIDS.state(fluidId,
+input)` exposes the full CoolProp AbstractState — exactly one of
+{temperatureC → PT, enthalpyJkg → HmassP, entropyJkgK → PSmass,
+quality → PQ} beside pressure (default 101325 Pa) — returning
+T, P, ρ, h, s, cp, cv, μ, k, Pr, quality, phase label (Q-based;
+single-phase side vs Tsat(P)), molar mass, acentric factor, and
+critical T/P. No table fallback (honest failure until loaded);
+glycol states ride INCOMP and fail honestly on the current build.
+Derivative outputs are not exposed: this glue's
+`first/second_partial_deriv` embind marshalling throws (probed).
+`airProperties` gained `coolpropCrossCheck` (HAPropsSI humidity
+ratio + enthalpy; ≈0.5% from PsychroLib at the probed state),
+null when CoolProp is unavailable — PsychroLib remains primary.
+
 ---
 
 *Update rule: any change to calculation code must add/revise the matching

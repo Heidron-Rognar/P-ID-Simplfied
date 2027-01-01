@@ -975,6 +975,25 @@ real-browser WASM load verification is pending (Node probe +
 suite locks cover the logic; graceful table fallback bounds the
 risk).
 
+*Slice 2a implementation note (2027-01-01, owner chose API-surface
+items 1–2 over UI/registrations first; §81 locks P6-01…P6-11):*
+`PID_FLUIDS.state()` exposes the vendored build's full AbstractState
+(PT/HmassP/PSmass/PQ pairs; h, s, cp, cv, viscosity, conductivity,
+Prandtl, quality, molar mass, acentric factor, critical constants)
+with deliberately no table fallback — tables cannot supply h/s, so
+an unloaded CoolProp fails honestly. Phase labels derive from Q()
+plus a Tsat(P) comparison because this glue's `phase()` returns an
+empty object (probed). Derivative methods exist in the glue but
+throw in embind enum marshalling (probed three ways) and are NOT
+exposed until a build fixes that — omitted, never faked.
+`airProperties` now also reports `coolpropCrossCheck` (HAPropsSI
+humid-air W/H from the same build; probed within 0.5% of PsychroLib
+at 24 °C/RH 0.657) alongside the primary PsychroLib values, null
+when CoolProp is unavailable. Deferred by owner decision: app UI
+pressure/elevation fields, Open-Meteo elevation lookup (would need
+a deliberate CSP `connect-src` loosening), specific brine/refrigerant
+registrations, official-build INCOMP swap.
+
 ## A50. Phase 6 direction — OpenModelica importation for long-duration duty studies (2027-01-01)
 
 Owner decision: after Phase 5, add Phase 6 — OpenModelica

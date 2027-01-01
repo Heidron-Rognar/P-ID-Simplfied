@@ -16,7 +16,10 @@
  * fluid is registered — no calculation may silently substitute water
  * properties for another fluid (Assumptions A8/A49). Room-air
  * psychrometrics (airProperties) wrap the vendored PsychroLib JS build
- * (js/psychrolib.js) — pressure-explicit, hence altitude-correct.
+ * (js/psychrolib.js) — pressure-explicit, hence altitude-correct — and
+ * carry a CoolProp HAPropsSI cross-check when available (slice 2a).
+ * state() exposes the full CoolProp AbstractState (any T/P/h/s/Q input
+ * pair) for the cycle calculations of later Phase 5 slices.
  */
 (function (global) {
   'use strict';
@@ -100,6 +103,14 @@
     return s;
   }
 
+  /* HVAC charging basis -> correlation basis: volume fraction to mass
+   * fraction via pure-component densities at 20 °C (single-sourced here;
+   * used by the tables, the coolprop backend, and state()). */
+  function glycolMassFrac(model, volFrac) {
+    return (volFrac * model.pureDensity20) /
+      (volFrac * model.pureDensity20 + (1 - volFrac) * 998.2);
+  }
+
   /* The fallback table backend. Returns a result object for fluids it can
    * serve (water, glycols — including honest ok:false range/composition
    * errors) and null for fluids with no table source (brine, refrigerant),
@@ -128,8 +139,7 @@
       return { ok: false, error: fluid.name + ' properties need a concentration (volume fraction 0–0.6, e.g. 0.3 for 30 vol%); got ' +
         (typeof concentration === 'number' ? concentration : 'a non-numeric value') + '.' };
     }
-    var massFrac = (concentration * model.pureDensity20) /
-      (concentration * model.pureDensity20 + (1 - concentration) * 998.2);
+    var massFrac = glycolMassFrac(model, concentration);
     if (massFrac > 0.6) {
       return { ok: false, error: fluid.name + ' at ' + Math.round(concentration * 100) + ' vol% exceeds the 60 mass% correlation limit.' };
     }
@@ -374,12 +384,124 @@
       var Twb = PR.GetTWetBulbFromRelHum(temperatureC, relativeHumidity, P);
       var vals = [W, h, Tdp, Twb];
       for (var i = 0; i < vals.length; i++) if (typeof vals[i] !== 'number' || !Number.isFinite(vals[i])) throw new Error('non-finite psychrometric value');
+      /* Cross-check (Phase 5 slice 2a): when CoolProp is ready, its
+       * HAPropsSI humid-air backend (same vendored build) independently
+       * evaluates humidity ratio + enthalpy at this state. PsychroLib
+       * remains primary (A49); the cross-check is reported, never
+       * substituted. CoolProp absent/failing -> null, honestly. */
+      var cross = null;
+      if (cp.state === 'ready' && cp.mod && typeof cp.mod.HAPropsSI === 'function') {
+        try {
+          var Wc = cp.mod.HAPropsSI('W', 'T', temperatureC + 273.15, 'P', P, 'R', relativeHumidity);
+          var Hc = cp.mod.HAPropsSI('H', 'T', temperatureC + 273.15, 'P', P, 'R', relativeHumidity);
+          if (typeof Wc === 'number' && Number.isFinite(Wc) && typeof Hc === 'number' && Number.isFinite(Hc)) {
+            cross = { humidityRatioKgKg: Wc, enthalpyJkg: Hc, backend: 'coolprop' };
+          }
+        } catch (e) { cross = null; }
+      }
       return { ok: true, temperatureC: temperatureC, relativeHumidity: relativeHumidity, pressurePa: P,
-        humidityRatioKgKg: W, enthalpyJkg: h, dewPointC: Tdp, wetBulbC: Twb,
+        humidityRatioKgKg: W, enthalpyJkg: h, dewPointC: Tdp, wetBulbC: Twb, coolpropCrossCheck: cross,
         source: 'PsychroLib (vendored official JS, ASHRAE 2017 Fundamentals Ch.1)' };
     } catch (e) {
       return { ok: false, error: 'PsychroLib could not evaluate this air state: ' + ((e && e.message) || e) };
     }
+  }
+
+  /* Phase 5 slice 2a (A49) — full CoolProp AbstractState access.
+   * properties() answers the liquid-design question; state() is the
+   * general (T,P,h,s,Q) state solver refrigeration-cycle modules will
+   * build on: exactly one state variable beside pressure (pressure
+   * defaults to 1 atm when unstated) —
+   *   {temperatureC} PT · {enthalpyJkg} HmassP · {entropyJkgK} PSmass ·
+   *   {quality} PQ.
+   * There is deliberately NO table fallback: the Melinder/saturation
+   * tables cannot supply h/s/phase, so an unloaded CoolProp fails
+   * honestly here. Phase label: Q() in [0,1] -> 'two-phase'; otherwise
+   * the single-phase side is decided against Tsat(P) ('liquid' /
+   * 'gas' / 'near-saturation' within 0.5 K / 'single-phase' when Tsat
+   * is unavailable). Probed glue quirks (2027-01-01): phase() returns
+   * an empty object and first/second_partial_deriv throw in embind
+   * enum marshalling — derivatives are therefore NOT exposed yet
+   * rather than faked. Glycol states ride INCOMP at the same mass
+   * fraction as properties(); this build lacks INCOMP, so they fail
+   * honestly until the official build swap (A49 addendum). */
+  function fluidState(fluidId, input) {
+    var fluid = byId(fluidId);
+    if (!fluid) return { ok: false, error: 'Unknown fluid "' + (typeof fluidId === 'string' ? fluidId : 'unknown') + '".' };
+    if (cp.state !== 'ready' || !cp.mod) {
+      if (cp.state === 'idle') ensureCoolprop();
+      return { ok: false, error: 'CoolProp is not loaded yet (status: ' + cp.state + ') — state() has no table fallback; use properties() for liquid design values meanwhile.' };
+    }
+    var temperatureC, pressurePa, enthalpyJkg, entropyJkgK, quality, concentration;
+    try {
+      temperatureC = input && input.temperatureC; pressurePa = input && input.pressurePa;
+      enthalpyJkg = input && input.enthalpyJkg; entropyJkgK = input && input.entropyJkgK;
+      quality = input && input.quality; concentration = input && input.concentration;
+    } catch (e) { return { ok: false, error: 'State input could not be read (throwing property access).' }; }
+    function num(v) { return (typeof v === 'number' && Number.isFinite(v)) ? v : null; }
+    var T = num(temperatureC), P = num(pressurePa), H = num(enthalpyJkg), S = num(entropyJkgK), Q = num(quality);
+    if (pressurePa != null && P === null) return { ok: false, error: 'state() pressurePa must be a finite number when stated.' };
+    if (P !== null && P <= 0) return { ok: false, error: 'state() pressurePa must be positive.' };
+    if (Q !== null && (Q < 0 || Q > 1)) return { ok: false, error: 'state() quality must be within 0–1.' };
+    var stated = [];
+    if (T !== null) stated.push('temperatureC'); if (H !== null) stated.push('enthalpyJkg');
+    if (S !== null) stated.push('entropyJkgK'); if (Q !== null) stated.push('quality');
+    var Puse = P !== null ? P : 101325;
+    var pair = null, v1 = null, v2 = null;
+    if (stated.length === 1 && T !== null) { pair = 'PT_INPUTS'; v1 = Puse; v2 = T + 273.15; }
+    else if (stated.length === 1 && H !== null) { pair = 'HmassP_INPUTS'; v1 = H; v2 = Puse; }
+    else if (stated.length === 1 && S !== null) { pair = 'PSmass_INPUTS'; v1 = Puse; v2 = S; }
+    else if (stated.length === 1 && Q !== null) { pair = 'PQ_INPUTS'; v1 = Puse; v2 = Q; }
+    else return { ok: false, error: 'state() needs exactly one state variable beside pressure — temperatureC, enthalpyJkg, entropyJkgK or quality (got ' + (stated.length ? stated.join(', ') : 'none') + ').' };
+    var M = cp.mod, backendName = 'HEOS', fluidName = null;
+    if (fluid.id === 'water') fluidName = 'Water';
+    else if (GLYCOL_MODELS[fluid.id]) {
+      var model = GLYCOL_MODELS[fluid.id];
+      if (typeof concentration !== 'number' || !Number.isFinite(concentration) || concentration < 0 || concentration > 0.6) {
+        return { ok: false, error: fluid.name + ' state() needs a concentration (volume fraction 0–0.6, e.g. 0.3 for 30 vol%); got ' +
+          (typeof concentration === 'number' ? concentration : 'a non-numeric value') + '.' };
+      }
+      var mf = glycolMassFrac(model, concentration);
+      if (mf > 0.6) return { ok: false, error: fluid.name + ' at ' + Math.round(concentration * 100) + ' vol% exceeds the 60 mass% correlation limit.' };
+      backendName = 'INCOMP';
+      fluidName = (fluid.id === 'ethylene-glycol' ? 'MEG[' : 'PG[') + mf + ']';
+    } else {
+      return { ok: false, error: fluid.name + ' state() needs a specific CoolProp fluid; ' + fluid.requires + '. No substitute state was computed.' };
+    }
+    var A = null;
+    try { A = M.factory(backendName, fluidName); } catch (e) {
+      return { ok: false, error: 'CoolProp could not initialise ' + fluid.name + ' (' + backendName + ') in the loaded build: ' + (((e && e.message) || e) + '').slice(0, 160) };
+    }
+    if (!A || typeof A.update !== 'function') return { ok: false, error: 'CoolProp factory returned no usable state object for ' + fluid.name + '.' };
+    try { A.update(M.input_pairs[pair], v1, v2); } catch (e) {
+      return { ok: false, error: 'CoolProp could not evaluate ' + fluid.name + ' at the stated state: ' + (((e && e.message) || e) + '').slice(0, 200) };
+    }
+    function out(fn) {
+      try { var v = A[fn](); return (typeof v === 'number' && Number.isFinite(v)) ? v : null; } catch (e) { return null; }
+    }
+    var Tactual = out('T'), Pactual = out('p'), rho = out('rhomass');
+    if (Tactual === null || Pactual === null || rho === null) {
+      return { ok: false, error: 'CoolProp returned no usable state for ' + fluid.name + ' at the stated inputs.' };
+    }
+    var Qactual = out('Q');
+    var twoPhase = (Qactual !== null && Qactual >= 0 && Qactual <= 1);
+    var phaseLabel = 'single-phase';
+    if (twoPhase) phaseLabel = 'two-phase';
+    else {
+      var Tsat = null;
+      try { var tv = M.PropsSI('T', 'P', Pactual, 'Q', 0, fluidName); if (typeof tv === 'number' && Number.isFinite(tv)) Tsat = tv; } catch (e) { Tsat = null; }
+      if (Tsat !== null) phaseLabel = (Tactual < Tsat - 0.5) ? 'liquid' : (Tactual > Tsat + 0.5 ? 'gas' : 'near-saturation');
+    }
+    var Tc = out('T_critical');
+    return { ok: true, fluidId: fluid.id, backend: 'coolprop', inputPair: pair,
+      source: 'CoolProp AbstractState (vendored WASM build)',
+      temperatureC: Tactual - 273.15, pressurePa: Pactual, densityKgM3: rho,
+      enthalpyJkg: out('hmass'), entropyJkgK: out('smass'),
+      cpJkgK: out('cpmass'), cvJkgK: out('cvmass'),
+      dynamicViscosityPaS: out('viscosity'), thermalConductivityWmK: out('conductivity'), prandtl: out('Prandtl'),
+      quality: twoPhase ? Qactual : null, phase: phaseLabel,
+      molarMassKgKmol: out('molar_mass'), acentricFactor: out('acentric_factor'),
+      criticalTemperatureC: Tc === null ? null : Tc - 273.15, criticalPressurePa: out('p_critical') };
   }
 
   /* Frozen reference data (audit R7): byId hands out live entries. */
@@ -399,7 +521,7 @@
 
   var api = { FLUIDS: FLUIDS, byId: byId, properties: properties, WATER_TABLE: WATER_TABLE,
     registerBackend: registerBackend, unregisterBackend: unregisterBackend,
-    airProperties: airProperties,
+    airProperties: airProperties, state: fluidState,
     prefetch: ensureCoolprop, coolpropStatus: coolpropStatus,
     setCoolpropModule: setCoolpropModule, setCoolpropLoader: setCoolpropLoader };
   global.PID_FLUIDS = api;

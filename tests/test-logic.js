@@ -5390,8 +5390,105 @@ delete global.psychrolib;
 var headers80 = fs70.readFileSync(__dirname + '/../_headers', 'utf8');
 var index80 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(/script-src 'self' 'wasm-unsafe-eval'/.test(headers80) && headers80.indexOf('/*.wasm') >= 0 &&
-  index80.indexOf('js/psychrolib.js?v=20270101-p5-v1') >= 0 && index80.indexOf('js/fluids.js?v=20270101-p5-v1') >= 0,
+  index80.indexOf('js/psychrolib.js?v=20270101-p5-v1') >= 0 && index80.indexOf('js/fluids.js?v=20270101-p5-v2') >= 0,
   'CSP permits self-hosted WASM compilation only; wasm cache rule + p5 script tags pinned (P5-20 lock)');
+
+/* §81 Phase 5 slice 2a (A49): AbstractState state() API + HAPropsSI
+ * cross-check inside airProperties. Driven through the synchronous
+ * module seam with a fake factory/HAPropsSI; real-glue behavior was
+ * probe-verified 2027-01-01 (PT/PH/PQ round-trips to the same state,
+ * liquid/gas/two-phase labels, INCOMP factory throw, HA W/H within
+ * 0.5% of PsychroLib). Derivative methods throw in this glue's embind
+ * marshalling (probed) and are deliberately not exposed yet. */
+var asRec81 = {};
+var cpFake81 = {
+  PropsSI: function (key, in1, v1, in2, v2, fluid) {
+    if (key === 'T' && fluid === 'Water') return 373.15;
+    return Infinity;
+  },
+  HAPropsSI: function (out) {
+    if (out === 'W') return 0.012331316863064263;
+    if (out === 'H') return 55517.48212759229;
+    return Infinity;
+  },
+  input_pairs: { PT_INPUTS: 'PT', HmassP_INPUTS: 'HP', PSmass_INPUTS: 'PS', PQ_INPUTS: 'PQ' },
+  factory: function (backend, fluid) {
+    asRec81.backend = backend; asRec81.fluid = fluid;
+    if (backend === 'INCOMP') throw new Error('key [MEG[x]] not found (fake INCOMP-less build)');
+    if (backend !== 'HEOS' || fluid !== 'Water') throw new Error('fake factory: unsupported ' + backend + '/' + fluid);
+    return {
+      _pair: null, _v: [null, null],
+      update: function (pair, v1, v2) { this._pair = pair; this._v = [v1, v2]; asRec81.pair = pair; asRec81.v = [v1, v2]; },
+      T: function () { return this._pair === 'PQ' ? 373.15 : (this._pair === 'PT' ? this._v[1] : 333.15); },
+      p: function () { return this._pair === 'HP' ? this._v[1] : this._v[0]; },
+      rhomass: function () { return 983.1958; },
+      hmass: function () { return this._pair === 'HP' ? this._v[0] : 251248.69; },
+      smass: function () { return 831.2498; },
+      cpmass: function () { return 4184.95; },
+      cvmass: function () { return 3976.47; },
+      viscosity: function () { return 0.000466; },
+      conductivity: function () { return 0.651; },
+      Prandtl: function () { return 2.996; },
+      Q: function () { return this._pair === 'PQ' ? 0.5 : -1; },
+      molar_mass: function () { return 18.015268; },
+      acentric_factor: function () { return 0.3442920843; },
+      T_critical: function () { return 647.096; },
+      p_critical: function () { return 22064000; }
+    };
+  }
+};
+ok(FLUIDS.coolpropStatus() === 'failed' &&
+  FLUIDS.state('water', { temperatureC: 60 }).ok === false &&
+  /not loaded yet/.test(FLUIDS.state('water', { temperatureC: 60 }).error),
+  'state() fails honestly before CoolProp loads — no table substitute (P6-01)');
+FLUIDS.setCoolpropModule(cpFake81);
+ok(FLUIDS.state('nope-fluid', { temperatureC: 60 }).ok === false &&
+  FLUIDS.state('brine', { temperatureC: 20 }).ok === false &&
+  FLUIDS.state('water', {}).ok === false &&
+  FLUIDS.state('water', { temperatureC: 60, enthalpyJkg: 1000 }).ok === false &&
+  FLUIDS.state('water', { temperatureC: 60, pressurePa: -5 }).ok === false &&
+  FLUIDS.state('water', { quality: 2 }).ok === false,
+  'state() rejects unknown/generic fluids and ambiguous or invalid inputs (P6-02)');
+var stPT81 = FLUIDS.state('water', { temperatureC: 60 });
+ok(stPT81.ok && stPT81.inputPair === 'PT_INPUTS' && stPT81.phase === 'liquid' && stPT81.quality === null &&
+  Math.abs(stPT81.temperatureC - 60) < 1e-9 && stPT81.densityKgM3 === 983.1958 &&
+  stPT81.cpJkgK === 4184.95 && stPT81.molarMassKgKmol === 18.015268 &&
+  Math.abs(stPT81.criticalTemperatureC - 373.946) < 1e-9 && asRec81.backend === 'HEOS' && asRec81.fluid === 'Water',
+  'state() PT: rich AbstractState result, liquid phase label, fluid params (P6-03)');
+var stPH81 = FLUIDS.state('water', { enthalpyJkg: 123456 });
+ok(stPH81.ok && asRec81.pair === 'HP' && asRec81.v[0] === 123456 && asRec81.v[1] === 101325 && stPH81.enthalpyJkg === 123456,
+  'state() PH: enthalpy input pair at default 1 atm (P6-04)');
+var stPS81 = FLUIDS.state('water', { entropyJkgK: 900, pressurePa: 50662.5 });
+ok(stPS81.ok && asRec81.pair === 'PS' && asRec81.v[0] === 50662.5 && asRec81.v[1] === 900,
+  'state() PS: entropy input pair at stated pressure (P6-05)');
+var stPQ81 = FLUIDS.state('water', { quality: 0.5 });
+ok(stPQ81.ok && stPQ81.phase === 'two-phase' && stPQ81.quality === 0.5,
+  'state() PQ: two-phase label + quality (P6-06)');
+ok(FLUIDS.state('water', { temperatureC: 120 }).phase === 'gas' &&
+  FLUIDS.state('water', { temperatureC: 99.8 }).phase === 'near-saturation',
+  'state() single-phase side decided against Tsat(P) (P6-07)');
+ok(FLUIDS.state('ethylene-glycol', { temperatureC: 20, concentration: 0.3 }).ok === false &&
+  /initialise/.test(FLUIDS.state('ethylene-glycol', { temperatureC: 20, concentration: 0.3 }).error) &&
+  asRec81.fluid.indexOf('MEG[0.323') === 0 &&
+  FLUIDS.state('ethylene-glycol', { temperatureC: 20 }).ok === false,
+  'glycol state(): INCOMP-less build fails honestly at MEG[massFrac]; missing concentration rejected (P6-08)');
+var hostile81 = {}; Object.defineProperty(hostile81, 'temperatureC', { get: function () { throw new Error('boom'); } });
+var threw81 = false, hostileRes81 = null;
+try { hostileRes81 = FLUIDS.state('water', hostile81); } catch (e) { threw81 = true; }
+ok(!threw81 && hostileRes81 && hostileRes81.ok === false,
+  'state() hostile throwing input getter degrades to ok:false, never throws (P6-09)');
+global.psychrolib = require('../js/psychrolib.js');
+var airX81 = FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 0.657 });
+ok(airX81.ok && airX81.coolpropCrossCheck && airX81.coolpropCrossCheck.backend === 'coolprop' &&
+  airX81.coolpropCrossCheck.humidityRatioKgKg === 0.012331316863064263 &&
+  airX81.coolpropCrossCheck.enthalpyJkg === 55517.48212759229 &&
+  Math.abs(airX81.coolpropCrossCheck.humidityRatioKgKg / airX81.humidityRatioKgKg - 1) < 0.01,
+  'airProperties reports HAPropsSI cross-check alongside primary PsychroLib values (P6-10)');
+FLUIDS.setCoolpropLoader(null); /* Node -> failed */
+var airN81 = FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 0.657 });
+ok(airN81.ok && airN81.coolpropCrossCheck === null,
+  'cross-check honestly null when CoolProp unavailable; PsychroLib values unaffected (P6-11)');
+delete global.psychrolib;
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
