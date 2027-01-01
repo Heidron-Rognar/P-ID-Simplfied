@@ -770,3 +770,104 @@ a refused load never leaves a half-cleared registry (PR40-01).
 Strict inspector parsing counts whitespace-only text as empty
 (missing → refused), since `Number('   ')` would otherwise read
 as a stated 0 (PR40-02).
+
+## A47. Phase 4 slice 3 — sim reads scenario params from the registry (2027-01-01)
+
+`refreshLiveSimNow` no longer reads the seven sim-bar widgets
+directly. Each scenario param (`fluidId`, `temperatureC`,
+`glycolVolPct`, `flowM3h`, `roughnessMm`, `bendK`, `mode`) is read
+via the adapter's `getScenarioValue` through strict helpers in
+`js/app.js`: a number scenario must return a finite number and a
+string scenario a non-empty string, otherwise the DOM widget value
+is the fallback (missing adapter, missing scenario, or throwing
+getter included). The registry is authoritative when it answers —
+sim-bar edits already sync into it on the existing listeners
+(slice 2), and programmatic registry writes now drive the sim the
+same way. Failure-degraded by design: the editor/sim keep working
+with the engine unavailable, on DOM values exactly as before this
+slice. Golden equivalence is test-locked (§72): identical inputs
+produce identical sim output through either path. Out of scope,
+unchanged: element `eng` reads stay on `el.eng` (slice-2 write-
+through keeps registry fields in step); `minorK` stays hardcoded
+0; the metric/imperial toggle is slice 4. No formula or default
+changes.
+
+*Addendum (PR #41 QA S3-01…06, §73):* registry-authoritative means
+all three directions, not just the read. (1) *Reactivity:* the
+shell subscribes to scenario registry events — any write path
+reflects into the sim-bar widgets/output labels and re-runs the
+live sim; a refused widget edit snaps back to the registry value
+instead of split-braining. (2) *Durability:* direct
+`registry.setValue` writes to scenario properties are harvested
+into preserved state before the loadDrawing clear (valid values
+only), so they survive drawing loads like adapter-API writes.
+(3) *Units/status:* scenario reads gate on `valid` status and
+convert through the registry when the property's unit differs
+from the expected unit (incompatible dimensions read as absent →
+DOM fallback); `getScenarioState` exposes status/unit/usable for
+callers that need the distinction. (4) *Domain:* scenario
+descriptors declare widget-domain constraints/enums (fluidId
+includes brine/refrigerant — accepted by the registry, still
+failing explicitly in fluids until Phase 5); `sim.js` now also
+validates a stated `roughnessMm` upfront (finite ≥ 0) like
+`minorK`/`bendK`.
+
+*Addendum 2 (PR #41 QA round 2 S3-08…12, §74):* preservation must
+be full-fidelity or it corrupts silently. (1) *Wholesale harvest:*
+the pre-clear harvest copies the live record whole — label, unit,
+dataType, value+hasValue, defaultValue+hasDefault, constraints,
+status, statusReason — never the value alone under stale metadata
+(the L/s=10-read-as-10 m³/h and K=293.15-read-as-°C corruptions).
+Re-registration reconciles value/status in place when metadata
+matches and lands harvested status directly via `def.status`
+otherwise; `statusReason` rides in adapter state only (the
+registration API has no reason field). Failed re-registrations are
+excluded from `scenariosRegistered` and named in `skipped` —
+reporting is driven by live records, not intentions. (2) *Writes
+mirror the live record:* `setScenarioValue` preserves state from
+the record it just wrote, so a directly-registered Kelvin scenario
+keeps its unit and bounds (310 K never reads back as 310 °C).
+(3) *Deletion semantics:* a directly-unregistered scenario is
+authoritatively deleted (no resurrection at load), while its
+`error`/`stale` status and `defaultValue`-only shape otherwise
+survive loads; the sole exception is adapter-caused orphaning
+(the adapter's own clear/unregister destroyed the record and the
+replacement refused, PR39-03) — that state stays load-recoverable
+and marked, never indistinguishable from a policy deletion.
+(4) *Unit contract:* a unit-bearing caller reading a unit-less
+record gets null (failure → DOM fallback), never a silent
+reinterpretation — the 293.15-with-no-unit-read-as-°C hole is
+closed; genuinely dimensionless scenarios pass no expected unit.
+`vol%` joined the registry's dimensionless units (factor 0.01,
+F18), so `glycolVolPct` carries a unit end-to-end. (5) *Polish:*
+converted values are display-rounded in shell labels only; enum
+constraints compare as sets; a dead (error/stale) scenario leaves
+the widget at its prior value as the DOM fallback — an accepted
+limitation flagged for the slice-4 unit work.
+
+*Addendum 3 (PR #41 QA round 3 S3-13…16, §75):* wholesale means
+every semantic field, not just the visible ones. `unitKind`
+('delta' temperature differences) and `classification`
+('constant'/'reference') now ride the harvest/re-register path
+like unit and constraints — flattening a delta to 'absolute' is a
++273.15 K silent corruption, and rewriting 'constant' to 'input'
+silently makes an immutable property mutable. Descriptors that
+omit either inherit from the live record (unspecified means
+preserve); descriptors that specify them are authoritative.
+Orphaned-state preservation no longer depends on prior adapter
+state existing (a directly-registered record orphaned by a failed
+`registerScenarios` recovers at load), while `setScenarioValue`
+reuses prior state only when orphaned — a policy-deleted
+scenario's stale bounds never leak into its fresh registration.
+Hostile registry listings (null/non-object entries) are guarded
+at every adapter listing loop.
+
+*Addendum 4 (PR #41 QA round 4, §76):* approved as-is; the one
+prescribed nit landed — `setScenarioValue` builds preserved state
+from the as-written record (fresh registry read, then result
+payload, then pre-write snapshot) instead of assuming a landed
+write implies `valid`, since a same-value write on a dead-status
+property returns `{unchanged:true}` with status untouched.
+Behavior-neutral today (harvest always corrected it before any
+consumer); it keeps internal state truthful for pre-harvest
+consumers such as the slice-4 dead-state widget work.

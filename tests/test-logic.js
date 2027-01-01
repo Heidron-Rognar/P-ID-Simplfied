@@ -4348,8 +4348,10 @@ var sc65 = ad65f.registerScenarios([
 ok(sc65.ok && sc65.skipped.length === 3 && ad65f.scenarioProperties().length === 3 &&
   ad65f.getScenarioValue('fluidId') === 'water' && ad65f.getScenarioValue('flowM3h') === 10 &&
   ad65f.getScenarioValue('glycolVolPct') === 30 &&
-  ad65f.registry.getProperty(ADAPTER.scenarioPropertyId('glycolVolPct')).unit === null,
-  'scenario registration mirrors sim-bar inputs as scenario: properties; junk skipped (B0-5 lock)');
+  /* S3-11 refresh: 'vol%' is now a real dimensionless registry
+   * unit, so glycol carries it instead of dropping to unit-less. */
+  ad65f.registry.getProperty(ADAPTER.scenarioPropertyId('glycolVolPct')).unit === 'vol%',
+  'scenario registration mirrors sim-bar inputs as scenario: properties; junk skipped (B0-5 lock, S3-11 unit refresh)');
 ad65f.setScenarioValue('flowM3h', 42);
 ad65f.setScenarioValue('flowM3h', Infinity); /* refused: non-finite */
 var kept42 = ad65f.getScenarioValue('flowM3h') === 42;
@@ -4766,8 +4768,9 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v5/.test(idx70) && /js\/app\.js\?v=20270101-p4-v4/.test(idx70) &&
-  /js\/sim\.js\?v=20270101-qa-v2/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p4-v7/.test(idx70) &&
+  /js\/deps\.js\?v=20270101-qa-v2/.test(idx70) &&
+  /js\/sim\.js\?v=20270101-qa-v3/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
   !/parseFloat\(row\.querySelector/.test(appSrc70),
@@ -4797,6 +4800,385 @@ ok(/input\.value\.trim\(\) === '' \? NaN : Number\(input\.value\)/.test(appSrc71
   /qRaw70\.trim\(\) === ''/.test(appSrc71) && /hRaw70\.trim\(\) === ''/.test(appSrc71) &&
   !/input\.value === '' \? NaN/.test(appSrc71),
   'whitespace-only inspector/pump-curve text parses as missing NaN, never 0 (PR40-02 lock)');
+
+/* §72 Phase 4 slice 3 — the sim reads scenario params from the
+ * registry (A47). The shell helpers live in js/app.js (DOM IIFE,
+ * source-locked below like §65/§66); the behavioural half proves
+ * at the adapter/sim seam that registry-read params are golden-
+ * identical to the old DOM-literal params, that a registry write
+ * drives the sim, and that a missing scenario falls back to the
+ * DOM value instead of inventing zero. */
+function tEdge72(id, a, pa, b, pb, lenM) {
+  return { id: id, sizeDN: 'DN50', floating: false, fromEl: a, fromPort: pa, toEl: b, toPort: pb,
+    points: [{ x: 0, y: 0 }, { x: lenM * 100, y: 0 }] };
+}
+var items72 = [tEdge72('c1', 'el1', 'discharge', 'el2', 'suction', 10),
+  tEdge72('c2', 'el2', 'discharge', 'el3', 'in', 5), tEdge72('c3', 'el3', 'out', 'el4', 'in', 5)];
+var els72 = [{ uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1' }, { uid: 'el2', symbolId: 'chiller', tag: 'CH' },
+  { uid: 'el3', symbolId: 'tee', tag: 'T' }, { uid: 'el4', symbolId: 'centrifugal-pump', tag: 'P2' }];
+var ad72 = ADAPTER.createAdapter();
+ad72.registerScenarios([
+  { name: 'fluidId', value: 'water' }, { name: 'temperatureC', value: 20 }, { name: 'glycolVolPct', value: 30 },
+  { name: 'flowM3h', value: 10 }, { name: 'roughnessMm', value: 0.045 }, { name: 'bendK', value: 0.3 },
+  { name: 'mode', value: 'manual' }]);
+function scenNum72(n, d) {
+  try { var v = ad72.getScenarioValue(n); if (typeof v === 'number' && Number.isFinite(v)) return v; } catch (e) { /* fallback */ }
+  return d;
+}
+function scenStr72(n, d) {
+  try { var v = ad72.getScenarioValue(n); if (typeof v === 'string' && v !== '') return v; } catch (e) { /* fallback */ }
+  return d;
+}
+function paramsFromRegistry72() {
+  return { fluidId: scenStr72('fluidId', 'water'), temperatureC: scenNum72('temperatureC', 20),
+    glycolVolPct: scenNum72('glycolVolPct', 30), flowM3h: scenNum72('flowM3h', 10),
+    roughnessMm: scenNum72('roughnessMm', 0.045), minorK: 0,
+    solveOperatingPoint: scenStr72('mode', 'manual') === 'solve', bendK: scenNum72('bendK', 0.3),
+    scaleMmPerUnit: 10, defaultDiameterMm: 50 };
+}
+var sysReg72 = SIM.computeSystem(items72, els72, paramsFromRegistry72());
+var sysDom72 = SIM.computeSystem(items72, els72, { fluidId: 'water', temperatureC: 20, glycolVolPct: 30,
+  flowM3h: 10, roughnessMm: 0.045, minorK: 0, solveOperatingPoint: false, bendK: 0.3,
+  scaleMmPerUnit: 10, defaultDiameterMm: 50 });
+ad72.setScenarioValue('flowM3h', 25);
+var sysFlow72 = SIM.computeSystem(items72, els72, paramsFromRegistry72());
+ad72.registry.unregisterProperty('scenario:flowM3h');
+ok(sysReg72.ok && sysDom72.ok && JSON.stringify(sysReg72.pipe) === JSON.stringify(sysDom72.pipe) &&
+  sysFlow72.ok && sysFlow72.pipe.flowM3h === 25 &&
+  sysFlow72.pipe.totalPressureDropPa !== sysReg72.pipe.totalPressureDropPa &&
+  scenNum72('flowM3h', 10) === 10,
+  'registry-read sim params are golden-identical to DOM params; registry writes drive the sim; missing scenario falls back (slice 3 lock)');
+var appSrc72 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(/function scenarioNumber\(name, domValue, expectedUnit\)/.test(appSrc72) && /function scenarioString\(name, domValue\)/.test(appSrc72) &&
+  /typeof v === 'number' && Number\.isFinite\(v\)/.test(appSrc72) && /typeof v === 'string' && v\.trim\(\) !== ''/.test(appSrc72) &&
+  /fluidId: scenarioString\('fluidId'/.test(appSrc72) && /temperatureC: scenarioNumber\('temperatureC'/.test(appSrc72) &&
+  /glycolVolPct: scenarioNumber\('glycolVolPct'/.test(appSrc72) && /flowM3h: scenarioNumber\('flowM3h'/.test(appSrc72) &&
+  /roughnessMm: scenarioNumber\('roughnessMm'/.test(appSrc72) && /bendK: scenarioNumber\('bendK'/.test(appSrc72) &&
+  /solveOperatingPoint: scenarioMode\(/.test(appSrc72) && /temperatureC.*'°C'\)/.test(appSrc72) &&
+  !/fluidId: \$\('sim-fluid'\)\.value, temperatureC:/.test(appSrc72),
+  'refreshLiveSimNow reads all seven scenario params through validated registry helpers with DOM fallback (slice 3 wiring lock)');
+
+/* §73 PR #41 QA findings S3-01..07 (Gemini changes-requested):
+ * registry writes harvest across loadDrawing, unit/status-aware
+ * scenario reads, declared scenario constraints + stated-params
+ * validation in sim, widget reflection wiring (source-locked,
+ * shell is a DOM IIFE), and all-seven-scenario drive coverage. */
+var ad73a = ADAPTER.createAdapter();
+ad73a.registerScenarios([{ name: 'flowM3h', label: 'Flow', unit: 'm³/h', value: 10 }]);
+ad73a.registry.setValue('scenario:flowM3h', 25);
+ad73a.registry.registerProperty({ id: 'scenario:extraQ', classification: 'input', dataType: 'number', value: 7 });
+ad73a.loadDrawing({ drawingId: 'drawing-s3a', elements: [], portsFor: function () { return []; } });
+var scenEvents73 = [];
+ad73a.registry.subscribe(function (evt) { scenEvents73.push(evt); });
+ad73a.setScenarioValue('flowM3h', 30);
+ok(ad73a.getScenarioValue('flowM3h') === 25 + 5 && ad73a.getScenarioValue('extraQ') === 7 &&
+  scenEvents73.some(function (e) { return e.type === 'value' && e.id === 'scenario:flowM3h'; }),
+  'direct registry scenario writes survive loadDrawing (harvest); value events fire for shell reactivity (S3-01 lock)');
+var ad73b = ADAPTER.createAdapter();
+ad73b.registerScenarios([{ name: 'temperatureC', label: 'Temp', unit: 'K', value: 293.15 },
+  { name: 'flowM3h', label: 'Flow', unit: 'kPa', value: 100 }]);
+var tempState73 = ad73b.getScenarioState('temperatureC');
+var convTemp73 = ad73b.getScenarioValue('temperatureC', '°C');
+var rawTemp73 = ad73b.getScenarioValue('temperatureC');
+var incompat73 = ad73b.getScenarioValue('flowM3h', 'm³/h');
+ad73b.registry.setStatus('scenario:temperatureC', 'error', 'probe failed');
+ok(convTemp73 === 20 && rawTemp73 === 293.15 && incompat73 === null &&
+  tempState73 !== null && tempState73.unit === 'K' && tempState73.usable === true &&
+  ad73b.getScenarioValue('temperatureC', '°C') === null && ad73b.getScenarioState('temperatureC').status === 'error',
+  'scenario reads convert units, refuse incompatible dimensions, and gate on valid status (S3-02/S3-03 lock)');
+var ad73c = ADAPTER.createAdapter();
+ad73c.registerScenarios([
+  { name: 'fluidId', value: 'water', constraints: { enum: ['water', 'ethylene-glycol', 'propylene-glycol', 'brine', 'refrigerant'] } },
+  { name: 'temperatureC', unit: '°C', value: 20, constraints: { min: 0, max: 90 } },
+  { name: 'glycolVolPct', unit: 'vol%', value: 30, constraints: { min: 0, max: 60 } },
+  { name: 'flowM3h', unit: 'm³/h', value: 10, constraints: { min: 0, max: 200 } },
+  { name: 'roughnessMm', unit: 'mm', value: 0.045, constraints: { gte: 0 } },
+  { name: 'bendK', value: 0.3, constraints: { gte: 0 } },
+  { name: 'mode', value: 'manual', constraints: { enum: ['manual', 'solve'] } }]);
+var roughBad73 = SIM.computeSystem([], [], { fluidId: 'water', temperatureC: 20, flowM3h: 10, roughnessMm: -1 });
+var roughOk73 = SIM.computeConnections([], { fluidId: 'water', temperatureC: 20, flowM3h: 10, roughnessMm: 0.045 });
+ok(ad73c.setScenarioValue('flowM3h', -50).ok === false && ad73c.setScenarioValue('flowM3h', 201).ok === false &&
+  ad73c.setScenarioValue('bendK', -99).ok === false && ad73c.setScenarioValue('roughnessMm', -1).ok === false &&
+  ad73c.setScenarioValue('temperatureC', 91).ok === false && ad73c.setScenarioValue('glycolVolPct', 61).ok === false &&
+  ad73c.setScenarioValue('mode', 'bogus').ok === false && ad73c.setScenarioValue('fluidId', '   ').ok === false &&
+  ad73c.setScenarioValue('fluidId', 'brine').ok === true && ad73c.getScenarioValue('flowM3h') === 10 &&
+  roughBad73.ok === false && /roughnessMm/.test(roughBad73.error) && roughOk73.ok === true,
+  'declared scenario constraints refuse out-of-domain writes and leave values intact; stated roughnessMm validates upfront in sim (S3-04 lock)');
+function scenNum73(ad, n, d, u) {
+  try { var v = ad.getScenarioValue(n, u || null); if (typeof v === 'number' && Number.isFinite(v)) return v; } catch (e) { /* fallback */ }
+  return d;
+}
+function scenStr73(ad, n, d) {
+  try { var v = ad.getScenarioValue(n); if (typeof v === 'string' && v.trim() !== '') return v.trim(); } catch (e) { /* fallback */ }
+  return d;
+}
+function scenMode73(ad, d) {
+  var v = scenStr73(ad, 'mode', null);
+  if (v === 'manual' || v === 'solve') return v;
+  return (d === 'manual' || d === 'solve') ? d : 'manual';
+}
+function params73(ad) {
+  return { fluidId: scenStr73(ad, 'fluidId', 'water'), temperatureC: scenNum73(ad, 'temperatureC', 20, '°C'),
+    glycolVolPct: scenNum73(ad, 'glycolVolPct', 30, 'vol%'), flowM3h: scenNum73(ad, 'flowM3h', 10, 'm³/h'),
+    roughnessMm: scenNum73(ad, 'roughnessMm', 0.045, 'mm'), minorK: 0,
+    solveOperatingPoint: scenMode73(ad, 'manual') === 'solve', bendK: scenNum73(ad, 'bendK', 0.3, null),
+    scaleMmPerUnit: 10, defaultDiameterMm: 50 };
+}
+ad73c.setScenarioValue('fluidId', 'water'); /* brine acceptance above leaves the sim honestly failing; reset for the drive checks */
+var base73 = SIM.computeSystem(items72, els72, params73(ad73c));
+ad73c.setScenarioValue('fluidId', 'ethylene-glycol');
+var eg73 = SIM.computeSystem(items72, els72, params73(ad73c));
+var dpEg3073 = eg73.pipe.totalPressureDropPa;
+ad73c.setScenarioValue('glycolVolPct', 0);
+var dpEg073 = SIM.computeSystem(items72, els72, params73(ad73c)).pipe.totalPressureDropPa;
+ad73c.setScenarioValue('fluidId', 'water'); ad73c.setScenarioValue('glycolVolPct', 30);
+ad73c.setScenarioValue('temperatureC', 40);
+var temp73 = SIM.computeSystem(items72, els72, params73(ad73c));
+ad73c.setScenarioValue('temperatureC', 20);
+ad73c.setScenarioValue('flowM3h', 25);
+var flow73 = SIM.computeSystem(items72, els72, params73(ad73c));
+ad73c.setScenarioValue('flowM3h', 10);
+ad73c.setScenarioValue('roughnessMm', 0.26);
+var rough73 = SIM.computeSystem(items72, els72, params73(ad73c));
+ad73c.setScenarioValue('roughnessMm', 0.045);
+var bentItems73 = [{ id: 'b1', sizeDN: 'DN50', floating: false, fromEl: 'el1', fromPort: 'discharge',
+  toEl: 'el2', toPort: 'suction', points: [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 500 }] }];
+var els73b = [{ uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1' }, { uid: 'el2', symbolId: 'chiller', tag: 'CH' }];
+ad73c.setScenarioValue('bendK', 0);
+var bend0_73 = SIM.computeSystem(bentItems73, els73b, params73(ad73c));
+ad73c.setScenarioValue('bendK', 1.5);
+var bend1573 = SIM.computeSystem(bentItems73, els73b, params73(ad73c));
+ad73c.setScenarioValue('bendK', 0.3);
+ad73c.setScenarioValue('mode', 'solve');
+var solve73 = SIM.computeSystem(parItems61, parEls61,
+  Object.assign({}, topoBase12, { solveOperatingPoint: scenMode73(ad73c, 'manual') === 'solve' }));
+var modeBogus73 = ad73c.setScenarioValue('mode', 'bogus');
+var modeFallback73 = scenMode73(ad73c, 'manual');
+var ad73d = ADAPTER.createAdapter();
+ad73d.registerScenarios([{ name: 'mode', value: 'bogus' }]);
+ad73c.setScenarioValue('mode', 'manual');
+ad73c.setScenarioValue('flowM3h', 33);
+ad73c.loadDrawing({ drawingId: 'drawing-s3c', elements: [], portsFor: function () { return []; } });
+var afterLoad73 = SIM.computeSystem(items72, els72, params73(ad73c));
+ok(base73.ok && eg73.pipe.fluid.fluidId === 'ethylene-glycol' && dpEg3073 !== dpEg073 &&
+  temp73.pipe.fluid.temperatureC === 40 && flow73.pipe.flowM3h === 25 &&
+  rough73.pipe.totalPressureDropPa !== base73.pipe.totalPressureDropPa &&
+  bend0_73.pipe.totalPressureDropPa !== bend1573.pipe.totalPressureDropPa &&
+  solve73.operatingPoint && solve73.operatingPoint.solved === true &&
+  modeBogus73.ok === false && modeFallback73 === 'solve' &&
+  scenMode73(ad73d, 'solve') === 'solve' && scenMode73(ad73d, 'manual') === 'manual',
+  'all seven scenarios drive computeSystem through the registry (fluid/temp/glycol/flow/roughness/bendK/mode) (S3-06/S3-07 lock)');
+var origGet73 = ad73c.getScenarioValue;
+ad73c.getScenarioValue = function () { throw new Error('hostile getter'); };
+var hostileFallback73 = scenNum73(ad73c, 'flowM3h', 10, 'm³/h') === 10 && scenStr73(ad73c, 'fluidId', 'water') === 'water';
+ad73c.getScenarioValue = origGet73;
+ok(hostileFallback73 && ad73c.setScenarioValue('flowM3h', NaN).ok === false &&
+  ad73c.setScenarioValue('flowM3h', Infinity).ok === false &&
+  afterLoad73.ok && afterLoad73.pipe.flowM3h === 33 &&
+  scenStr73(ad73c, 'fluidId', 'water') === 'water',
+  'throwing getters and non-finite writes fall back/refuse cleanly; scenarios survive loadDrawing into computeSystem (S3-05/S3-07 lock)');
+var appSrc73 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(/adapter\.registry\.subscribe\(function \(evt\)/.test(appSrc73) &&
+  /SCENARIO_WIDGETS\[parsed\.name\]/.test(appSrc73) && /reflectScenario\(parsed\.name\)/.test(appSrc73) &&
+  /refreshLiveSim\(\);\s*\}\);/.test(appSrc73) && /function reflectScenario\(name\)/.test(appSrc73) &&
+  /reflectScenario\(name\);/.test(appSrc73) &&
+  /constraints: \{ enum: \['water', 'ethylene-glycol', 'propylene-glycol', 'brine', 'refrigerant'\] \}/.test(appSrc73) &&
+  /constraints: \{ min: 0, max: 200 \}/.test(appSrc73) && /constraints: \{ enum: \['manual', 'solve'\] \}/.test(appSrc73) &&
+  /function scenarioMode\(domValue\)/.test(appSrc73),
+  'shell subscribes to scenario registry events, reflects widgets, snaps back refusals, and declares descriptor constraints (S3-01/S3-04 wiring lock)');
+
+/* §74 PR #41 QA round-2 findings S3-08..12 (Gemini changes-requested
+ * @ ccdfaf3): wholesale harvest (unit/dataType/label/constraints/
+ * value+default/status) so a unit-swapped live record can never be
+ * re-registered under stale adapter metadata; setScenarioValue
+ * preserving the live record's unit/constraints; status + default
+ * survival across loadDrawing with authoritative direct unregister;
+ * tightened unit-less read contract + 'vol%' dimensionless unit;
+ * display rounding, enum set-equality, honest stale-widget comment. */
+var ad74a = ADAPTER.createAdapter();
+ad74a.registerScenarios([{ name: 'flowM3h', label: 'Flow', unit: 'm³/h', value: 36, constraints: { min: 0, max: 200 } }]);
+ad74a.registry.unregisterProperty('scenario:flowM3h');
+ad74a.registry.registerProperty({ id: 'scenario:flowM3h', name: 'Flow (imported)', classification: 'input',
+  dataType: 'number', unit: 'L/s', value: 10, constraints: { min: 0, max: 55 } });
+var load74a = ad74a.loadDrawing({ elements: [], portsFor: function () { return []; } });
+var rec74a = ad74a.registry.getProperty('scenario:flowM3h');
+ok(load74a.ok && ad74a.getScenarioValue('flowM3h', 'm³/h') === 36 &&
+  rec74a.unit === 'L/s' && rec74a.constraints && rec74a.constraints.min === 0 && rec74a.constraints.max === 55 &&
+  rec74a.name === 'Flow (imported)',
+  'harvest copies the live record wholesale: L/s 10 survives load as exact 36 m³/h with its own unit/constraints/label (S3-08 lock)');
+var ad74b = ADAPTER.createAdapter();
+ad74b.registerScenarios([{ name: 'temperatureC', label: 'Temp', unit: '°C', value: 20, constraints: { min: 0, max: 100 } }]);
+ad74b.registry.unregisterProperty('scenario:temperatureC');
+ad74b.registry.registerProperty({ id: 'scenario:temperatureC', name: 'Temp', classification: 'input',
+  dataType: 'number', unit: 'K', value: 293.15, constraints: { min: 273.15, max: 363.15 } });
+ad74b.loadDrawing({ elements: [], portsFor: function () { return []; } });
+var rec74b = ad74b.registry.getProperty('scenario:temperatureC');
+ok(rec74b.unit === 'K' && Math.abs(ad74b.getScenarioValue('temperatureC', '°C') - 20) < 1e-9 &&
+  rec74b.constraints && rec74b.constraints.min === 273.15 && rec74b.constraints.max === 363.15,
+  'K 293.15 survives load as exact 20 °C under its Kelvin bounds, never 293.15 °C (S3-08 lock)');
+var ad74c = ADAPTER.createAdapter();
+ad74c.registerScenarios([{ name: 'flowM3h', label: 'Flow', unit: 'm³/h', value: 10 }]);
+var origReg74 = ad74c.registry.registerProperty;
+ad74c.registry.registerProperty = function (d) {
+  if (d.id.indexOf('scenario:') === 0) return { ok: false, error: 'forced refusal' };
+  return origReg74(d);
+};
+var load74c = ad74c.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ad74c.registry.registerProperty = origReg74;
+var load74c2 = ad74c.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ok(load74c.scenariosRegistered.indexOf('scenario:flowM3h') < 0 &&
+  load74c.skipped.some(function (x) { return x.scenario === 'flowM3h'; }) &&
+  load74c2.scenariosRegistered.indexOf('scenario:flowM3h') >= 0 && ad74c.getScenarioValue('flowM3h') === 10,
+  'failed scenario re-registration is excluded from scenariosRegistered and named in skipped; next load recovers it (S3-08 lock)');
+var ad74d = ADAPTER.createAdapter();
+ad74d.registry.registerProperty({ id: 'scenario:temperatureC', name: 'Temp', classification: 'input',
+  dataType: 'number', unit: 'K', value: 293.15, constraints: { min: 273.15, max: 363.15 } });
+var set74d = ad74d.setScenarioValue('temperatureC', 310);
+var c74d = ad74d.getScenarioValue('temperatureC', '°C');
+ad74d.loadDrawing({ elements: [], portsFor: function () { return []; } });
+var rec74d = ad74d.registry.getProperty('scenario:temperatureC');
+ok(set74d.ok && Math.abs(c74d - 36.85) < 1e-9 && rec74d.unit === 'K' &&
+  rec74d.constraints && rec74d.constraints.min === 273.15 && rec74d.constraints.max === 363.15 &&
+  Math.abs(ad74d.getScenarioValue('temperatureC', '°C') - 36.85) < 1e-9,
+  'setScenarioValue on a directly-registered K scenario preserves unit/constraints; 310 K reads 36.85 °C after load, never 310 °C (S3-09 lock)');
+var ad74e = ADAPTER.createAdapter();
+ad74e.registerScenarios([{ name: 'flowM3h', label: 'Flow', unit: 'm³/h', value: 25 }]);
+ad74e.registry.setStatus('scenario:flowM3h', 'error');
+ad74e.loadDrawing({ elements: [], portsFor: function () { return []; } });
+var st74e = ad74e.getScenarioState('flowM3h');
+ok(st74e && st74e.status === 'error' && st74e.usable === false && ad74e.getScenarioValue('flowM3h') === null,
+  'error status survives loadDrawing (never silently resurrected valid); reads stay null (S3-10 lock)');
+var ad74f = ADAPTER.createAdapter();
+ad74f.registerScenarios([{ name: 'flowM3h', label: 'Flow', unit: 'm³/h', value: 10 }]);
+ad74f.registry.unregisterProperty('scenario:flowM3h');
+var load74f = ad74f.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ok(ad74f.getScenarioValue('flowM3h') === null && load74f.scenariosRegistered.indexOf('scenario:flowM3h') < 0 &&
+  !ad74f.registry.getProperty('scenario:flowM3h'),
+  'direct unregister is authoritative deletion: loadDrawing does not resurrect it (S3-10 lock)');
+var ad74g = ADAPTER.createAdapter();
+ad74g.registry.registerProperty({ id: 'scenario:flowM3h', name: 'Flow', classification: 'input',
+  dataType: 'number', unit: 'm³/h', defaultValue: 15 });
+ad74g.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ok(ad74g.getScenarioValue('flowM3h') === 15 &&
+  ad74g.registry.getProperty('scenario:flowM3h').hasDefault === true,
+  'defaultValue-only scenario survives loadDrawing reading its default (S3-10 lock)');
+var ad74h = ADAPTER.createAdapter();
+ad74h.registerScenarios([{ name: 'bare', value: 42 }]);
+ok(ad74h.getScenarioValue('bare') === 42 && ad74h.getScenarioValue('bare', '°C') === null &&
+  ad74h.getScenarioValue('bare', 'm³/h') === null,
+  'unit-less record answers dimensionless reads raw but refuses unit-bearing reads (S3-11 lock)');
+var ad74i = ADAPTER.createAdapter();
+ad74i.registry.registerProperty({ id: 'scenario:gPct', name: 'G', classification: 'input', dataType: 'number', unit: '%', value: 30 });
+ad74i.registry.registerProperty({ id: 'scenario:gFrac', name: 'G', classification: 'input', dataType: 'number', unit: '—', value: 0.3 });
+ad74i.registry.registerProperty({ id: 'scenario:gVol', name: 'G', classification: 'input', dataType: 'number', unit: 'vol%', value: 30 });
+ok(ad74i.getScenarioValue('gPct', 'vol%') === 30 && Math.abs(ad74i.getScenarioValue('gFrac', 'vol%') - 30) < 1e-9 &&
+  ad74i.getScenarioValue('gVol', '%') === 30 && Math.abs(ad74i.getScenarioValue('gVol', '—') - 0.3) < 1e-9,
+  "'vol%' is a dimensionless registry unit: % and — registrations convert to and from it (S3-11 lock)");
+var ad74j = ADAPTER.createAdapter();
+ad74j.registerScenarios([{ name: 'fluidId', label: 'Fluid', value: 'water', constraints: { enum: ['water', 'brine'] } }]);
+var ev74j = [];
+ad74j.registry.subscribe(function (e) { ev74j.push(e.type + ':' + e.id); });
+ad74j.registerScenarios([{ name: 'fluidId', label: 'Fluid', value: 'brine', constraints: { enum: ['brine', 'water'] } }]);
+ok(ev74j.indexOf('unregister:scenario:fluidId') < 0 && ad74j.getScenarioValue('fluidId') === 'brine',
+  'enum constraints compare as sets, not positionally — reversed order causes no unregister churn (S3-12 lock)');
+var appSrc74 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(/function fmtScenarioVal\(v\)/.test(appSrc74) &&
+  /possibly stale/.test(appSrc74) && /Slice 4/.test(appSrc74) &&
+  /falls back to the[\s\S]*?widget value if valid/.test(appSrc74),
+  'shell rounds converted values for display only; stale-widget limitation and scenarioMode fallback documented honestly (S3-12 lock)');
+
+/* §75 PR #41 QA round-3 findings S3-13..16 (brute-force stress test
+ * @ e8f81e2): unitKind 'delta' must survive harvest/re-registration
+ * (flattening to 'absolute' silently adds 273.15 K to temperature
+ * differences); classification 'constant'/'reference' must not be
+ * rewritten to mutable 'input'; an orphaned failed re-registration
+ * must survive registerScenarios even with no prior adapter state;
+ * setScenarioValue must not reuse policy-deleted stale state; every
+ * registry listing loop must tolerate hostile null entries. */
+var ad75a = ADAPTER.createAdapter();
+ad75a.registry.registerProperty({ id: 'scenario:dt', name: 'Delta T', classification: 'input',
+  dataType: 'number', unit: '°C', unitKind: 'delta', value: 5 });
+var dtBefore75 = ad75a.getScenarioValue('dt', 'K');
+ad75a.setScenarioValue('dt', 10);
+ad75a.loadDrawing({ elements: [], portsFor: function () { return []; } });
+var rec75a = ad75a.registry.getProperty('scenario:dt');
+ok(dtBefore75 === 5 && rec75a.unitKind === 'delta' && ad75a.getScenarioValue('dt', 'K') === 10 &&
+  ad75a.getScenarioValue('dt', '°C') === 10,
+  "unitKind 'delta' survives harvest + setScenarioValue + loadDrawing: 10 K delta T, never 283.15 K (S3-13 lock)");
+var ad75b = ADAPTER.createAdapter();
+ad75b.registerScenarios([{ name: 'dt2', label: 'DT2', unit: '°C', unitKind: 'delta', value: 7 }]);
+ad75b.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ok(ad75b.registry.getProperty('scenario:dt2').unitKind === 'delta' && ad75b.getScenarioValue('dt2', 'K') === 7,
+  "descriptor-declared unitKind 'delta' registers and survives loadDrawing (S3-13 lock)");
+var ad75c = ADAPTER.createAdapter();
+ad75c.registry.registerProperty({ id: 'scenario:kConst', name: 'K', classification: 'constant',
+  dataType: 'number', unit: 'm³/h', value: 3 });
+ad75c.registry.registerProperty({ id: 'scenario:kRef', name: 'K', classification: 'reference',
+  dataType: 'number', unit: 'm³/h', value: 4 });
+ad75c.loadDrawing({ elements: [], portsFor: function () { return []; } });
+var constWrite75 = ad75c.setScenarioValue('kConst', 9);
+ok(ad75c.registry.getProperty('scenario:kConst').classification === 'constant' &&
+  ad75c.registry.getProperty('scenario:kRef').classification === 'reference' &&
+  constWrite75.ok === false && ad75c.getScenarioValue('kConst') === 3,
+  "classification 'constant'/'reference' survives loadDrawing; constant stays immutable, never silently mutable 'input' (S3-14 lock)");
+var ad75d = ADAPTER.createAdapter();
+ad75d.registry.registerProperty({ id: 'scenario:flowM3h', name: 'Flow', classification: 'input',
+  dataType: 'number', unit: 'L/s', value: 10, constraints: { min: 0, max: 50 } });
+var origReg75 = ad75d.registry.registerProperty;
+ad75d.registry.registerProperty = function (d) {
+  if (d.id === 'scenario:flowM3h') return { ok: false, error: 'forced refusal' };
+  return origReg75(d);
+};
+var reg75d = ad75d.registerScenarios([{ name: 'flowM3h', unit: 'm³/h', value: 99, constraints: { min: 0, max: 200 } }]);
+ad75d.registry.registerProperty = origReg75;
+ad75d.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ok(reg75d.skipped.length === 1 && ad75d.getScenarioValue('flowM3h') === 10 &&
+  ad75d.registry.getProperty('scenario:flowM3h').unit === 'L/s',
+  'orphaned directly-registered scenario survives a failed registerScenarios with prevSt null; recovered at load (S3-15 lock)');
+var ad75e = ADAPTER.createAdapter();
+ad75e.registry.registerProperty({ id: 'scenario:temperatureC', name: 'Temp', classification: 'input',
+  dataType: 'number', unit: 'K', value: 293.15, constraints: { min: 273.15, max: 363.15 } });
+ad75e.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ad75e.registry.unregisterProperty('scenario:temperatureC');
+var set75e = ad75e.setScenarioValue('temperatureC', 20);
+var rec75e = ad75e.registry.getProperty('scenario:temperatureC');
+ok(set75e.ok === true && rec75e && rec75e.unit === null && rec75e.constraints === null &&
+  ad75e.getScenarioValue('temperatureC') === 20,
+  'setScenarioValue after direct unregister starts fresh — deleted Kelvin bounds never leak into the new registration (S3-16 lock)');
+var ad75f = ADAPTER.createAdapter();
+ad75f.registerScenarios([{ name: 'flowM3h', label: 'Flow', unit: 'm³/h', value: 10 }]);
+var origList75 = ad75f.registry.listProperties;
+ad75f.registry.listProperties = function () { var r = origList75(); r.push(null, undefined, 42, {}); return r; };
+var load75f = null, listThrew75 = false;
+try {
+  load75f = ad75f.loadDrawing({ elements: [], portsFor: function () { return []; } });
+  ad75f.scenarioProperties();
+} catch (e) { listThrew75 = true; }
+ad75f.registry.listProperties = origList75;
+ok(!listThrew75 && load75f && load75f.ok === true && ad75f.getScenarioValue('flowM3h') === 10,
+  'hostile registry listing entries (null/undefined/number/object) never crash loadDrawing or scenarioProperties (S3-16 lock)');
+
+/* §76 PR #41 QA round-4 approved nit (4429689): setScenarioValue
+ * preserved state must mirror the as-written record — a
+ * same-value write on a dead-status property returns
+ * {unchanged:true} from deps with status untouched, so internal
+ * state must not assume 'valid' (harvest corrected it later;
+ * Slice-4 dead-state consumers read state pre-harvest). */
+var ad76a = ADAPTER.createAdapter();
+ad76a.registerScenarios([{ name: 'flowM3h', label: 'Flow', unit: 'm³/h', value: 10 }]);
+ad76a.registry.setStatus('scenario:flowM3h', 'not-applicable');
+var w76a = ad76a.setScenarioValue('flowM3h', 10); /* same value: deps unchanged */
+var live76a = ad76a.registry.getProperty('scenario:flowM3h');
+var w76b = ad76a.setScenarioValue('flowM3h', 11); /* real change: deps transitions */
+ad76a.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ok(w76a.ok && live76a.status === 'not-applicable' && w76b.ok &&
+  ad76a.registry.getProperty('scenario:flowM3h').status === 'valid' &&
+  ad76a.getScenarioValue('flowM3h') === 11,
+  'unchanged write keeps dead status; changed write transitions valid — state mirrors the as-written record (round-4 nit lock)');
+var adapterSrc76 = fs70.readFileSync(__dirname + '/../js/adapter.js', 'utf8');
+ok(/writtenRec = registry\.getProperty\(id\)/.test(adapterSrc76) &&
+  /scenarioStateFromRecord\(name, writtenRec \|\| rec\)/.test(adapterSrc76),
+  'setScenarioValue builds preserved state from the as-written record, not an assumed valid (round-4 nit source lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

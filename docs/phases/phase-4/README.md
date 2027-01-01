@@ -1,14 +1,18 @@
 # Phase 4 — App wiring
 
-**Status: in progress — slice 2 landed (2026-12-31, A45/§65).**
+**Status: in progress — slice 3 landed (2027-01-01, A47/§72).**
 `js/adapter.js` owns one registry+scheduler per drawing: port/element/
 scenario id scheme defined (B0-7), `loadDrawing()` clears on every
 load path (B0-6), diff-based `refresh()` on edits/undo restores.
 Slice 2 added element field properties with provenance, inspector
 write-through (`setFieldValue`, legacy fallback), and sim-bar
 scenario registration (B0-5; values survive drawing loads).
-Remaining slices: sim reads from the registry, metric/imperial UI
-toggle.
+Slice 3 flipped the sim read path: `refreshLiveSimNow` reads all
+seven scenario params back from the registry (A47/§72), with the
+DOM widgets as validated fallback. Element `eng` reads stay on
+`el.eng` (kept in sync by slice-2 write-through) — flipping those
+is a separate later step if ever needed. Remaining slices:
+metric/imperial UI toggle.
 
 Scope (per `DEPENDENCY_ENGINE_PLAN.md` + Phase 0 §6.4): one registry
 per drawing owned by an adapter; `el.eng` backstops Primary Inputs,
@@ -125,6 +129,51 @@ inspector/pump-curve text parsed as 0 via `Number('   ')`; empty
 now means trim-empty. Cache tags re-bumped (`adapter.js` p4-v5,
 `app.js` p4-v4). QA-07 no-owner trace fallback and the remaining
 internal `parseFloat` SVG-attribute reads noted as accepted.
+
+**Slice 3 semantics (2027-01-01, A47/§72):** scenario params are
+registry-authoritative — sim-bar edits sync into the registry on
+the existing listeners and `refreshLiveSimNow` reads them back via
+`getScenarioValue` through strict type-validated helpers; a missing
+adapter/scenario or throwing getter falls back to the DOM value
+(failure-degraded, as slice 1 promised). PR #41 QA (S3-01…06, §73)
+hardened the flip: registry-event subscription reflects
+programmatic writes into the widgets and re-runs the sim, refused
+edits snap back, direct registry writes harvest across
+`loadDrawing`, reads gate on status + convert units, and
+descriptors carry widget-domain constraints. Golden equivalence locked:
+registry-read params produce byte-identical sim output to the old
+DOM-literal params on the same fixture. `minorK` remains hardcoded
+0 (no UI input, unregistered — unchanged).
+
+Round-2 QA (S3-08…12, §74) hardened preservation to full fidelity:
+the loadDrawing harvest now copies the whole live record (unit,
+constraints, default, status) so externally unit-swapped scenarios
+can never re-register under stale metadata; `setScenarioValue`
+mirrors the live record it wrote; direct unregister is
+authoritative deletion while error status and default-only
+scenarios otherwise survive loads (adapter-caused orphans stay
+recoverable, PR39-03); failed re-registrations are excluded from
+`scenariosRegistered` and named in `skipped`; the unit:null read
+contract is tightened (unit-bearing caller + unit-less record →
+null) and `vol%` became a real dimensionless registry unit;
+display-only rounding, enum set-equality, and honest stale-widget
+documentation landed as polish.
+
+Round-3 brute-force QA (S3-13…16, §75: 60k-op fuzzer, 355-pair unit
+round-trip sweep, prototype-name matrix — all clean) closed the
+last fidelity gaps: `unitKind` ('delta') and `classification`
+('constant'/'reference') survive harvest/re-registration instead
+of flattening to 'absolute'/'input'; orphaned scenarios recover
+even without prior adapter state; `setScenarioValue` no longer
+reuses policy-deleted stale state; hostile registry listings are
+guarded everywhere. `deps.setStatus` takes no reason argument —
+`statusReason` staying null in the registry is confirmed API
+shape, not a regression.
+
+Round-4 QA: **Approve** (4429689) — 60k-op fuzzer incl. delta/
+constant/hostile listings at 0 drifts; the one prescribed nit
+(as-written status mirroring in `setScenarioValue`, §76) landed
+before merge.
 
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

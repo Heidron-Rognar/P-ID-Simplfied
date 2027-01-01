@@ -1,12 +1,12 @@
-/* Drawing adapter — Phase 4 slices 1–2 (PID_ADAPTER).
+/* Drawing adapter — Phase 4 slices 1–3 (PID_ADAPTER).
  *
  * Owns the ONE property registry (+ scheduler) for the current
  * drawing and keeps it in sync with the editor model. The canvas
  * and sim contain no dependency-engine logic; they talk to this
  * adapter (slice 1: port-property registration + lifecycle;
  * slice 2: element field properties + inspector write-through +
- * scenario registration — see Assumptions A44/A45. Sim reads
- * through the registry land in slice 3).
+ * scenario registration — see Assumptions A44/A45; slice 3: the
+ * sim reads scenario params through the registry).
  *
  * Property id scheme (B0-7, defined here):
  *   element:  el:<enc(uid)>
@@ -254,6 +254,16 @@
       return null;
     }
 
+    /* S3-13/S3-14 validators: only registry-legal values pass;
+     * anything else reads as "unspecified" (inherit/default). */
+    function validScenarioUnitKind(unitKind) {
+      return (unitKind === 'absolute' || unitKind === 'delta') ? unitKind : null;
+    }
+    function validScenarioClassification(classification) {
+      return (classification === 'input' || classification === 'derived' ||
+              classification === 'reference' || classification === 'constant') ? classification : null;
+    }
+
     /* Desired port + field properties for a drawing's elements.
      * Junk entries (non-objects, missing/duplicate uids, throwing
      * getters, ports without string ids) are skipped with reasons,
@@ -445,21 +455,115 @@
       return null;
     }
 
+    /* S3-01b/S3-08/S3-10: harvest live scenario records before a
+     * clearFirst wipe, at full fidelity. Direct registry writes
+     * (setValue, replaced unit/constraints, setStatus) bypass
+     * scenarioState; copying only .value silently corrupts units
+     * (10 L/s harvested under a stale m3/h state), drops
+     * constraints, resurrects error/stale statuses as valid, and
+     * loses defaultValue-only scenarios. So the live record wins
+     * WHOLESALE: label/unit/dataType/value+hasValue/
+     * defaultValue+hasDefault/constraints/status/statusReason.
+     * A name with NO live record was directly unregistered —
+     * the registry is authoritative, so its preserved state is
+     * deleted rather than resurrected at the next load.
+     * (statusReason rides along in state but cannot be restored
+     * through the registry registration API, which has no reason
+     * field — status itself is restored via def.status.) */
+    function scenarioStateFromRecord(name, rec) {
+      return {
+        label: (typeof rec.name === 'string' && rec.name) ? rec.name : name,
+        unit: rec.unit || null,
+        dataType: rec.dataType || 'any',
+        value: rec.hasValue ? rec.value : null,
+        hasValue: !!rec.hasValue,
+        defaultValue: rec.hasDefault ? rec.defaultValue : null,
+        hasDefault: !!rec.hasDefault,
+        constraints: cloneScenarioConstraints(rec.constraints),
+        status: rec.status || null,
+        statusReason: rec.statusReason || null,
+        /* S3-13/S3-14: unitKind ('delta' temperature differences
+         * must never flatten to 'absolute' — a silent +273.15 K
+         * corruption) and classification ('constant'/'reference'
+         * must not silently become mutable 'input') ride along
+         * with every other wholesale field. */
+        unitKind: rec.unitKind || null,
+        classification: (typeof rec.classification === 'string' && rec.classification) ? rec.classification : null
+      };
+    }
+
+    function harvestScenarioValues() {
+      var names = Object.keys(scenarioState);
+      try {
+        registry.listProperties().forEach(function (rec) {
+          if (!rec || typeof rec.id !== 'string') return;
+          var parsed = parseScenarioPropertyId(rec.id);
+          if (parsed && parsed.name && names.indexOf(parsed.name) < 0) names.push(parsed.name);
+        });
+      } catch (e) { /* hostile registry listing: preserved state stands */ }
+      names.forEach(function (name) {
+        var id = scenarioPropertyId(name);
+        if (!id) return;
+        var rec = null;
+        try { rec = registry.getProperty(id); } catch (e) { rec = null; }
+        if (!rec) {
+          /* Direct unregister is authoritative deletion — the
+           * registry is the source of truth, so a deliberately
+           * unregistered scenario is NOT resurrected. The one
+           * exception: state the adapter itself orphaned during a
+           * failed re-registration (registerOneScenarioImpl
+           * unregistered, the replacement refused, the restore
+           * refused) — that state is recoverable at load by
+           * design (PR39-03), not a policy deletion. */
+          if (!(scenarioState[name] && scenarioState[name].orphaned)) delete scenarioState[name];
+          return;
+        }
+        scenarioState[name] = scenarioStateFromRecord(name, rec);
+      });
+    }
+
+    /* Scenario ids actually live in the registry right now —
+     * loadDrawing must never claim a failed re-registration as
+     * registered (S3-08 silent-failure reporting). */
+    function liveScenarioIds() {
+      var out = [];
+      Object.keys(scenarioState).forEach(function (name) {
+        var id = scenarioPropertyId(name);
+        if (!id) return;
+        var rec = null;
+        try { rec = registry.getProperty(id); } catch (e) { rec = null; }
+        if (rec) out.push(id);
+      });
+      return out;
+    }
+
     function applyModel(desired, clearFirst, skipped) {
       var failures = 0;
       if (clearFirst) {
+        harvestScenarioValues();
         registry.clear();
         /* Scenario inputs are app-level (B0-5): re-register them
          * with their preserved values so a drawing load never
          * loses sim-bar state. Failures count like any other. */
         Object.keys(scenarioState).forEach(function (name) {
-          if (!registerOneScenario(name)) failures++;
+          if (!registerOneScenario(name)) {
+            failures++;
+            /* Honest reporting (S3-08): a failed re-registration is
+             * named in skipped — never silently absent. The loss is
+             * adapter-caused (this load's clear destroyed the live
+             * record), so the state is marked orphaned: the next
+             * harvest must not read it as a policy deletion and
+             * discard it (PR39-03 recoverability). */
+            if (scenarioState[name]) scenarioState[name].orphaned = true;
+            skipped.push({ scenario: name, reason: 'scenario "' + name + '" could not be re-registered' });
+          }
         });
       }
       /* Unregister adapter-owned drawing properties (port:/el-field:)
        * no longer desired. Scenario properties are never swept —
        * they are app state, not drawing state. */
       registry.listProperties().forEach(function (rec) {
+        if (!rec || typeof rec.id !== 'string') return; /* hostile listing entry (S3-16) */
         if ((parsePortPropertyId(rec.id) && !desired.portDefs[rec.id]) ||
             (parseElementFieldPropertyId(rec.id) && !desired.fieldDefs[rec.id])) {
           registry.unregisterProperty(rec.id);
@@ -528,6 +632,7 @@
     function signatureMatchesRegistryState(desired) {
       var portsNow = [], fieldsNow = [];
       registry.listProperties().forEach(function (rec) {
+        if (!rec || typeof rec.id !== 'string') return; /* hostile listing entry (S3-16) */
         if (parsePortPropertyId(rec.id)) portsNow.push(rec.id);
         else if (parseElementFieldPropertyId(rec.id)) fieldsNow.push(rec.id);
       });
@@ -576,7 +681,7 @@
           return { ok: true, cleared: false, unchanged: true,
             registered: Object.keys(desired.portDefs),
             fieldsRegistered: Object.keys(desired.fieldDefs),
-            scenariosRegistered: Object.keys(scenarioState).map(scenarioPropertyId),
+            scenariosRegistered: liveScenarioIds(),
             calculationsCleared: 0,
             skipped: skipped };
         }
@@ -613,7 +718,7 @@
         lastDrawingId = did;
         return { ok: true, cleared: true, registered: Object.keys(desired.portDefs),
           fieldsRegistered: Object.keys(desired.fieldDefs),
-          scenariosRegistered: Object.keys(scenarioState).map(scenarioPropertyId),
+          scenariosRegistered: liveScenarioIds(),
           calculationsCleared: calculationsCleared,
           skipped: skipped };
       } catch (e) {
@@ -666,6 +771,40 @@
       if (typeof value === 'string') return 'string';
       return 'any';
     }
+
+    /* Scenario constraints (S3-04): plain-data copy of the bounds/
+     * enum a descriptor declares, or null. The registry validates
+     * the shape at registration; this only detaches the caller's
+     * object so later mutation cannot rewrite preserved state. */
+    function cloneScenarioConstraints(c) {
+      if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+      var out = {};
+      ['min', 'max', 'gt', 'gte', 'lt', 'lte'].forEach(function (k) { if (c[k] != null) out[k] = c[k]; });
+      if (Array.isArray(c.enum)) out.enum = c.enum.slice();
+      return Object.keys(out).length ? out : null;
+    }
+
+    function scenarioConstraintsEqual(a, b) {
+      var ca = cloneScenarioConstraints(a), cb = cloneScenarioConstraints(b);
+      if (ca === null || cb === null) return ca === cb;
+      var keys = ['min', 'max', 'gt', 'gte', 'lt', 'lte'];
+      for (var i = 0; i < keys.length; i++) {
+        if ((ca[keys[i]] == null ? null : ca[keys[i]]) !== (cb[keys[i]] == null ? null : cb[keys[i]])) return false;
+      }
+      var ea = ca.enum || null, eb = cb.enum || null;
+      if (ea === null || eb === null) return ea === eb;
+      if (ea.length !== eb.length) return false;
+      /* Set-equality, not positional (S3-12): ['a','b'] and
+       * ['b','a'] are the same constraint — positional compare
+       * churned re-registrations for free. */
+      var rest = eb.slice();
+      for (var j = 0; j < ea.length; j++) {
+        var ix = rest.indexOf(ea[j]);
+        if (ix < 0) return false;
+        rest.splice(ix, 1);
+      }
+      return true;
+    }
     function scenarioValueOk(value) {
       return (typeof value === 'number' && Number.isFinite(value)) || typeof value === 'string';
     }
@@ -681,46 +820,108 @@
       var id = scenarioPropertyId(name);
       if (!id) return false;
       var knownU = knownUnit(st.unit);
+      /* Full-fidelity state (S3-08/S3-10): hasValue/hasDefault and
+       * status ride along; legacy state without them reads as a
+       * plain value registration. */
+      var stHasValue = st.hasValue != null ? !!st.hasValue : true;
+      var stHasDefault = !!st.hasDefault;
       var existingRec = registry.getProperty(id);
+      /* S3-13/S3-14: unitKind/classification — a descriptor that
+       * does not specify them inherits from the live record
+       * (unspecified means preserve, never flatten 'delta' →
+       * 'absolute' or 'constant' → mutable 'input'); a descriptor
+       * that specifies them is authoritative. */
+      var stUnitKind = validScenarioUnitKind(st.unitKind) ||
+        (existingRec ? validScenarioUnitKind(existingRec.unitKind) : null);
+      var stClass = validScenarioClassification(st.classification) ||
+        (existingRec ? validScenarioClassification(existingRec.classification) : null);
       if (existingRec && existingRec.name === (st.label || name) &&
-          existingRec.dataType === st.dataType && (existingRec.unit || null) === knownU) {
-        if (existingRec.hasValue && existingRec.value === st.value) {
-          return true; /* already exactly this registration — no unregister churn (S2-06) */
-        }
-        /* Value-only update in place (PR39-03 follow-up): never
-         * unregister a live property for a value change — a refused
-         * write leaves the prior value live instead of vanishing
-         * until the next loadDrawing. */
+          existingRec.dataType === st.dataType && (existingRec.unit || null) === knownU &&
+          (existingRec.unitKind || 'absolute') === (stUnitKind || 'absolute') &&
+          (existingRec.classification || 'input') === (stClass || 'input') &&
+          scenarioConstraintsEqual(existingRec.constraints, st.constraints) &&
+          !!existingRec.hasDefault === stHasDefault &&
+          (!stHasDefault || JSON.stringify(existingRec.defaultValue) === JSON.stringify(st.defaultValue))) {
+        /* Metadata + default already match: reconcile value and
+         * status in place (never unregister a live property for a
+         * value change — PR39-03). */
+        var cur = existingRec;
         try {
-          var sv = registry.setValue(id, st.value);
-          return !!(sv && sv.ok);
+          if (stHasValue) {
+            if (!(cur.hasValue && cur.value === st.value)) {
+              var sv = registry.setValue(id, st.value);
+              if (!sv || !sv.ok) return false;
+              cur = registry.getProperty(id);
+            }
+          } else if (cur.hasValue) {
+            var rv = registry.resetValue(id);
+            if (!rv || !rv.ok) return false;
+            cur = registry.getProperty(id);
+          }
         } catch (e) { return false; }
+        var wantStatus = st.status || null;
+        if (wantStatus && cur && cur.status !== wantStatus && wantStatus !== 'valid') {
+          var stR = null;
+          try { stR = registry.setStatus(id, wantStatus); } catch (e) { stR = null; }
+          if (stR && stR.ok) cur = registry.getProperty(id);
+        }
+        cur = registry.getProperty(id);
+        if (cur && (!wantStatus || cur.status === wantStatus)) { st.orphaned = false; return true; }
+        /* Desired `valid` over a dead status, or a transition the
+         * policed table refused: fall through to a fresh
+         * registration, which lands the harvested status directly
+         * via def.status. */
       }
-      if (existingRec) registry.unregisterProperty(id);
+      var selfUnregistered = false;
+      if (existingRec) { registry.unregisterProperty(id); selfUnregistered = true; }
       var regDef = {
         id: id, name: st.label || name,
         description: 'Scenario input ' + name + ' (app-level, B0-5)',
-        ownerId: 'scenario', classification: 'input', dataType: st.dataType, value: st.value
+        ownerId: 'scenario', classification: stClass || 'input', dataType: st.dataType
       };
       if (knownU) regDef.unit = knownU;
+      if (stUnitKind) regDef.unitKind = stUnitKind;
+      if (st.constraints) regDef.constraints = cloneScenarioConstraints(st.constraints);
+      if (stHasDefault) regDef.defaultValue = st.defaultValue;
+      if (stHasValue) regDef.value = st.value;
+      if (st.status) regDef.status = st.status;
       var r = null;
       try { r = registry.registerProperty(regDef); } catch (e) { r = null; }
-      if (r && r.ok) return true;
+      if (r && r.ok) { st.orphaned = false; return true; }
       /* Registration refused after unregister: best-effort restore
-       * of the prior live property (scenarios are input-classified,
-       * so their value/default can re-seed). */
-      if (existingRec && existingRec.classification === 'input') {
+       * of the prior live property at full fidelity. */
+      if (existingRec) {
         try {
           var restoreDef = {
             id: id, name: existingRec.name, description: existingRec.description,
-            ownerId: existingRec.ownerId, classification: 'input', dataType: existingRec.dataType
+            ownerId: existingRec.ownerId,
+            classification: validScenarioClassification(existingRec.classification) || 'input',
+            dataType: existingRec.dataType
           };
           if (existingRec.unit) restoreDef.unit = existingRec.unit;
+          if (validScenarioUnitKind(existingRec.unitKind)) restoreDef.unitKind = existingRec.unitKind;
           if (existingRec.constraints) restoreDef.constraints = existingRec.constraints;
           if (existingRec.hasDefault) restoreDef.defaultValue = existingRec.defaultValue;
           if (existingRec.hasValue) restoreDef.value = existingRec.value;
+          if (existingRec.status) restoreDef.status = existingRec.status;
           registry.registerProperty(restoreDef);
         } catch (e) { /* best effort */ }
+      }
+      /* The adapter itself destroyed the live record and neither
+       * the replacement nor the restore landed: preserve the
+       * pre-failure record as orphaned state so loadDrawing can
+       * recover it (PR39-03) instead of the harvest treating it
+       * as a policy deletion. */
+      if (selfUnregistered && existingRec) {
+        var stillLive = null;
+        try { stillLive = registry.getProperty(id); } catch (e) { stillLive = null; }
+        if (!stillLive) {
+          var restamp = scenarioStateFromRecord(name, existingRec);
+          restamp.orphaned = true;
+          scenarioState[name] = restamp;
+        } else {
+          st.orphaned = false;
+        }
       }
       return false;
     }
@@ -755,14 +956,31 @@
             label: (typeof desc.label === 'string' && desc.label) ? desc.label : name,
             unit: (typeof desc.unit === 'string' && desc.unit) ? desc.unit : null,
             dataType: scenarioDataTypeOf(value),
-            value: value
+            value: value,
+            hasValue: true,
+            defaultValue: null,
+            hasDefault: false,
+            constraints: cloneScenarioConstraints(desc.constraints),
+            status: null,
+            statusReason: null,
+            unitKind: validScenarioUnitKind(desc.unitKind),
+            classification: validScenarioClassification(desc.classification)
           };
           if (registerOneScenario(name)) {
             registered.push(scenarioPropertyId(name));
           } else {
             /* State commits only on success (S2-07): a refused
              * registration must not resurrect at the next load. */
-            if (prevSt) scenarioState[name] = prevSt; else delete scenarioState[name];
+            var failedSt = scenarioState[name];
+            /* …unless the failure itself orphaned the prior live
+             * record (adapter unregistered, replacement refused):
+             * that state stays load-recoverable (PR39-03) — even
+             * when there was no adapter state before the call
+             * (prevSt null, directly-registered record): the
+             * orphan stamp IS the preserved state (S3-15). */
+            if (prevSt) scenarioState[name] = prevSt;
+            else if (!(failedSt && failedSt.orphaned)) delete scenarioState[name];
+            if (failedSt && failedSt.orphaned && scenarioState[name]) scenarioState[name].orphaned = true;
             skipped.push({ name: name, reason: 'scenario "' + name + '" could not be registered' });
           }
         } catch (e) {
@@ -800,39 +1018,110 @@
         try { r = registry.setValue(id, value); }
         catch (e) { r = { ok: false, error: (e && e.message ? e.message : e) }; }
         if (!r || !r.ok) return fail('scenario "' + name + '" value rejected (' + (r && r.error ? r.error : 'no result') + ')');
-        scenarioState[name] = {
-          label: prevState ? prevState.label : name,
-          unit: prevState ? prevState.unit : null,
-          dataType: rec.dataType,
-          value: value
-        };
+        /* S3-09: preserved state mirrors the LIVE record (unit/
+         * constraints/label/default from rec), never a stale
+         * prevState — otherwise a later loadDrawing silently
+         * re-registers the new value under the old unit/bounds.
+         * The write itself landed `valid`, so state status does. */
+        /* Mirror the record AS WRITTEN (round-4 nit, QA-approved
+         * follow-up): a same-value write on a dead-status property
+         * returns {unchanged:true} with status untouched — internal
+         * state must claim the record's actual status, not assume
+         * 'valid'. The written record rides on the result; fall
+         * back to a fresh read, then to the pre-write snapshot. */
+        var writtenRec = null;
+        try { writtenRec = registry.getProperty(id); } catch (e) { writtenRec = null; }
+        if (!writtenRec && r && r.property) writtenRec = r.property;
+        var liveState = scenarioStateFromRecord(name, writtenRec || rec);
+        liveState.value = value;
+        liveState.hasValue = true;
+        if (!writtenRec) { liveState.status = 'valid'; liveState.statusReason = null; }
+        scenarioState[name] = liveState;
         return { ok: true };
       }
+      /* S3-16: prior state is reused only when it is orphaned
+       * (adapter-caused loss awaiting recovery). A merely stale
+       * state — e.g. the record was directly unregistered, an
+       * authoritative deletion the next harvest would discard —
+       * must not leak its unit/bounds into a fresh registration. */
+      var reuse = (prevState && prevState.orphaned) ? prevState : null;
       var st = {
-        label: prevState ? prevState.label : name,
-        unit: prevState ? prevState.unit : null,
+        label: reuse ? reuse.label : name,
+        unit: reuse ? reuse.unit : null,
         dataType: scenarioDataTypeOf(value),
-        value: value
+        value: value,
+        hasValue: true,
+        defaultValue: reuse ? reuse.defaultValue : null,
+        hasDefault: reuse ? !!reuse.hasDefault : false,
+        constraints: reuse ? (reuse.constraints || null) : null,
+        status: 'valid',
+        statusReason: null,
+        unitKind: reuse ? validScenarioUnitKind(reuse.unitKind) : null,
+        classification: reuse ? validScenarioClassification(reuse.classification) : null
       };
       scenarioState[name] = st;
       if (!registerOneScenario(name)) {
-        if (prevState) scenarioState[name] = prevState; else delete scenarioState[name];
+        /* Roll back to the reused orphan only; a stale non-orphaned
+         * prevState was already policy-deleted conceptually (S3-16). */
+        if (reuse) scenarioState[name] = reuse; else delete scenarioState[name];
         return fail('scenario "' + name + '" could not be registered');
       }
       return { ok: true, registered: true };
     }
 
-    function getScenarioValue(name) {
+    /* Scenario read (S3-02/S3-03/S3-11): only a `valid` property
+     * with an effective value answers — error/stale/missing/
+     * not-applicable read as null so callers fall back explicitly
+     * instead of driving calculations off a dead value. With an
+     * expectedUnit, the record must carry a unit: same unit reads
+     * raw, a different unit converts through the registry
+     * (getValueIn, itself status-gated), an incompatible dimension
+     * OR a unit-less record reads as null — a unit-bearing caller
+     * never silently treats a unit-less number as its unit (the
+     * 293.15-with-no-unit-read-as-°C corruption). Callers with
+     * genuinely dimensionless scenarios pass no expectedUnit and
+     * read raw. `vol%` is a registry unit (dimensionless, F18), so
+     * glycolVolPct carries a unit like every other numeric. */
+    function getScenarioValue(name, expectedUnit) {
+      if (!usable || typeof name !== 'string' || !name) return null;
+      var id = scenarioPropertyId(name);
+      var rec = id ? registry.getProperty(id) : null;
+      if (!rec || rec.status !== 'valid') return null;
+      if (!rec.hasValue && !rec.hasDefault) return null;
+      if (typeof expectedUnit === 'string' && expectedUnit) {
+        if (!rec.unit) return null;
+        if (rec.unit !== expectedUnit) {
+          try {
+            var gv = (typeof registry.getValueIn === 'function') ? registry.getValueIn(id, expectedUnit) : null;
+            return (gv && gv.ok && gv.usable) ? gv.value : null;
+          } catch (e) { return null; }
+        }
+      }
+      return rec.hasValue ? rec.value : rec.defaultValue;
+    }
+
+    /* Explicit state for callers that must distinguish "no such
+     * scenario" from "scenario present but not usable" (unit
+     * toggle/slice 4): a copy {name,id,status,statusReason,unit,
+     * value,hasValue,usable} in the property's own unit, or null. */
+    function getScenarioState(name) {
       if (!usable || typeof name !== 'string' || !name) return null;
       var id = scenarioPropertyId(name);
       var rec = id ? registry.getProperty(id) : null;
       if (!rec) return null;
-      return rec.hasValue ? rec.value : rec.defaultValue;
+      var hasEff = !!(rec.hasValue || rec.hasDefault);
+      return {
+        name: name, id: id, status: rec.status, statusReason: rec.statusReason || null,
+        unit: rec.unit || null,
+        value: hasEff ? (rec.hasValue ? rec.value : rec.defaultValue) : null,
+        hasValue: hasEff,
+        usable: rec.status === 'valid' && hasEff
+      };
     }
 
     function scenarioProperties() {
       if (!usable) return [];
-      return registry.listProperties().filter(function (rec) { return !!parseScenarioPropertyId(rec.id); });
+      return registry.listProperties().filter(function (rec) { return !!rec && typeof rec.id === 'string' && !!parseScenarioPropertyId(rec.id); });
     }
 
     /* ---------- element field properties (slice 2) ---------- */
@@ -856,7 +1145,7 @@
 
     function fieldProperties() {
       if (!usable) return [];
-      return registry.listProperties().filter(function (rec) { return !!parseElementFieldPropertyId(rec.id); });
+      return registry.listProperties().filter(function (rec) { return !!rec && typeof rec.id === 'string' && !!parseElementFieldPropertyId(rec.id); });
     }
 
     /* Registry-backed view of one field for UI display: effective
@@ -1036,7 +1325,7 @@
 
     function portProperties() {
       if (!usable) return [];
-      return registry.listProperties().filter(function (rec) { return !!parsePortPropertyId(rec.id); });
+      return registry.listProperties().filter(function (rec) { return !!rec && typeof rec.id === 'string' && !!parsePortPropertyId(rec.id); });
     }
     function getPortProperty(uid, portId) {
       if (!usable) return null;
@@ -1061,6 +1350,7 @@
       registerScenarios: registerScenarios,
       setScenarioValue: setScenarioValue,
       getScenarioValue: getScenarioValue,
+      getScenarioState: getScenarioState,
       scenarioProperties: scenarioProperties
     };
   }

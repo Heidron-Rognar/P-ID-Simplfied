@@ -164,6 +164,15 @@
     if (!Number.isFinite(statedBendK) || statedBendK < 0) {
       return { ok: false, error: 'bendK (route-bend loss coefficient) must be a finite number ≥ 0.', results: [], warnings: warnings };
     }
+    /* Same stated-parameter rule for roughness (S3-04): absent is
+     * smooth-pipe default downstream; present must be a genuine
+     * finite number ≥ 0 — a negative roughness used to slip past
+     * with ok:true (calc's frictionFactor null only skipped the
+     * pipes it touched, and an empty system reported a clean 0). */
+    var statedRoughness = params.roughnessMm == null ? undefined : strictNum(params.roughnessMm);
+    if (statedRoughness !== undefined && (!Number.isFinite(statedRoughness) || statedRoughness < 0)) {
+      return { ok: false, error: 'roughnessMm (stated pipe roughness) must be a finite number ≥ 0.', results: [], warnings: warnings };
+    }
     var scaleN = safeNum(params.scaleMmPerUnit);
     var scale = Number.isFinite(scaleN) && scaleN > 0 ? scaleN : DEFAULT_SCALE_MM_PER_UNIT;
     var ddN = safeNum(params.defaultDiameterMm);
@@ -206,7 +215,7 @@
       var itemBendWeight = bendWeight(item.points);
       var itemMinorK = statedMinorK + statedBendK * itemBendWeight;
       var r = CALC.pipePressureDrop({ flowM3h: itemFlow, diameterMm: diameter, lengthM: lengthM,
-        roughnessMm: params.roughnessMm, density: props.densityKgM3,
+        roughnessMm: statedRoughness, density: props.densityKgM3,
         dynamicViscosity: props.dynamicViscosityPaS, minorK: itemMinorK });
       if (!r) {
         /* QA round: say so loudly — at extreme flows/diameters the
