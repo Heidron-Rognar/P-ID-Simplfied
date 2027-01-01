@@ -1,6 +1,6 @@
 # Phase 4 — App wiring
 
-**Status: in progress — slice 4 landed (2027-01-01, A48/§77).**
+**Status: ✅ Complete — slices 1–4 landed (2027-01-01, A44–A48/§63–§79).**
 `js/adapter.js` owns one registry+scheduler per drawing: port/element/
 scenario id scheme defined (B0-7), `loadDrawing()` clears on every
 load path (B0-6), diff-based `refresh()` on edits/undo restores.

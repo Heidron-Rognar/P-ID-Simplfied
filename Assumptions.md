@@ -950,3 +950,27 @@ standard-grade accuracy; hand transcription earns the same trust
 only through digit-for-digit validation effort (the glycol
 precedent) and then drifts. Local code remains fallback and
 validation cross-checks, never the primary source of truth.
+
+## A50. Phase 6 direction — OpenModelica importation for long-duration duty studies (2027-01-01)
+
+Owner decision: after Phase 5, add Phase 6 — OpenModelica
+importation so a drawing can be run as a long-duration duty study
+(owner's motivating case: run the components at full load for one
+year and identify what breaks down first). Two-gear architecture
+is non-negotiable: the in-app Live sim (instant steady-state,
+Phase 4) stays untouched; OpenModelica is the heavyweight *study*
+gear reached by export, never a replacement for live interaction
+(OM compiles before it computes — incompatible with live
+dragging). Importation path, in order: (1) generate Modelica
+models from the P&ID topology + component parameters (`.mo` export
+opened in OpenModelica/OMEdit); (2) duty-profile/wear workflow —
+operating hours per component from simulation results feed
+per-component life models (bearing L10, erosion, fouling growth):
+OM supplies the duty, life models supply the verdict — a
+year-long run is evaluated as steady operating points × duration
+profile, not 31.5M fixed steps; (3) results import back into the
+app as component stress/life readouts. In-browser FMU/WASM
+co-simulation is an explicit stretch goal only if justified by
+use. Breakdown prediction must never be presented as the
+simulator's raw output: predicted life = duty × named life model,
+with the model cited (Formula.md/Assumptions.md same-commit rule).
