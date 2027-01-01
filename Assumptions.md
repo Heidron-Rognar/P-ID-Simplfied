@@ -678,3 +678,24 @@ See `AGENTS.md` §4.*
   to drawing JSON, never swept by refresh. refreshLiveSim still
   reads the DOM inputs this slice; the registry read-flip is
   slice 3. Locks §65.
+
+*Addendum (Gemini slice-2 QA, PR #39, S2-01…S2-10):* field
+descriptors may carry `range:[lo,hi]` (the shell passes
+`PID_EQUIPMENT.FIELD_RANGES`); it registers as engine constraints
+`{gte,lte}` (infinite bounds omitted) and `setFieldValue`
+pre-validates against the registered constraints. Refusals carry
+codes: `'value'` (non-finite, out-of-range, prototype-polluting
+keys `__proto__`/`constructor`/`prototype`) — the shell must NOT
+write those through its legacy fallback, or `el.eng` would persist
+poisons the registry/sim ignore; `'shape'` (structural) keeps the
+legacy fallback. All setFieldValue validation runs BEFORE the undo
+checkpoint; late failures roll back both the write (including a
+newly created `el.eng`) and the checkpoint — a refused edit
+consumes no undo step. Scenario writes are type-stable: typed
+scenarios refuse incompatible types instead of re-registering
+(which stranded dependents/subscribers), and preserved scenario
+state commits only on success (registerScenarios/setScenarioValue),
+so refusals never resurrect at load. Identical re-registration is
+a no-op. defaultValue/constraint changes alone now re-register
+fields. `createAdapter` tolerates hostile opts (throwing
+Proxies/getters degrade to defaults). Locks §66.

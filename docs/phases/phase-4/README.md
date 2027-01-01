@@ -70,5 +70,19 @@ verified only property ids, so `setFieldValue` + undo reproduced
 the pre-write signature while the registry still held the undone
 value — fast-path now verifies field values too (A45).
 
+**Gemini slice-2 QA (PR #39, S2-01…S2-10, all fixed):** out-of-range
+field writes split-brained `el.eng` vs registry (range →
+constraints + `'value'` refusal codes the app fallback honors);
+`createAdapter(throwProxy)` threw; refused `setFieldValue` leaked
+undo checkpoints and empty `el.eng`; scenario type-drift
+re-registered typed properties (stranding dependents) and refused
+scenario writes mutated preserved state (resurrecting at load);
+`__proto__` field keys diverged; defaultValue-only changes didn't
+re-register; CSS cache unpinned. Fixes + locks §66. Carried
+Phase-3 items QA-01 (sim throwProxy params), QA-03 (scheduler
+mid-run unregister traces), QA-07 (`traceFor` after calc replace)
+remain open by design-decision — separate follow-up, not slice-2
+regressions.
+
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

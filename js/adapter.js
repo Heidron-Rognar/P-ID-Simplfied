@@ -173,8 +173,13 @@
   function safeString(v) { try { return typeof v === 'string' ? v : ''; } catch (e) { return ''; } }
 
   function createAdapter(opts) {
-    opts = opts || {};
-    var deps = opts.deps || depsApi();
+    /* Hostile opts (throwing Proxies/getters) degrade to defaults —
+     * option reads must never throw out of the constructor (S2-02). */
+    function optGet(key) {
+      try { return opts ? opts[key] : undefined; } catch (e) { return undefined; }
+    }
+    var deps = null;
+    try { deps = optGet('deps') || depsApi(); } catch (e) { deps = null; }
     var registry = null, scheduler = null, usable = false;
     try {
       if (deps && typeof deps.createRegistry === 'function') {
@@ -184,14 +189,14 @@
     } catch (e) { registry = null; usable = false; }
     if (usable) {
       try {
-        var schApi = opts.scheduler || schedulerApi();
+        var schApi = optGet('scheduler') || schedulerApi();
         if (schApi && typeof schApi.createScheduler === 'function') {
           scheduler = schApi.createScheduler(registry);
         }
       } catch (e) { scheduler = null; } /* registry sync still works without a scheduler */
     }
 
-    var optsFieldsFor = typeof opts.fieldsFor === 'function' ? opts.fieldsFor : null;
+    var optsFieldsFor = typeof optGet('fieldsFor') === 'function' ? optGet('fieldsFor') : null;
     /* Scenario state (B0-5, slice 2): name -> {label, unit, dataType,
      * value}. App-level (sim-bar) — deliberately NOT cleared by
      * loadDrawing; loadDrawing re-registers these after its clear().
@@ -217,7 +222,9 @@
       } catch (e) { return null; }
     }
 
-    function fail(error) { return { ok: false, error: error }; }
+    function fail(error, code) {
+      return code ? { ok: false, error: error, code: code } : { ok: false, error: error };
+    }
 
     /* Hostile arrays (throwing index getters / length) degrade to
      * per-index nulls instead of aborting the whole sync (He-1 H6/H7). */
@@ -331,6 +338,7 @@
          * unchanged fast-path may only fire when effective inputs
          * are unchanged too. */
         return [d.id, d.name, d.description, d.ownerId, d.registerUnit || '',
+          JSON.stringify(d.constraints || null),
           d.hasOverride ? d.value : d.defaultValue, d.hasOverride ? 1 : 0];
       });
       var signature = JSON.stringify({ p: portRows, f: fieldRows });
@@ -341,6 +349,24 @@
      * [{key, label, unit, value (effective), defaultValue, hasOverride}].
      * The adapter validates defensively — junk descriptors skip with
      * reasons, never throw, never block the element's ports. */
+    /* Descriptor range [lo, hi] (either bound may be infinite) maps
+     * to engine constraints {gte, lte} with infinite bounds omitted
+     * (the engine requires finite bounds). Junk ranges degrade to
+     * no constraints — the field still registers and range policing
+     * stays with the shell's valuesFor filtering keyed by field. */
+    function constraintsFromRange(range) {
+      try {
+        if (!Array.isArray(range) || range.length !== 2) return null;
+        var lo = range[0], hi = range[1];
+        if (typeof lo !== 'number' || typeof hi !== 'number') return null;
+        if (Number.isNaN(lo) || Number.isNaN(hi) || lo > hi) return null;
+        var cons = {};
+        if (Number.isFinite(lo)) cons.gte = lo;
+        if (Number.isFinite(hi)) cons.lte = hi;
+        return Object.keys(cons).length ? cons : null;
+      } catch (e) { return null; }
+    }
+
     function collectFields(el, uid, symbolId, fieldsFor, fieldDefs, skipped) {
       var rawFields;
       try { rawFields = fieldsFor(el); } catch (e) {
@@ -388,6 +414,7 @@
           fieldDefs[id] = {
             id: id, uid: uid, fieldKey: key, symbolId: symbolId,
             name: label, unit: unit, registerUnit: regUnit,
+            constraints: constraintsFromRange(fd.range),
             value: value, defaultValue: dflt, hasOverride: fd.hasOverride === true,
             description: 'Input ' + key + ' of ' + uid + (symbolId ? ' (' + symbolId + ')' : '') +
               ' — ' + label + (unit ? ' [' + unit + ']' : '') +
@@ -455,7 +482,9 @@
         var def = desired.fieldDefs[id];
         var existing = registry.getProperty(id);
         if (existing && (existing.name !== def.name || existing.description !== def.description ||
-            existing.ownerId !== def.ownerId || (existing.unit || null) !== def.registerUnit)) {
+            existing.ownerId !== def.ownerId || (existing.unit || null) !== def.registerUnit ||
+            (existing.hasDefault ? existing.defaultValue : null) !== def.defaultValue ||
+            JSON.stringify(existing.constraints || null) !== JSON.stringify(def.constraints || null))) {
           registry.unregisterProperty(id);
           existing = null;
         }
@@ -465,6 +494,7 @@
             classification: 'input', dataType: 'number', defaultValue: def.defaultValue
           };
           if (def.registerUnit) regDef.unit = def.registerUnit;
+          if (def.constraints) regDef.constraints = def.constraints;
           if (def.hasOverride) regDef.value = def.value;
           var rf = registry.registerProperty(regDef);
           if (!rf.ok) { failures++; skipped.push({ uid: def.uid, fieldKey: def.fieldKey, reason: rf.error }); }
@@ -598,14 +628,20 @@
       if (!st) return false;
       var id = scenarioPropertyId(name);
       if (!id) return false;
-      if (registry.getProperty(id)) registry.unregisterProperty(id);
+      var knownU = knownUnit(st.unit);
+      var existingRec = registry.getProperty(id);
+      if (existingRec && existingRec.name === (st.label || name) &&
+          existingRec.dataType === st.dataType && (existingRec.unit || null) === knownU &&
+          existingRec.hasValue && existingRec.value === st.value) {
+        return true; /* already exactly this registration — no unregister churn (S2-06) */
+      }
+      if (existingRec) registry.unregisterProperty(id);
       var regDef = {
         id: id, name: st.label || name,
         description: 'Scenario input ' + name + ' (app-level, B0-5)',
         ownerId: 'scenario', classification: 'input', dataType: st.dataType, value: st.value
       };
-      var u = knownUnit(st.unit);
-      if (u) regDef.unit = u;
+      if (knownU) regDef.unit = knownU;
       var r = registry.registerProperty(regDef);
       return !!r.ok;
     }
@@ -635,14 +671,21 @@
             skipped.push({ name: name, reason: 'scenario "' + name + '" value must be a finite number or a string' });
             return;
           }
+          var prevSt = scenarioState[name] || null;
           scenarioState[name] = {
             label: (typeof desc.label === 'string' && desc.label) ? desc.label : name,
             unit: (typeof desc.unit === 'string' && desc.unit) ? desc.unit : null,
             dataType: scenarioDataTypeOf(value),
             value: value
           };
-          if (registerOneScenario(name)) registered.push(scenarioPropertyId(name));
-          else skipped.push({ name: name, reason: 'scenario "' + name + '" could not be registered' });
+          if (registerOneScenario(name)) {
+            registered.push(scenarioPropertyId(name));
+          } else {
+            /* State commits only on success (S2-07): a refused
+             * registration must not resurrect at the next load. */
+            if (prevSt) scenarioState[name] = prevSt; else delete scenarioState[name];
+            skipped.push({ name: name, reason: 'scenario "' + name + '" could not be registered' });
+          }
         } catch (e) {
           skipped.push({ name: name, reason: 'scenario ' + (name ? '"' + name + '"' : '(unreadable)') +
             ' could not be read (' + (e && e.message ? e.message : e) + ')' });
@@ -651,32 +694,51 @@
       return { ok: true, registered: registered, skipped: skipped };
     }
 
-    /* Write one scenario value (sim-bar edits). Self-heals: an
-     * unregistered scenario registers first; a value whose type no
-     * longer matches the registered dataType re-registers. */
+    /* Write one scenario value (sim-bar edits). Typed scenarios
+     * refuse incompatible types outright (S2-04): silently
+     * re-registering number→string (unit and all) would strand
+     * downstream dependents on a stale binding (S2-06) — the
+     * unregister/re-register churn is gone from this path.
+     * Preserved state commits ONLY on success (S2-05), so a refused
+     * write can never resurrect at the next loadDrawing. An
+     * unregistered scenario self-heals by seeding its registration
+     * with the value's own type. */
     function setScenarioValue(name, value) {
       if (!usable) return fail('adapter has no usable registry');
       if (typeof name !== 'string' || !name) return fail('setScenarioValue needs a scenario name');
       if (!scenarioValueOk(value)) return fail('scenario "' + name + '" value must be a finite number or a string');
-      var st = scenarioState[name];
-      if (!st) {
-        st = scenarioState[name] = { label: name, unit: null, dataType: scenarioDataTypeOf(value), value: value };
-      } else {
-        st.value = value;
-      }
       var id = scenarioPropertyId(name);
       if (!id) return fail('scenario name could not be encoded');
-      if (!registry.getProperty(id)) {
-        return registerOneScenario(name)
-          ? { ok: true, registered: true }
-          : fail('scenario "' + name + '" could not be registered');
+      var prevState = scenarioState[name] || null;
+      var rec = registry.getProperty(id);
+      if (rec) {
+        var wantType = scenarioDataTypeOf(value);
+        if (rec.dataType !== 'any' && rec.dataType !== wantType) {
+          return fail('scenario "' + name + '" is registered as ' + rec.dataType +
+            ' — refusing a ' + wantType + ' value');
+        }
+        var r = registry.setValue(id, value);
+        if (!r.ok) return fail('scenario "' + name + '" value rejected (' + r.error + ')');
+        scenarioState[name] = {
+          label: prevState ? prevState.label : name,
+          unit: prevState ? prevState.unit : null,
+          dataType: rec.dataType,
+          value: value
+        };
+        return { ok: true };
       }
-      var r = registry.setValue(id, value);
-      if (r.ok) return { ok: true };
-      st.dataType = scenarioDataTypeOf(value);
-      return registerOneScenario(name)
-        ? { ok: true, reregistered: true }
-        : fail('scenario "' + name + '" value rejected (' + r.error + ')');
+      var st = {
+        label: prevState ? prevState.label : name,
+        unit: prevState ? prevState.unit : null,
+        dataType: scenarioDataTypeOf(value),
+        value: value
+      };
+      scenarioState[name] = st;
+      if (!registerOneScenario(name)) {
+        if (prevState) scenarioState[name] = prevState; else delete scenarioState[name];
+        return fail('scenario "' + name + '" could not be registered');
+      }
+      return { ok: true, registered: true };
     }
 
     function getScenarioValue(name) {
@@ -737,61 +799,116 @@
       };
     }
 
-    /* Inspector write path (A45): one undo checkpoint, then el.eng
-     * and the registry property move together; a registry refusal
-     * rolls el.eng back. Refusals (non-finite value, unregistered
-     * field, unknown element, hostile record) change NOTHING — the
-     * shell falls back to its legacy direct el.eng write. Does not
-     * run the scheduler: no calculations consume fields until a
-     * later slice registers them (deps-level staleness propagation
-     * on setValue already covers future dependents). */
+    /* Engine constraint check mirroring deps.constraintProblem
+     * (min/max/gt/gte/lt/lte), used to refuse out-of-range writes
+     * BEFORE any checkpoint or mutation (S2-01). */
+    function constraintViolation(value, cons) {
+      if (!cons || typeof cons !== 'object') return null;
+      if (cons.min != null && value < cons.min) return 'value is below the minimum (' + cons.min + ')';
+      if (cons.max != null && value > cons.max) return 'value is above the maximum (' + cons.max + ')';
+      if (cons.gt != null && !(value > cons.gt)) return 'value must be greater than ' + cons.gt;
+      if (cons.gte != null && value < cons.gte) return 'value must be at least ' + cons.gte;
+      if (cons.lt != null && !(value < cons.lt)) return 'value must be less than ' + cons.lt;
+      if (cons.lte != null && value > cons.lte) return 'value must be at most ' + cons.lte;
+      return null;
+    }
+
+    /* Prototype-polluting keys can never be written to el.eng
+     * faithfully (`eng['__proto__'] = 42` is a silent no-op), so
+     * the registry would diverge from storage (S2-08). */
+    var UNSAFE_FIELD_KEYS = Object.create(null);
+    UNSAFE_FIELD_KEYS['__proto__'] = true;
+    UNSAFE_FIELD_KEYS['constructor'] = true;
+    UNSAFE_FIELD_KEYS['prototype'] = true;
+
+    /* Inspector write path (A45 addendum, S2-01/S2-03/S2-08): ALL
+     * validation (finite, engine constraints from the registered
+     * property, unsafe keys, element/eng shape incl. frozen)
+     * happens BEFORE the single undo checkpoint; el.eng and the
+     * registry property then move together, and any late failure
+     * rolls back BOTH the write (including a newly created el.eng
+     * object) and the checkpoint — a refused edit consumes no undo
+     * step and leaves no residue. Refusals carry a code:
+     * 'value' = value-domain (non-finite, out of range, unsafe key)
+     * — the shell must NOT fall back to a direct el.eng write for
+     * these, or it would persist a poison value the registry/sim
+     * ignore; 'shape' = structural, where the legacy fallback is
+     * the resilient choice. Does not run the scheduler (no
+     * calculations consume fields yet; deps-level staleness on
+     * setValue covers future dependents). */
     function setFieldValue(uid, fieldKey, value) {
-      if (!usable) return fail('adapter has no usable registry');
-      if (!attachedEditor) return fail('adapter is not attached to an editor');
+      if (!usable) return fail('adapter has no usable registry', 'shape');
+      if (!attachedEditor) return fail('adapter is not attached to an editor', 'shape');
       if (typeof uid !== 'string' || !uid || typeof fieldKey !== 'string' || !fieldKey) {
-        return fail('setFieldValue needs an element uid and a field key');
+        return fail('setFieldValue needs an element uid and a field key', 'shape');
+      }
+      if (UNSAFE_FIELD_KEYS[fieldKey]) {
+        return fail('field key "' + fieldKey + '" cannot be written to the element record', 'value');
       }
       if (typeof value !== 'number' || !Number.isFinite(value)) {
-        return fail('field value must be a finite number');
+        return fail('field value must be a finite number', 'value');
       }
       var id = elementFieldPropertyId(uid, fieldKey);
-      if (!id) return fail('field id could not be encoded');
-      if (!registry.getProperty(id)) {
-        return fail('field "' + fieldKey + '" of "' + uid + '" is not registered');
-      }
+      if (!id) return fail('field id could not be encoded', 'value');
+      var rec = registry.getProperty(id);
+      if (!rec) return fail('field "' + fieldKey + '" of "' + uid + '" is not registered', 'shape');
+      var viol = constraintViolation(value, rec.constraints);
+      if (viol) return fail('field "' + fieldKey + '": ' + viol, 'value');
       var el = findElement(uid);
-      if (!el) return fail('unknown element "' + uid + '"');
+      if (!el) return fail('unknown element "' + uid + '"', 'shape');
       var prevEng = null, prevHas = false, prevVal = undefined;
       try {
         prevEng = el.eng;
         if (prevEng != null && (typeof prevEng !== 'object' || Array.isArray(prevEng))) {
-          return fail('element "' + uid + '" eng record is not an object');
+          return fail('element "' + uid + '" eng record is not an object', 'shape');
+        }
+        if (prevEng && Object.isFrozen(prevEng)) {
+          return fail('element "' + uid + '" eng record is frozen', 'shape');
         }
         if (prevEng) {
           prevHas = Object.prototype.hasOwnProperty.call(prevEng, fieldKey);
           if (prevHas) prevVal = prevEng[fieldKey];
         }
       } catch (e) {
-        return fail('element "' + uid + '" could not be read (' + (e && e.message ? e.message : e) + ')');
+        return fail('element "' + uid + '" could not be read (' + (e && e.message ? e.message : e) + ')', 'shape');
       }
+      var undoStack = null, undoDepthBefore = null;
+      try {
+        if (Array.isArray(attachedEditor._undo)) {
+          undoStack = attachedEditor._undo;
+          undoDepthBefore = undoStack.length;
+        }
+      } catch (e) { undoStack = null; undoDepthBefore = null; }
       try {
         if (typeof attachedEditor.pushUndo === 'function') attachedEditor.pushUndo();
       } catch (e) {
-        return fail('undo checkpoint failed (' + (e && e.message ? e.message : e) + ')');
+        return fail('undo checkpoint failed (' + (e && e.message ? e.message : e) + ')', 'shape');
       }
+      function rollbackCheckpoint() {
+        try {
+          if (undoStack && undoDepthBefore !== null && undoStack.length === undoDepthBefore + 1) {
+            undoStack.pop();
+          }
+        } catch (e) { /* best effort (duck-typed stacks only) */ }
+      }
+      var createdEng = false;
       try {
-        if (!prevEng) el.eng = {};
+        if (!prevEng) { el.eng = {}; createdEng = true; }
         el.eng[fieldKey] = value;
       } catch (e) {
-        return fail('element "' + uid + '" eng could not be written (' + (e && e.message ? e.message : e) + ')');
+        if (createdEng) { try { delete el.eng; } catch (e2) { /* best effort */ } }
+        rollbackCheckpoint();
+        return fail('element "' + uid + '" eng could not be written (' + (e && e.message ? e.message : e) + ')', 'shape');
       }
       var r = registry.setValue(id, value);
       if (!r.ok) {
         try {
-          if (prevHas) el.eng[fieldKey] = prevVal;
+          if (createdEng) delete el.eng;
+          else if (prevHas) el.eng[fieldKey] = prevVal;
           else delete el.eng[fieldKey];
         } catch (e) { /* best-effort rollback */ }
-        return fail('registry refused the value (' + r.error + ')');
+        rollbackCheckpoint();
+        return fail('registry refused the value (' + r.error + ')', 'shape');
       }
       return { ok: true, property: r.property };
     }

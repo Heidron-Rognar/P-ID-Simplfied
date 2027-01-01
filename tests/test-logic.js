@@ -4237,8 +4237,8 @@ function fieldsFor65(el) {
     var eng = el.eng || {};
     return resolved.type.fields.map(function (f) {
       var raw = eng[f.key];
-      return { key: f.key, label: f.label, unit: f.unit, value: resolved.values[f.key],
-        defaultValue: resolved.type.defaults[f.key],
+      return { key: f.key, label: f.label, unit: f.unit, range: EQUIP.FIELD_RANGES[f.key] || null,
+        value: resolved.values[f.key], defaultValue: resolved.type.defaults[f.key],
         hasOverride: typeof raw === 'number' && Number.isFinite(raw) && EQUIP.valueInRange(f.key, raw) };
     });
   } catch (e) { return []; }
@@ -4364,6 +4364,119 @@ ok(/fieldsFor: appFieldsFor/.test(appSrc65) && /adapter\.setFieldValue\(/.test(a
   /adapter\.registerScenarios\(/.test(appSrc65) && /syncScenario\('fluidId'/.test(appSrc65) &&
   /adapter\.getFieldState\(/.test(appSrc65),
   'app shell wires fieldsFor, field write-through, provenance chips and scenario registration (slice-2 lock)');
+
+/* §66 Phase 4 slice-2 QA audit (Gemini, PR #39): S2-01 out-of-range
+ * split-brain (descriptor ranges → engine constraints, value-code
+ * refusals the app fallback must not write through), S2-02 hostile
+ * createAdapter opts, S2-03 checkpoint/eng leak on refusal,
+ * S2-04/06 scenario type-drift re-registration churn, S2-05/07
+ * scenarioState commit-on-success, S2-08 prototype-polluting field
+ * keys, S2-09 defaultValue-only re-registration, S2-10 CSS cache. */
+var ed66a = makeEditorHarness();
+ed66a.loadJSON({ elements: [{ uid: 'p1', symbolId: 'centrifugal-pump', x: 0, y: 0 }], connections: [], texts: [], dimensions: [] });
+var ad66a = ADAPTER.createAdapter({ fieldsFor: fieldsFor65 });
+ad66a.attach(ed66a);
+var effRec66 = ad66a.getFieldProperty('p1', 'efficiency');
+var oor66 = ad66a.setFieldValue('p1', 'efficiency', 99);
+var el66a = ed66a.getElement('p1');
+ad66a.refresh();
+var effState66 = ad66a.getFieldState('p1', 'efficiency');
+var engPoison66 = !!(el66a.eng && 'efficiency' in el66a.eng); /* captured BEFORE the in-range writes below */
+var inRange66 = ad66a.setFieldValue('p1', 'efficiency', 0.8);
+var bound66 = ad66a.setFieldValue('p1', 'efficiency', 1.0);
+var below66 = ad66a.setFieldValue('p1', 'efficiency', -0.5);
+ok(effRec66 && effRec66.constraints && effRec66.constraints.gte === 0 && effRec66.constraints.lte === 1 &&
+  oor66.ok === false && oor66.code === 'value' &&
+  !engPoison66 &&
+  effState66.value === 0.65 && effState66.provenance === 'default' &&
+  inRange66.ok && bound66.ok && below66.ok === false && below66.code === 'value' &&
+  ad66a.getFieldState('p1', 'efficiency').value === 1.0,
+  'out-of-range field writes refuse cleanly (constraints + value code); el.eng, registry, provenance never diverge (S2-01 lock)');
+var throwProxy66 = new Proxy({}, { get: function () { throw new Error('proxy-get'); } });
+var ad66b = null, hostileOptsThrew66 = false;
+try { ad66b = ADAPTER.createAdapter(throwProxy66); } catch (e) { hostileOptsThrew66 = true; }
+var evilFields66 = {};
+Object.defineProperty(evilFields66, 'fieldsFor', { get: function () { throw new Error('fields-get'); } });
+var ad66b2 = ADAPTER.createAdapter(evilFields66);
+ok(!hostileOptsThrew66 && ad66b && ad66b.usable === true && ad66b2.usable === true &&
+  typeof ad66b2.setFieldValue === 'function',
+  'createAdapter never throws on hostile opts; degrades to defaults (S2-02 lock)');
+var ed66c = makeEditorHarness();
+ed66c.loadJSON({ elements: [{ uid: 'ch1', symbolId: 'chiller', x: 0, y: 0 }], connections: [], texts: [], dimensions: [] });
+var ad66c = ADAPTER.createAdapter({ fieldsFor: fieldsFor65 });
+ad66c.attach(ed66c);
+var undoBefore66 = ed66c._undo.length;
+var origSet66 = ad66c.registry.setValue;
+ad66c.registry.setValue = function () { return { ok: false, error: 'forced refusal' }; };
+var fail66c = ad66c.setFieldValue('ch1', 'ratedFlowM3h', 80);
+ad66c.registry.setValue = origSet66;
+ok(fail66c.ok === false && ed66c._undo.length === undoBefore66 &&
+  !('eng' in ed66c.getElement('ch1')),
+  'refused setFieldValue consumes no undo checkpoint and leaks no empty eng record (S2-03 lock)');
+var pushes66 = 0;
+var ed66d = { elements: [{ uid: 'e1', symbolId: 'centrifugal-pump', ports: [], eng: Object.freeze({ ratedFlowM3h: 5 }) }],
+  portsFor: function () { return []; }, _undo: [], pushUndo: function () { pushes66++; this._undo.push(1); } };
+var ad66d = ADAPTER.createAdapter({ fieldsFor: fieldsFor65 });
+ad66d.attach(ed66d);
+var frozen66 = ad66d.setFieldValue('e1', 'ratedFlowM3h', 80);
+ok(frozen66.ok === false && pushes66 === 0 && ed66d.elements[0].eng.ratedFlowM3h === 5,
+  'frozen eng record refuses before any checkpoint (S2-03 lock)');
+var ad66e = ADAPTER.createAdapter();
+ad66e.registerScenarios([{ name: 'flowM3h', label: 'Flow', unit: 'm³/h', value: 10 }]);
+ad66e.registry.registerProperty({ id: 'd1', name: 'D1', classification: 'derived', dependsOn: ['scenario:flowM3h'] });
+ad66e.registry.setCalculatedValue('d1', 5);
+var events66 = [];
+ad66e.registry.subscribe(function (e) { events66.push(e.type + ':' + e.id); });
+var drift66 = ad66e.setScenarioValue('flowM3h', 'oops-not-a-number');
+var scRec66 = ad66e.registry.getProperty('scenario:flowM3h');
+ok(drift66.ok === false && scRec66.dataType === 'number' && scRec66.unit === 'm³/h' && scRec66.value === 10 &&
+  ad66e.registry.getProperty('d1').status === 'valid' &&
+  events66.indexOf('unregister:scenario:flowM3h') < 0,
+  'typed scenario refuses incompatible type; no unregister churn, dependents stay valid (S2-04/S2-06 lock)');
+var ad66f = ADAPTER.createAdapter();
+ad66f.registerScenarios([{ name: 'flowM3h', value: 10 }]);
+var oSet66 = ad66f.registry.setValue, oReg66 = ad66f.registry.registerProperty;
+ad66f.registry.setValue = function () { return { ok: false, error: 'forced' }; };
+ad66f.registry.registerProperty = function () { return { ok: false, error: 'forced' }; };
+var scare66 = ad66f.setScenarioValue('flowM3h', 999);
+ad66f.registry.setValue = oSet66; ad66f.registry.registerProperty = oReg66;
+ad66f.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ok(scare66.ok === false && ad66f.getScenarioValue('flowM3h') === 10,
+  'refused scenario write leaves no state residue to resurrect at load (S2-05 lock)');
+var ad66g = ADAPTER.createAdapter();
+var oReg66g = ad66g.registry.registerProperty;
+ad66g.registry.registerProperty = function () { return { ok: false, error: 'forced' }; };
+var reg66g = ad66g.registerScenarios([{ name: 'badSc', value: 5 }]);
+ad66g.registry.registerProperty = oReg66g;
+ad66g.loadDrawing({ elements: [], portsFor: function () { return []; } });
+ok(reg66g.skipped.length === 1 && ad66g.getScenarioValue('badSc') === null,
+  'rejected registerScenarios entries do not persist scenarioState (S2-07 lock)');
+var ed66h = { elements: [{ uid: 'e1', symbolId: 'x', ports: [] }], portsFor: function () { return []; }, pushUndo: function () {} };
+var ad66h = ADAPTER.createAdapter({ fieldsFor: function () {
+  return [{ key: '__proto__', label: 'P', unit: '', value: 1, defaultValue: 1, hasOverride: false },
+    { key: 'constructor', label: 'C', unit: '', value: 2, defaultValue: 2, hasOverride: false }];
+} });
+ad66h.attach(ed66h);
+var proto66 = ad66h.setFieldValue('e1', '__proto__', 42);
+var ctor66 = ad66h.setFieldValue('e1', 'constructor', 42);
+ok(proto66.ok === false && proto66.code === 'value' && ctor66.ok === false &&
+  !Object.prototype.hasOwnProperty.call(ed66h.elements[0].eng || {}, '__proto__') &&
+  ad66h.getFieldState('e1', '__proto__').value === 1,
+  'prototype-polluting field keys refuse cleanly; registry and el.eng never diverge (S2-08 lock)');
+var dflt66 = 10;
+var ed66i = { elements: [{ uid: 'e1', symbolId: 'x', ports: [] }], portsFor: function () { return []; }, pushUndo: function () {} };
+var ad66i = ADAPTER.createAdapter({ fieldsFor: function () {
+  return [{ key: 'k', label: 'K', unit: '', value: dflt66, defaultValue: dflt66, hasOverride: false }];
+} });
+ad66i.attach(ed66i);
+dflt66 = 25;
+var rf66i = ad66i.refresh();
+ok(rf66i.ok && ad66i.getFieldState('e1', 'k').defaultValue === 25 && ad66i.getFieldState('e1', 'k').value === 25,
+  'defaultValue-only change re-registers the field on refresh (S2-09 lock)');
+var idx66 = require('fs').readFileSync(__dirname + '/../index.html', 'utf8');
+ok(/css\/style\.css\?v=20261231-p4-v3/.test(idx66) && /wr\.code === 'value'/.test(appSrc65) &&
+  /range: window\.PID_EQUIPMENT\.FIELD_RANGES/.test(appSrc65),
+  'stylesheet cache bumped; app fallback honors value refusals and passes field ranges (S2-10/S2-01 wiring lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

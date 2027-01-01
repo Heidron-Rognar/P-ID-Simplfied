@@ -37,6 +37,7 @@
         var raw = eng[f.key];
         return {
           key: f.key, label: f.label, unit: f.unit,
+          range: window.PID_EQUIPMENT.FIELD_RANGES[f.key] || null,
           value: resolved.values[f.key],
           defaultValue: resolved.type.defaults[f.key],
           hasOverride: typeof raw === 'number' && Number.isFinite(raw) &&
@@ -726,14 +727,19 @@
         var key = input.getAttribute('data-eng-key');
         /* Registry write path first (slice 2, A45): the adapter
          * checkpoints undo and moves el.eng + the field property
-         * together. Any refusal falls back to the legacy direct
-         * write — observable behavior is unchanged either way. */
+         * together. Structural refusals fall back to the legacy
+         * direct write; VALUE refusals (out of range, unsafe key —
+         * S2-01) must not, or a poison value would persist in
+         * el.eng while registry/sim ignore it. The re-render below
+         * shows the effective value either way. */
         var written = false;
+        var valueRefused = false;
         if (adapter && adapter.setFieldValue) {
           var wr = adapter.setFieldValue(el.uid, key, v);
           written = !!(wr && wr.ok);
+          valueRefused = !!(wr && !wr.ok && wr.code === 'value');
         }
-        if (!written) {
+        if (!written && !valueRefused) {
           editor.pushUndo();
           if (!el.eng) el.eng = {};
           el.eng[key] = v;
