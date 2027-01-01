@@ -1,6 +1,6 @@
 # Phase 5 — Engineering (HVAC) calculation modules
 
-**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84; suite 695/0).** No HVAC relationships in the engine
+**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84), QA round 3 landed 2027-01-01 (§85 — Gemini external-audit fixes P10-01…P10-10; suite 712/0).** No HVAC relationships in the engine
 core (plan §9) — engineering modules register properties/calculations
 with the Phase 1 registry via the Phase 3 scheduler.
 
@@ -116,6 +116,63 @@ QA round 2 (10× re-audit incl. QA1 fixes, 2027-01-01; §84 locks):
   dew-point throws still fail the call honestly.
 - **P9-03** (locked behavior, no code change) `state()` with a
   factory-but-no-input_pairs module fails honestly, never throws.
+
+QA round 3 (Gemini external audit of `d21e460`, 2027-01-01; §85 locks):
+
+- **P10-01** Pressure/Elevation labels went stale — the edited field's
+  own label depended solely on the registry-subscribe echo, and a
+  '—' left by an out-of-range mirror persisted after the value was
+  valid again → input listeners repaint the label live (change still
+  commits), change handlers self-echo `reflectScenario(<self>)`
+  unconditionally; '—' now covers BOTH out-of-band sides (sub-floor
+  and pressurized-loop pressures).
+- **P10-02** `molarMassKgKmol` was 1000× off (vendored glue returns
+  kg/mol = 0.018015268 for water; the §81 mock returned kg/kmol and
+  masked it) → ×1000 conversion in `state()`; mock corrected to the
+  real glue value, P6-03 lock re-pointed at a tolerance.
+- **P10-03** `state()` leaked embind AbstractState objects (no
+  `delete()` — externally measured `std::bad_alloc` after ~1900
+  calls; `properties()` then silently fell back to tables) →
+  `delete()` in a `finally` on every path after factory creation.
+- **P10-04** `sim.js` cache tag (`?v=20270101-qa-v3`) lagged its
+  content → tags bumped for every QA3-changed module (fluids p5-v3,
+  app p5-v4, sim qa-v4, psychrolib p5-v2) and older tag locks updated.
+- **P10-05** site/barometric pressure was consumed as loop pressure:
+  at altitude a pressurized hot loop was falsely flagged boiling,
+  the 110 kPa cap blocked ordinary loop pressures, and e.g. 500 kPa
+  silently reverted → `pressureKpa` is explicitly the LOOP pressure
+  (cap 2000 kPa); Elevation seeds it with the ISA ambient value
+  only; labels/titles/docs say so.
+- **P10-06** boiling verdicts depended on load success: CoolProp
+  rejected water 90 °C/50 kPa while the table fallback accepted it;
+  failed loads were never retried; the readout never named the
+  backend; the live sim didn't re-run when CoolProp landed; the
+  6.5 MB WASM downloaded on idle at page load → Antoine-equation
+  guard in the table fallback (same semantics + 0.5 K deadband;
+  glycols deliberately unguarded — liquid-only models, stated loop
+  pressure is truth), 30 s-throttled retry, first-use-only loading,
+  `onCoolpropReady` flight re-runs the sim, readout appends
+  "fluid properties from tables (CoolProp WASM not loaded)".
+- **P10-07** two-phase `state()` returned homogeneous-model
+  cp/cv/viscosity/conductivity/Prandtl inside the dome → null in
+  two-phase (quality/phase/h/s retained).
+- **P10-08** table-fallback `source` strings named CoolProp →
+  honest table-source text on the water path.
+- **P10-09** mirror values rendered at 6 dp and clipped
+  (988.499853 m) — P8-04 was partial → 3-dp `fmtTrimVal` for
+  Pressure/Elevation labels, outputs, and mirror writes.
+- **P10-10** provenance/docs: vendored PsychroLib matched upstream
+  `master`, not the labelled 2.5.0 tag (diff verified: 3 trivial
+  hunks, numerics identical) → re-pinned verbatim tag file; CoolProp
+  MIT license text added to `THIRD_PARTY_NOTICES.md` and mirrored
+  into `public-assets/`; README no longer lists CoolProp/PsychroLib
+  as planned/not integrated.
+- **P10-11** (open, infra) Cloudflare Workers Builds fails on PR
+  heads (22 s) while the `logic` check passes and a local Wrangler
+  dry-run is clean → cause not readable from the repo (dashboard
+  build log needed; the account MaxDeploys gate noted in
+  `wrangler.jsonc` is a prime suspect). Not a code defect per the
+  dry-run; tracked here so it isn't mistaken for one.
 
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

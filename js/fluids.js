@@ -4,7 +4,7 @@
  * and calc.js. Lookups run through a rank-ordered BACKEND chain: the
  * 'coolprop' backend (rank 0, Phase 5 slice 1, A49) is PRIMARY — the
  * vendored CoolProp WASM build (js/coolprop.js + js/coolprop.wasm; see
- * THIRD_PARTY_NOTICES.md), lazy-loaded behind a prefetch cache. The
+ * THIRD_PARTY_NOTICES.md), lazy-loaded on first use. The
  * built-in 'tables' backend (rank 100) is the FALLBACK — water from the
  * saturated-liquid table (ASHRAE Fundamentals), glycol-water mixtures
  * from the Melinder (2010) correlations (the same polynomials CoolProp's
@@ -52,6 +52,23 @@
   function byId(id) {
     for (var i = 0; i < FLUIDS.length; i++) if (FLUIDS[i].id === id) return FLUIDS[i];
     return null;
+  }
+
+  /* Saturation temperature of water by the NIST low-range Antoine
+   * equation (log10 P[mmHg] = A − B/(C+T[°C]), A=8.07131, B=1730.63,
+   * C=233.426; valid 1–100 °C), inverted. QA2 P10-06: lets the TABLE
+   * fallback apply the same boiling guard as the CoolProp backend —
+   * verified against probed HEOS saturation points (101325 Pa →
+   * 99.997 °C; 50662.5 Pa → 81.72 °C vs HEOS 81.645; errors <0.1 K,
+   * inside the 0.5 K deadband both guards share), so fallback and
+   * primary verdicts agree instead of flipping on load success.
+   * Returns null outside −10..100 °C (table-range errors govern). */
+  function waterTsatC(pressurePa) {
+    if (typeof pressurePa !== 'number' || !Number.isFinite(pressurePa) || pressurePa <= 0) return null;
+    var denom = 8.07131 - Math.log10(pressurePa / 133.322368);
+    if (!(denom > 0)) return null;
+    var t = 1730.63 / denom - 233.426;
+    return (t >= -10 && t <= 100) ? t : null;
   }
 
   function interpolateWater(tempC) {
@@ -116,20 +133,39 @@
    * errors) and null for fluids with no table source (brine, refrigerant),
    * letting properties() fall through to the unsupported message. */
   function tableLookup(fluid, state) {
-    var tempC, concentration;
-    try { tempC = state && state.temperatureC; concentration = state && state.concentration; } catch (e) {
+    var tempC, concentration, pressurePa;
+    try { tempC = state && state.temperatureC; concentration = state && state.concentration; pressurePa = state && state.pressurePa; } catch (e) {
       return { ok: false, error: 'Fluid state could not be read (throwing property access).' };
     }
     if (fluid.id === 'water') {
       var w = interpolateWater(tempC);
       if (!w) return { ok: false, error: 'Water properties are tabulated for 0–100 °C; got ' +
         (typeof tempC === 'number' ? tempC : 'a non-numeric value') + ' °C.' };
+      /* QA2 P10-06: fallback boiling guard (Antoine) — same semantics
+       * and 0.5 K deadband as the CoolProp guard, applied whenever a
+       * valid pressure is stated, so a WASM load failure cannot flip
+       * a boiling state to "accepted". */
+      if (typeof pressurePa === 'number' && Number.isFinite(pressurePa) && pressurePa > 0) {
+        var tsatC = waterTsatC(pressurePa);
+        if (tsatC !== null && tempC > tsatC + 0.5) {
+          return { ok: false, error: 'Water at ' + tempC + ' °C and ' + Math.round(pressurePa) + ' Pa is above its saturation temperature (~' + tsatC.toFixed(1) + ' °C at this pressure) — boiling/vapor, no liquid properties. Raise the pressure or lower the temperature.' };
+        }
+      }
       return { ok: true, fluidId: fluid.id, temperatureC: +tempC,
         densityKgM3: w.density, dynamicViscosityPaS: w.dynamicViscosity,
         kinematicViscosityM2S: w.dynamicViscosity / w.density,
         cpJkgK: w.cp, backend: 'tables',
-        source: fluid.source + ', linear interpolation in temperature' };
+        /* QA2 P10-08: table results must not name CoolProp in source. */
+        source: 'Saturated-liquid water table, linear interpolation (ASHRAE Fundamentals) — fallback backend' };
     }
+    /* Glycols deliberately carry NO boiling guard on either backend:
+     * the Melinder correlations and CoolProp INCOMP are liquid-only
+     * models and pressurized glycol loops legitimately run above the
+     * atmospheric boiling point — the stated loop pressure is the
+     * caller's responsibility there (QA2 disposition, binder P10-06).
+     * The water guard exists because HEOS plain-Water above Tsat
+     * silently returns vapor properties — a category error, not a
+     * loop-pressure statement. */
     var model = GLYCOL_MODELS[fluid.id];
     if (!model) return null;
     /* Concentration is the HVAC charging basis: VOLUME fraction (0–0.6).
@@ -177,11 +213,13 @@
    * this file stays a classic script) instantiates js/coolprop.wasm and
    * exposes PropsSI. Loading is ASYNC, lookups are sync: until the module
    * is ready this backend kicks the lazy load and returns null, so the
-   * tables serve — identical results to the pre-Phase-5 app. In the
-   * browser the load is also scheduled on idle (prefetch) after the
-   * script executes; in Node there is no document and the backend stays
-   * 'failed' unless a loader/module seam is injected (below, tests use
-   * it). A build without a requested fluid family (the vendored npm
+   * tables serve — identical results to the pre-Phase-5 app. Loading
+   * kicks on first use only (no page-load download — QA2 load-cost
+   * finding); the app shell re-runs the sim when the load lands. In
+   * Node there is no document and the backend stays 'failed' unless a
+   * loader/module seam is injected (below, tests use it). A failed
+   * load retries at most once per 30 s on subsequent use. A build
+   * without a requested fluid family (the vendored npm
    * glue has no INCOMP glycol mixtures — PropsSI returns Infinity for
    * them, probed 2027-01-01) falls through the same way: capability-
    * driven, never guessed. See THIRD_PARTY_NOTICES.md. */
@@ -190,7 +228,7 @@
   try { if (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) cpScriptUrl = document.currentScript.src; } catch (e) { cpScriptUrl = null; }
   var cp = {
     state: (typeof document === 'undefined') ? 'failed' : 'idle',
-    mod: null, promise: null, loader: null,
+    mod: null, promise: null, loader: null, failAt: 0,
     err: (typeof document === 'undefined') ? 'CoolProp WASM needs a browser document (Node hosts inject a loader/module seam)' : null
   };
   function defaultCoolpropLoader() {
@@ -205,10 +243,39 @@
       } });
     });
   }
+  /* QA2 P10-06: readiness flight — subscribers (the app shell) re-run
+   * the sim when the WASM lands, instead of serving table numbers
+   * forever. Fires once per transition to 'ready' (ensureCoolprop
+   * success or the setCoolpropModule seam); registering while already
+   * ready invokes the callback immediately. Callback errors are
+   * swallowed: a subscriber must never break the loader. */
+  var cpReadyCbs = [];
+  function fireCpReady() {
+    var cbs = cpReadyCbs; cpReadyCbs = [];
+    cbs.forEach(function (cb) { try { cb(cp.mod); } catch (e) { /* subscriber error: loader stays healthy */ } });
+  }
+  function onCoolpropReady(fn) {
+    if (typeof fn !== 'function') return;
+    if (cp.state === 'ready') { try { fn(cp.mod); } catch (e) { /* see fireCpReady */ } return; }
+    cpReadyCbs.push(fn);
+  }
+
   function ensureCoolprop() {
     if (cp.state === 'ready') return Promise.resolve(cp.mod);
     if (cp.state === 'loading') return cp.promise;
-    if (cp.state === 'failed') return Promise.resolve(null);
+    if (cp.state === 'failed') {
+      /* QA2 P10-06: throttled retry — a failed load re-kicks at most
+       * once per 30 s on subsequent use (failAt=0 from a Node reset is
+       * immediately retry-eligible). A still-failing host re-fails
+       * into the same throttle instead of hammering, and the tables
+       * keep serving meanwhile. */
+      if (Date.now() - cp.failAt < 30000) return Promise.resolve(null);
+      /* Node hosts (no document, no loader seam) stay 'failed' — the
+       * documented contract: the backend never kicks without a real
+       * browser script load or an injected loader (P5-01 lock). */
+      if (!cp.loader && typeof document === 'undefined') return Promise.resolve(null);
+      cp.state = 'idle'; cp.err = null;
+    }
     cp.state = 'loading';
     var loader = cp.loader || defaultCoolpropLoader, p;
     try { p = loader(); } catch (e) { p = Promise.reject(e); }
@@ -217,11 +284,11 @@
        * while this load was in flight — completion must never clobber
        * a state that is no longer 'loading'. */
       if (cp.state !== 'loading') return cp.mod;
-      if (m && typeof m.PropsSI === 'function') { cp.mod = m; cp.state = 'ready'; cp.err = null; return m; }
-      cp.state = 'failed'; cp.err = 'CoolProp module has no PropsSI'; cp.mod = null; return null;
+      if (m && typeof m.PropsSI === 'function') { cp.mod = m; cp.state = 'ready'; cp.err = null; cp.failAt = 0; fireCpReady(); return m; }
+      cp.state = 'failed'; cp.err = 'CoolProp module has no PropsSI'; cp.failAt = Date.now(); cp.mod = null; return null;
     }, function (e) {
       if (cp.state !== 'loading') return cp.mod;
-      cp.state = 'failed'; cp.err = (e && e.message) || String(e); cp.mod = null; return null;
+      cp.state = 'failed'; cp.err = (e && e.message) || String(e); cp.failAt = Date.now(); cp.mod = null; return null;
     });
     return cp.promise;
   }
@@ -232,7 +299,8 @@
    * (loader=null restores the browser default). */
   function setCoolpropModule(m) {
     if (!m || typeof m.PropsSI !== 'function') return { ok: false, error: 'setCoolpropModule: a module with PropsSI(key, in1, v1, in2, v2, fluid) is required' };
-    cp.mod = m; cp.state = 'ready'; cp.err = null; cp.promise = Promise.resolve(m);
+    cp.mod = m; cp.state = 'ready'; cp.err = null; cp.failAt = 0; cp.promise = Promise.resolve(m);
+    fireCpReady();
     return { ok: true };
   }
   function setCoolpropLoader(fn) {
@@ -245,7 +313,7 @@
   function coolpropStatus() { return cp.state; }
 
   function coolpropLookup(fluid, state) {
-    if (cp.state !== 'ready') { if (cp.state === 'idle') ensureCoolprop(); return null; }
+    if (cp.state !== 'ready') { ensureCoolprop(); return null; } /* ensureCoolprop throttles failed-state retries internally */
     var tempC, concentration, pressurePa;
     try { tempC = state && state.temperatureC; concentration = state && state.concentration; pressurePa = state && state.pressurePa; } catch (e) { return null; } /* tables own the honest hostile-state error */
     if (typeof tempC !== 'number' || !Number.isFinite(tempC)) return null; /* tables own the honest range error */
@@ -303,15 +371,10 @@
     return null; /* generic brine/refrigerant: no specific CoolProp fluid registered yet */
   }
 
-  /* Browser prefetch: warm the WASM on idle so the first sim run after
-   * page load usually hits 'ready'; the lazy kick in coolpropLookup
-   * covers earlier calls. Gated on a real classic-script load
-   * (cpScriptUrl) so Node/vm harnesses never schedule timers. */
-  if (cpScriptUrl && typeof window !== 'undefined') {
-    var warmCp = function () { ensureCoolprop(); };
-    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(warmCp, { timeout: 8000 });
-    else setTimeout(warmCp, 3000);
-  }
+  /* QA2 (load cost): NO idle prefetch — the 6.5 MB WASM downloads on
+   * first use only (first properties()/state() call, or an explicit
+   * prefetch()). Until it lands the tables serve; the app shell
+   * re-runs the sim on load completion (app.js refresh hook). */
 
   /* Backend chain, rank ascending (lower tried first). 'coolprop' at
    * rank 0 is PRIMARY (Phase 5, A49); 'tables' at rank 100 is the
@@ -469,7 +532,7 @@
     var fluid = byId(fluidId);
     if (!fluid) return { ok: false, error: 'Unknown fluid "' + (typeof fluidId === 'string' ? fluidId : 'unknown') + '".' };
     if (cp.state !== 'ready' || !cp.mod) {
-      if (cp.state === 'idle') ensureCoolprop();
+      ensureCoolprop(); /* kicks idle loads; failed-state retries are throttled inside */
       return { ok: false, error: 'CoolProp is not loaded yet (status: ' + cp.state + ') — state() has no table fallback; use properties() for liquid design values meanwhile.' };
     }
     var temperatureC, pressurePa, enthalpyJkg, entropyJkgK, quality, concentration;
@@ -512,36 +575,55 @@
     try { A = M.factory(backendName, fluidName); } catch (e) {
       return { ok: false, error: 'CoolProp could not initialise ' + fluid.name + ' (' + backendName + ') in the loaded build: ' + (((e && e.message) || e) + '').slice(0, 160) };
     }
-    if (!A || typeof A.update !== 'function') return { ok: false, error: 'CoolProp factory returned no usable state object for ' + fluid.name + '.' };
-    try { A.update(M.input_pairs[pair], v1, v2); } catch (e) {
-      return { ok: false, error: 'CoolProp could not evaluate ' + fluid.name + ' at the stated state: ' + (((e && e.message) || e) + '').slice(0, 200) };
+    if (!A || typeof A.update !== 'function') {
+      try { if (A && typeof A.delete === 'function') A.delete(); } catch (e) { /* best-effort */ }
+      return { ok: false, error: 'CoolProp factory returned no usable state object for ' + fluid.name + '.' };
     }
-    function out(fn) {
-      try { var v = A[fn](); return (typeof v === 'number' && Number.isFinite(v)) ? v : null; } catch (e) { return null; }
+    /* QA2 P10-03: embind AbstractState objects MUST be delete()d —
+     * leaking them exhausts WASM memory (measured externally:
+     * std::bad_alloc after ~1900 state() calls). Every path after
+     * factory creation funnels through this finally. */
+    try {
+      try { A.update(M.input_pairs[pair], v1, v2); } catch (e) {
+        return { ok: false, error: 'CoolProp could not evaluate ' + fluid.name + ' at the stated state: ' + (((e && e.message) || e) + '').slice(0, 200) };
+      }
+      function out(fn) {
+        try { var v = A[fn](); return (typeof v === 'number' && Number.isFinite(v)) ? v : null; } catch (e) { return null; }
+      }
+      var Tactual = out('T'), Pactual = out('p'), rho = out('rhomass');
+      if (Tactual === null || Pactual === null || rho === null) {
+        return { ok: false, error: 'CoolProp returned no usable state for ' + fluid.name + ' at the stated inputs.' };
+      }
+      var Qactual = out('Q');
+      var twoPhase = (Qactual !== null && Qactual >= 0 && Qactual <= 1);
+      var phaseLabel = 'single-phase';
+      if (twoPhase) phaseLabel = 'two-phase';
+      else {
+        var Tsat = null;
+        try { var tv = M.PropsSI('T', 'P', Pactual, 'Q', 0, fluidName); if (typeof tv === 'number' && Number.isFinite(tv)) Tsat = tv; } catch (e) { Tsat = null; }
+        if (Tsat !== null) phaseLabel = (Tactual < Tsat - 0.5) ? 'liquid' : (Tactual > Tsat + 0.5 ? 'gas' : 'near-saturation');
+      }
+      var Tc = out('T_critical');
+      var mm = out('molar_mass');
+      /* QA2 P10-02: the vendored glue's molar_mass() returns kg/mol
+       * (probed: water 0.018015268), unlike the C++ API's kg/kmol —
+       * this field is named KgKmol, so convert (x1000). */
+      return { ok: true, fluidId: fluid.id, backend: 'coolprop', inputPair: pair,
+        source: 'CoolProp AbstractState (vendored WASM build)',
+        temperatureC: Tactual - 273.15, pressurePa: Pactual, densityKgM3: rho,
+        enthalpyJkg: out('hmass'), entropyJkgK: out('smass'),
+        /* QA2: homogeneous cp/cv/viscosity/conductivity/Prandtl inside
+         * the saturation dome are model artifacts — null in two-phase. */
+        cpJkgK: twoPhase ? null : out('cpmass'), cvJkgK: twoPhase ? null : out('cvmass'),
+        dynamicViscosityPaS: twoPhase ? null : out('viscosity'),
+        thermalConductivityWmK: twoPhase ? null : out('conductivity'),
+        prandtl: twoPhase ? null : out('Prandtl'),
+        quality: twoPhase ? Qactual : null, phase: phaseLabel,
+        molarMassKgKmol: mm === null ? null : mm * 1000, acentricFactor: out('acentric_factor'),
+        criticalTemperatureC: Tc === null ? null : Tc - 273.15, criticalPressurePa: out('p_critical') };
+    } finally {
+      try { if (A && typeof A.delete === 'function') A.delete(); } catch (e) { /* best-effort */ }
     }
-    var Tactual = out('T'), Pactual = out('p'), rho = out('rhomass');
-    if (Tactual === null || Pactual === null || rho === null) {
-      return { ok: false, error: 'CoolProp returned no usable state for ' + fluid.name + ' at the stated inputs.' };
-    }
-    var Qactual = out('Q');
-    var twoPhase = (Qactual !== null && Qactual >= 0 && Qactual <= 1);
-    var phaseLabel = 'single-phase';
-    if (twoPhase) phaseLabel = 'two-phase';
-    else {
-      var Tsat = null;
-      try { var tv = M.PropsSI('T', 'P', Pactual, 'Q', 0, fluidName); if (typeof tv === 'number' && Number.isFinite(tv)) Tsat = tv; } catch (e) { Tsat = null; }
-      if (Tsat !== null) phaseLabel = (Tactual < Tsat - 0.5) ? 'liquid' : (Tactual > Tsat + 0.5 ? 'gas' : 'near-saturation');
-    }
-    var Tc = out('T_critical');
-    return { ok: true, fluidId: fluid.id, backend: 'coolprop', inputPair: pair,
-      source: 'CoolProp AbstractState (vendored WASM build)',
-      temperatureC: Tactual - 273.15, pressurePa: Pactual, densityKgM3: rho,
-      enthalpyJkg: out('hmass'), entropyJkgK: out('smass'),
-      cpJkgK: out('cpmass'), cvJkgK: out('cvmass'),
-      dynamicViscosityPaS: out('viscosity'), thermalConductivityWmK: out('conductivity'), prandtl: out('Prandtl'),
-      quality: twoPhase ? Qactual : null, phase: phaseLabel,
-      molarMassKgKmol: out('molar_mass'), acentricFactor: out('acentric_factor'),
-      criticalTemperatureC: Tc === null ? null : Tc - 273.15, criticalPressurePa: out('p_critical') };
   }
 
   /* Phase 5 slice 2b (A49) — site pressure <-> elevation, ISA standard
@@ -554,7 +636,15 @@
    * recomputes the other through these helpers; sim assembly always
    * consumes pressure (option 2, direct pressure, is the default
    * mode; elevation is the convenience converter, owner decision
-   * 2027-01-01). Reference: ISA table — 1000 m = 89 874.6 Pa,
+   * 2027-01-01). QA2 semantics (Gemini P10-05): pressureKpa is the
+   * LOOP (system) pressure the backend saturation guard consumes;
+   * elevation converts to the ISA AMBIENT pressure at the site,
+   * which is the default loop-pressure assumption only — a
+   * pressurized loop at altitude must state its loop pressure in
+   * the Pressure field directly (cap raised to 2000 kPa, QA2).
+   * Pressures outside the ISA troposphere band (≈22.6–107.5 kPa)
+   * have no elevation mirror ('—' in the UI; stored value kept).
+   * Reference: ISA table — 1000 m = 89 874.6 Pa,
    * 2000 m = 79 495.2 Pa, 3000 m = 70 108.5 Pa (locked in §82). */
   var ISA_P0 = 101325, ISA_LAPSE = 2.25577e-5, ISA_EXP = 5.25588, ISA_HMIN = -500, ISA_HMAX = 11000;
   function pressurePaFromElevation(elevationM) {
@@ -605,7 +695,7 @@
   var api = { FLUIDS: FLUIDS, byId: byId, properties: properties, WATER_TABLE: WATER_TABLE,
     registerBackend: registerBackend, unregisterBackend: unregisterBackend,
     airProperties: airProperties, state: fluidState,
-    prefetch: ensureCoolprop, coolpropStatus: coolpropStatus,
+    prefetch: ensureCoolprop, coolpropStatus: coolpropStatus, onCoolpropReady: onCoolpropReady,
     setCoolpropModule: setCoolpropModule, setCoolpropLoader: setCoolpropLoader,
     pressurePaFromElevation: pressurePaFromElevation, elevationFromPressurePa: elevationFromPressurePa };
   global.PID_FLUIDS = api;

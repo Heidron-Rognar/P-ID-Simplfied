@@ -145,10 +145,13 @@
     params = cleanParams(params);
     items = safeArray(items);
     var warnings = [];
-    /* pressurePa (Phase 5/A49): stated absolute system pressure in Pa,
-     * threaded to the fluid backend (altitude-correct saturation guard
-     * lives in js/fluids.js). Absent -> backend default 1 atm; the
-     * app's Pressure/Elevation fields (slice 2b) feed this param. */
+    /* pressurePa (Phase 5/A49): stated absolute LOOP (system)
+     * pressure in Pa, threaded to the fluid backend (saturation
+     * guard lives in js/fluids.js). Absent -> backend default
+     * 1 atm; the app's System-pressure field (slice 2b) feeds this
+     * param. QA2 P10-05: this is the loop pressure, NOT site
+     * barometric pressure — the Elevation field only seeds it with
+     * the ISA ambient value; pressurized loops state their own. */
     var props = FLUIDS.properties(params.fluidId || 'water', { temperatureC: params.temperatureC,
       concentration: params.glycolVolPct != null ? strictNum(params.glycolVolPct) / 100 : undefined,
       pressurePa: params.pressurePa != null ? strictNum(params.pressurePa) : undefined });

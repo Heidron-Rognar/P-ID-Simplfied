@@ -19,7 +19,7 @@ function Psychrometrics() {
    *
    * Example (e.g. Node.JS)
    *  // Import the PsychroLib
-   *  var psychrolib = require('./psychrolib.js')
+   *  var psychrolib = require('psychrolib.js')
    *  // Set unit system
    *  psychrolib.SetUnitSystem(psychrolib.SI)
    *  // Calculate the dew point temperature for a dry bulb temperature of 25 C and a relative humidity of 80%
@@ -92,9 +92,6 @@ function Psychrometrics() {
 
   // Systems of units (IP or SI)
   var PSYCHROLIB_UNITS = undefined;
-
-  // Floating-point tolerance value
-  var PSYCHROLIB_TOLERANCE = undefined;
 
   this.IP = 1;
   this.SI = 2;
@@ -447,7 +444,7 @@ function Psychrometrics() {
     , Pressure                            // (i) Atmospheric pressure in Psi [IP] or Pa [SI]
     ) {
     var Wsstar;
-    var HumRatio = INVALID
+    HumRatio = INVALID
 
     if (!(TWetBulb <= TDryBulb))
       throw new Error("Wet bulb temperature is above dry bulb temperature");

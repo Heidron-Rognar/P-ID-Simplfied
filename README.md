@@ -45,7 +45,7 @@ replacement drawing engine (see "Platform direction").
 | `PID_CALC` — pipe velocity, Reynolds number, orifice Δp, Haaland friction factor, Darcy–Weisbach pipe Δp | ⚠️ Pure helpers (`js/calc.js`), used by the live-sim demonstrator |
 | **Live simulation demonstrator** — single-circuit hydraulics: set fluid (water today)/temperature/roughness and choose **Manual flow** (stated total flow; split across a supported parallel section by resistance) or **Solve with pump** (operating point, pump curve ∩ system curve — series pumps, trunk pumps with parallel loads, or parallel pumps); animated flow (dash speed ∝ velocity) plus per-pipe v/Re/Δp readouts update live. Explicitly *not* a general network solver (supported patterns only — see Formula.md F16) | ⚠️ Demonstrator (`js/fluids.js`, `js/sim.js`, sim bar in the shell) |
 | **Engineering component data in symbols** — chiller, pumps, cooling tower, FCU, AHU, ACU, heat exchanger, valves (K factors / control-valve Cv), strainer, and accessories carry rated/default data (auto by symbol or assigned per placed unit in the inspector, editable, saved in JSON); when connected they report live Δp / pump head & shaft power / flow-vs-rated in the sim readout and inspector. Centrifugal pumps accept a parametric fallback curve **or a user-depicted curve** (points plotted/typed in the inspector curve editor, interpolated, never extrapolated; datasheet-image digitising is a later v2). All formulas in `Formula.md`, all assumptions/defaults in `Assumptions.md`, property dependencies/stale-risk in `Research.md` | ✅ Implemented (`js/equipment.js`) — defaults are typical starting values to verify |
-| Typed quantities/units, fluid definitions, CoolProp / PsychroLib integration | 🔭 Planned — Phase 1 |
+| Typed quantities/units, fluid definitions, CoolProp / PsychroLib integration | ✅ Integrated in Phase 5 (`js/fluids.js`: CoolProp WASM backend with table fallback, PsychroLib moist air — see `Assumptions.md` A49, `THIRD_PARTY_NOTICES.md`) |
 | Engineering component model on the existing graph: typed connections, dependency graph, automatic recalculation, live values; first equipment models (coil, pump, chiller, pipe/duct…) | 🔭 Planned — Phase 2 |
 | Hydraulic/thermal network solver with convergence diagnostics | 🔭 Planned — Phase 3 |
 | Complete HVAC system solving/simulation: multiple circuits, multi-equipment configurations, diagnostics | 🔭 Planned — Phase 4 |
@@ -76,8 +76,9 @@ simulation interfaces can share the same engineering data.
 - **C. Calculation engine** — HVAC loads, psychrometrics, fluid properties,
   heat transfer, pipe/duct pressure losses, pump calculations, equipment
   performance, system energy balances.
-  *Today: only the `PID_CALC` seam in `js/calc.js`. Planned: Phase 1–2
-  models built on CoolProp/PsychroLib properties.*
+  *Today: the `PID_CALC` seam in `js/calc.js`, plus fluid and moist-air
+  properties via CoolProp/PsychroLib (`js/fluids.js`, Phase 5). Planned:
+  Phase 1–2 loads/heat-transfer/equipment-performance models on top.*
 - **D. Network solver** — mass conservation, pressure balance, flow
   distribution, series/parallel equipment, pump operating points, thermal
   network relationships, operating-limit constraints, convergence
@@ -119,7 +120,9 @@ rules) is Phase 1 work.
 
 Established libraries alongside ECF's own calculation engine. These are
 foundations, not substitutes for this project's own engineering models,
-validation, or ECF's own engineering models. None are integrated today.
+validation, or ECF's own engineering models. PsychroLib and CoolProp
+are integrated today (Phase 5, `js/fluids.js`); OpenModelica/Modelica
+remain future work.
 
 - **PsychroLib** — moist-air properties: dry-bulb and wet-bulb temperature,
   relative humidity, humidity ratio, dew-point temperature, enthalpy,
@@ -195,6 +198,8 @@ real HVAC systems: **build → demonstrate → validate → refine → expand**.
 - **Phase 1 — Engineering properties.** PsychroLib and CoolProp
   integration, typed quantities/unit handling, fluid/circuit definitions,
   basic engineering calculations, engineering component properties.
+  *(Properties integration landed in Phase 5 — `js/fluids.js`, A49; the
+  rest remains roadmap.)*
 - **Phase 2 — Connected systems.** Engineering component model on the
   existing element/port/connection graph, typed connections, dependency
   graph, automatic recalculation, live engineering values — with the first
@@ -311,9 +316,10 @@ tested claim.
   selectable Flanged/Threaded/Off — and tee/junction-end losses by
   through-path, Formula.md F17; diameter from the pipe's DN tag, defaulting explicitly to DN50 with a
   warning), animates flow dashes at speed ∝ velocity, and reads out ΣΔp and the
-  selected pipe's v/Re/Δp live as sliders move. Water properties come from a
-  saturated-liquid table (`js/fluids.js`); glycol/brine/refrigerant selections fail
-  explicitly pending CoolProp (Phase 1). This is a Phase 1–2 demonstrator of the
+  selected pipe's v/Re/Δp live as sliders move. Fluid properties come from
+  `js/fluids.js`: CoolProp (vendored WASM) once loaded, with the
+  saturated-liquid water table and Melinder glycol correlations as
+  fallback; selections no backend can serve fail explicitly. This is a Phase 1–2 demonstrator of the
   edit→solve→display loop, **not** the Phase 3 network solver. Anything engineering
   must follow the accountability requirements in `AGENTS.md`.
 
@@ -384,7 +390,7 @@ tools/convert_pfdstudio_iso.py regenerates the ISO symbol import
 js/routing.js      orthogonal pipe routing (PID_ROUTING)
 js/editor.js       SVG canvas editor (PID_EDITOR)
 js/calc.js         engineering-calc helpers (PID_CALC: velocity, Reynolds, Haaland, Darcy-Weisbach)
-js/fluids.js       working-fluid properties (PID_FLUIDS: water table today; glycol etc. await CoolProp)
+js/fluids.js       working-fluid + moist-air properties (PID_FLUIDS: CoolProp WASM backend, table/Melinder fallback, PsychroLib air)
 js/sim.js          live-sim demonstrator core (PID_SIM: single-circuit parametric pipe hydraulics)
 js/equipment.js    engineering component data + evaluation (PID_EQUIPMENT: chiller/pumps/tower/FCU/AHU/ACU/valves/strainer/accessories)
 js/deps.js         dependency engine Phase 1 — property registry (PID_DEPS: classified, validated, statused properties)

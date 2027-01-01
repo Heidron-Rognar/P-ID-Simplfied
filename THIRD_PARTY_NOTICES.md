@@ -3,7 +3,9 @@
 Vendored (self-hosted, no CDN) libraries used by this app, pinned by
 exact source. `public-assets/js/` holds byte-identical mirrors of the
 served copies, locked by the SMALL-07 test in `tests/test-logic.js`.
-Sourcing decision: `Assumptions.md` A49 (Phase 5).
+This notice file is itself mirrored at
+`public-assets/THIRD_PARTY_NOTICES.md` so the deployed site carries
+the license texts. Sourcing decision: `Assumptions.md` A49 (Phase 5).
 
 ## CoolProp — `js/coolprop.js` + `js/coolprop.wasm`
 
@@ -17,8 +19,30 @@ Sourcing decision: `Assumptions.md` A49 (Phase 5).
   carry no JS/WASM assets; the official precompiled build is
   distributed from coolprop.org (SourceForge, 8.2.0 folder:
   `coolprop.wasm` ~10.2 MB + `coolprop.js` ~175 kB).
-- License: MIT (CoolProp Team). Upstream license text:
-  https://github.com/CoolProp/CoolProp/blob/master/LICENSE
+- License: MIT. Full upstream text (CoolProp `LICENSE`, fetched
+  2027-01-01):
+
+> MIT License
+>
+> Copyright (c) 2012-2018 Ian H. Bell and other CoolProp developers
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
 - Citation: Bell, Wronski, Quoilin & Lemort, "The $\mathdefault{\\rmfamily
   CoolProp}$ fluid-property library…", *Industrial & Engineering
   Chemistry Research* 2014, 53 (6), 2498–2508.
@@ -35,11 +59,18 @@ Sourcing decision: `Assumptions.md` A49 (Phase 5).
 
 ## PsychroLib — `js/psychrolib.js`
 
-- File: `psychrolib.js` (51,395 bytes), version **2.5.0**, UMD
+- File: `psychrolib.js` (51,312 bytes), version **2.5.0**, UMD
   (browser global `psychrolib`).
-- Provenance: official source `src/js/psychrolib.js` from
+- Provenance: the verbatim official release-tag file
+  `src/js/psychrolib.js` at tag **2.5.0** (commit `fca789d`) from
   https://github.com/psychrometrics/psychrolib — deliberately NOT the
-  third-party npm `psychrolib` package (A49).
+  third-party npm `psychrolib` package (A49). (QA2 correction: the
+  previously vendored copy was taken from `master` while labelled
+  2.5.0; it differed from the tag file only in three trivial hunks —
+  a `require('./psychrolib.js')` doc comment, a
+  `PSYCHROLIB_TOLERANCE` stub declaration, and a `var HumRatio`
+  declaration — with identical numerics. The tag file is now pinned
+  verbatim for an immutable, reproducible source.)
 - License: MIT, Copyright (c) 2018–2020 The PsychroLib Contributors;
   equation/coefficient copyright (c) 2017 ASHRAE Handbook —
   Fundamentals. Full text as shipped:

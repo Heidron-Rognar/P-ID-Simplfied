@@ -1026,6 +1026,33 @@ null` below the dew-point equation's vapor-pressure validity floor
 air states remain available via CoolProp `state()` embedder paths,
 not the room-air facade.
 
+*QA round 3 note (2027-01-01, external Gemini audit of d21e460,
+§85 locks P10-01…P10-10):* loop pressure and site ambient pressure
+are now explicitly distinct: `pressureKpa` is the LOOP pressure the
+backend saturation guard consumes (cap raised 110 → 2000 kPa ≈
+hydronic practice; the old cap silently refused ordinary
+pressurized loops); Elevation converts to the ISA ambient pressure
+at the site and only SEEDS the pressure field with that value —
+pressures outside the ISA band (≈22.6–107.5 kPa) show '—' for the
+elevation mirror on either side. The table fallback now applies
+the same boiling guard as CoolProp via the NIST Antoine equation
+(errors <0.1 K vs probed HEOS at the locked points, inside the
+shared 0.5 K deadband), so a WASM load failure cannot flip a
+boiling verdict; glycols remain deliberately unguarded on both
+backends (liquid-only correlations/models — the stated loop
+pressure is the caller's truth there, unlike plain-Water HEOS
+vapor answers which are a category error). CoolProp loading is
+first-use only (no idle prefetch of the 6.5 MB WASM), failed loads
+retry throttled at 30 s, and `onCoolpropReady` re-runs the live sim
+when the module lands; the readout names the active backend.
+`state()` now deletes every embind AbstractState object (leaking
+them exhausts WASM memory — externally measured `std::bad_alloc`
+after ~1900 calls), converts the glue's kg/mol `molar_mass` to the
+field's kg/kmol, and nulls homogeneous cp/cv/viscosity/
+conductivity/Prandtl inside the saturation dome. PsychroLib is
+re-pinned to the verbatim 2.5.0 tag file (the previous copy was
+master, mislabelled; numerics identical).
+
 ## A50. Phase 6 direction — OpenModelica importation for long-duration duty studies (2027-01-01)
 
 Owner decision: after Phase 5, add Phase 6 — OpenModelica
