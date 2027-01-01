@@ -34,33 +34,10 @@ bugs.md):
 - If registry state is ever persisted, it needs its own schema
   version (today the registry is fully ephemeral).
 
-## Bugs
+## Semantics by slice
 
-**He-1 audit (2026-12-31, PR #38 pre-merge, Gemini-style repro pass):**
-sync-fuzz oracle clean (2,000 random drawings, 0 bad) but targeted
-hostile probes found: H1 a throwing `symbolId` getter aborted the
-whole sync · H2 throwing `portsFor` dropped an element silently ·
-H3 lone-surrogate uids failed the id codec and vanished · H4
-duplicate ports dropped silently · H5/H8 the refresh signature
-trusted desired state over actual registry state — after an
-external unregister or a mid-apply failure, `refresh()` claimed
-"unchanged" forever and never repaired · H6/H7 hostile array index
-getters aborted the sync. Fix: per-element atomic sync with
-recorded skips, `%uXXXX` codec fallback, safe per-index list
-iteration, signature verified against registry state and
-invalidated on any partial failure. Locks §63. H10 (hostile
-`editor.elements` getter) already degraded to `{ok:false}` by design.
-
-**He-Lite review (Gemini, PR #38):** verdict OK-to-merge as slice 1
-after fixing: prototype-key port labels (`constructor`/`toString`
-hit `Object.prototype` in the role tables — null-prototype now);
-cross-drawing value leak (load A → load B → set value → Undo put
-B's value on A's port — drawing-generation id + clear-on-refresh-
-identity-change now); accepted residuals (values lost on
-delete-then-undo / drawing replacement; ~4.5 ms/refresh at 1,000
-elements; non-canonical hand-written ids now parse to null).
-Locks §64. Gemini reported no user-visible breakage; file load,
-autosave restore, Clear and Undo port counts verified in Chromium.
+Bug registry: [bugs.md](bugs.md) (He-1 hostile-sync
+audit, He-Lite residuals). Slice semantics and QA history follow.
 
 **Slice 2 semantics (2026-12-31, A45/§65):** field properties mirror
 the range-filtered primary inputs (`valuesFor`); provenance is
@@ -73,7 +50,8 @@ still reads DOM inputs until slice 3 flips the read path. One
 defect caught while writing the §65 locks: the refresh fast-path
 verified only property ids, so `setFieldValue` + undo reproduced
 the pre-write signature while the registry still held the undone
-value — fast-path now verifies field values too (A45).
+value — fast-path now verifies field values too (A45). *(Superseded in part by slices 3–4 below: the sim reads the
+registry since §72 and descriptors carry constraints since §73.)*
 
 **Gemini slice-2 QA (PR #39, S2-01…S2-10, all fixed):** out-of-range
 field writes split-brained `el.eng` vs registry (range →

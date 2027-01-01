@@ -40,7 +40,7 @@ in `index.html` (lines 146–157): symbol libraries → `routing.js` →
 | `js/routing.js` (`PID_ROUTING`) | Route geometry: `portWorld`, `routePoints`, `routePointsAtAngle`, `pointsToPath` — polylines are **derived**, never stored | ✅ |
 | `js/editor.js` (`PID_EDITOR`, ~1,760 lines) | Canvas **and** model in one component: elements/connections/texts/dimensions arrays, render, drag tools, port editing, undo snapshots, `toJSON`/`loadJSON`, exports | ❌ (owns the SVG) |
 | `js/calc.js` (`PID_CALC`) | Pure pipe helpers: velocity, Reynolds, Haaland friction, Darcy–Weisbach (`pipePressureDrop`) | ✅ |
-| `js/fluids.js` (`PID_FLUIDS`) | Water saturated-liquid table 0–100 °C, linear interpolation; glycol/brine/refrigerant explicitly unsupported (CoolProp pending). `properties()` returns `{ok, …}` or `{ok:false, error}` | ✅ |
+| `js/fluids.js` (`PID_FLUIDS`) | Water saturated-liquid table 0–100 °C, linear interpolation; glycol supported via Melinder correlations as the rank-100 'tables' fallback backend (A8); brine/refrigerant pending the Phase 5 CoolProp integration (A49). `properties()` returns `{ok, …}` or `{ok:false, error}` | ✅ |
 | `js/equipment.js` (`PID_EQUIPMENT`) | 20 component types with fields/defaults; per-instance merge (`valuesFor`); component evaluation (`evaluateComponent`); pump-curve sources + depiction rules | ✅ |
 | `js/sim.js` (`PID_SIM`, ~900 lines) | Single-circuit hydraulics: `computeConnections`, `evaluateAtFlow`, `detectTopology` (series/theta patterns), `computeSystem` (manual flow + operating-point solve by bisection) | ✅ |
 | `js/app.js` (~760 lines) | Browser shell only: palette, toolbar, inspector, sim bar, file I/O. Builds plain DTOs from editor state, calls `PID_SIM`, renders readouts | ❌ (shell) |
@@ -470,3 +470,20 @@ deep clone, `false`/`''` round-trips). Suite: 167 → 171 passed.
 **Second gap audit (2026-12-31):** a hypothesis-style gap analysis (author had no code access) was probed item by item; detail in the Phase 1 report §11. Real fixes: `RESERVED_IDS` is now a null-prototype map — ids/symbols like `toString` were falsely rejected via prototype-chain lookup (no pollution path existed: `props`/`dependents`/visited were already null-prototype, `isKnownUnit` already own-key checked); `plainDataProblem` gained a 100-level depth limit after a 50,000-deep value threw `RangeError` out of `setValue` instead of returning `{ok:false}`; emptied reverse-index entries are cleaned up on unregister/rewire (retention itself verified zombie-safe: worst case is spurious `stale`, never false `valid`); `getProperty` exposes `valueSource` so default-backed inputs are distinguishable from explicit ones. Verified already-correct (now test-locked): NaN/±Infinity rejected, null-prototype objects accepted, `-0` stored as written (equality treats `-0` ≡ `0`), per-property units fixed at registration so identical-write checks cannot conflate units, rotational conversions exact (1 rps = 2π rad/s — now stated in Formula F18 and test-locked). No persistence exists to migrate or version (registry is ephemeral; `?v=` is script cache-busting) — Phase 3 provenance and any Phase 4 persistence schema are greenfield. Dispatch-budget contract clarified in Assumptions A36 (state is never partially mutated; only notifications drop, always with a diagnostic; consumers re-sync on breach). Regression checks: test-logic §10l (9 checks). Suite: 252 → 261 passed.
 
 **Post-merge triple-check (2026-12-31):** after merging corrective round 2 (PR #29), an adversarial fuzz (~2,900 checks: garbage inputs incl. Symbols into every public API, 600 randomized ops against model invariants, copy-isolation attacks, listener chaos) found one real defect class: error messages concatenating unchecked ids/units threw `TypeError` for Symbol inputs across `convert`/`convertDelta`/`getValueIn`/`registerProperty`/`setValue`/`setStatus`/`resetValue`/`unregisterProperty`/`validateValue`. Fixed by `String(...)`-building those messages (identical output for strings); locked in test-logic §10m (2 checks). All invariants held (valid-derived freshness, constant immutability, copy isolation). Suite: 261 → 263 passed. Detail: Phase 1 report §12.
+
+**Currency addendum (2027-01-01, docs tidy):** the dated addenda above
+stand as history; three present-tense claims in them are now
+superseded. (1) The fluids inventory row read "glycol/brine/
+refrigerant explicitly unsupported" — corrected in place: glycol is
+supported via Melinder tables (A8); brine/refrigerant await Phase 5's
+imported CoolProp backend (A49). (2) "UI display toggle remains
+Phase 4" / "conversion/display switching remains Phase 3/5 work" —
+delivered: registry conversion since Phase 1, app toggle in Phase 4
+slice 4 (A48/§77). (3) The 2026-12-31 "Still open by design" list
+(port-property id scheme, graph ordering/cycles, calculation
+execution, app wiring incl. `clear()` on load and the unit toggle)
+is fully delivered: B0-7 scheme + `loadDrawing` clear in Phase 4
+slice 1 (A44/§62), graph in Phase 2 (`js/graph.js`), scheduler in
+Phase 3 (`js/scheduler.js`), Phase 4 complete through slice 4.
+Phase 5 (CoolProp + PsychroLib imports, A49) and Phase 6
+(OpenModelica importation, A50) are the open roadmap items now.
