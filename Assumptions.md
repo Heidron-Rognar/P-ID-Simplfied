@@ -871,3 +871,30 @@ property returns `{unchanged:true}` with status untouched.
 Behavior-neutral today (harvest always corrected it before any
 consumer); it keeps internal state truthful for pre-harvest
 consumers such as the slice-4 dead-state widget work.
+
+## A48. Phase 4 slice 4 — display unit-system toggle (2027-01-01)
+
+The sim-bar Units select (metric primary, A34) is a display
+preference only, persisted as `pid-display-system` (invalid/absent
+storage reads metric). Canonical storage never changes: scenario
+properties keep their declared units, `el.eng` stays metric, the
+sim computes metric — conversion happens solely at display
+boundaries (sim-bar widgets/readouts, inspector fields and live
+line, pump-curve titles/axis labels, dimension field) through
+`PID_DEPS.convert` (A35), and every write path converts
+display→canonical before touching the registry or `el.eng`.
+Failure-degraded: without the conversion engine, display units
+fall back to canonical labels with raw values (labels never lie).
+Slider ranges convert with the system (flow's imperial max shaved
+inside the canonical 200 m³/h so a dragged-to-max write cannot
+epsilon-refuse the constraint); selects keep canonical option
+values and convert only their labels. The canonical Cv field
+(`gpm/√psi`) displays as Kv (`m³/h/√bar`) in metric mode.
+Dead-state widgets (S3-12, closed here): an error/stale/missing
+scenario blanks its output to `—` in danger color and dims the
+widget, but the widget value is retained — it stays the sim's
+DOM fallback truth and remains editable. Out of scope: text the
+editor renders on canvas (dimension callouts) and DN size
+designations stay canonical — conversion there is editor scope,
+not shell display scope. Metric-mode rendering is the identity
+conversion, byte-identical to pre-toggle output.
