@@ -1,6 +1,6 @@
 # Phase 5 — Engineering (HVAC) calculation modules
 
-**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84), QA round 3 landed 2027-01-01 (§85 — Gemini external-audit fixes P10-01…P10-10), QA round 4 landed 2027-01-01 (§86 — Gemini re-audit fixes P11-01…P11-06); slice 3 decision: INCOMP build swap evaluated against genuine official 8.2.0 artifacts and rejected on evidence — no code change (§87 P12-01); slice 4 landed 2027-01-01 (15 refrigerant registrations, §88 P13-01…P13-06); QA5 audit fixes on PR #48 (§89 P14-01…P14-04); QA6 handoff (full Phase enum P15-01…P15-04 + per-fluid HVAC warnings P15-05/P15-06, §90); PR #48 merged `b5528ec`; Stage B landed 2027-01-01 (real-WASM smoke harness `tests/smoke-wasm.mjs`, §91 P16-01/P16-02); QA7 audit fixes on PR #49 (§92 P17-01…P17-04); QA8 re-audit follow-ups (§93 P18-01…P18-04; suite 758/0).** No HVAC relationships in the engine
+**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84), QA round 3 landed 2027-01-01 (§85 — Gemini external-audit fixes P10-01…P10-10), QA round 4 landed 2027-01-01 (§86 — Gemini re-audit fixes P11-01…P11-06); slice 3 decision: INCOMP build swap evaluated against genuine official 8.2.0 artifacts and rejected on evidence — no code change (§87 P12-01); slice 4 landed 2027-01-01 (15 refrigerant registrations, §88 P13-01…P13-06); QA5 audit fixes on PR #48 (§89 P14-01…P14-04); QA6 handoff (full Phase enum P15-01…P15-04 + per-fluid HVAC warnings P15-05/P15-06, §90); PR #48 merged `b5528ec`; Stage B landed 2027-01-01 (real-WASM smoke harness `tests/smoke-wasm.mjs`, §91 P16-01/P16-02); QA7 audit fixes on PR #49 (§92 P17-01…P17-04); QA8 re-audit follow-ups (§93 P18-01…P18-04); Stage C scoped 2027-01-01 (`STAGE-C-SCOPE.md`, §94 P19-01/P19-02; suite 760/0).** No HVAC relationships in the engine
 core (plan §9) — engineering modules register properties/calculations
 with the Phase 1 registry via the Phase 3 scheduler.
 
@@ -164,6 +164,16 @@ table even on the vapor-side edge (100 °C/1 atm stays
 table-served; rejection only above Tsat+0.5 K) — QA2 trade-off,
 reaffirmed here rather than changed. Fluids tag p5-v9. Suite
 758/0.
+
+**Stage C scoped (2027-01-01; §94 P19-01/P19-02):** multi-loop
+node–branch solver scoped in `STAGE-C-SCOPE.md` (same folder) —
+evidence table of today's pattern-matcher limits, nodal-head
+architecture reusing the existing graph build + `calc.js` +
+bisection helpers, per-circuit fluid states/boundaries, slice
+breakdown C1 (engine core, bit-identical shim) → C2 (multiple
+circuits) → C3 (UI + scheduler + coupling-port stub), non-goals,
+and owner decisions D1–D5 to confirm before C1 builds. No code
+change in the scoping commit.
 
 Watch-outs inherited from Phase 1:
 - Dimension *semantics* are the module's responsibility: distinct
