@@ -898,3 +898,19 @@ editor renders on canvas (dimension callouts) and DN size
 designations stay canonical — conversion there is editor scope,
 not shell display scope. Metric-mode rendering is the identity
 conversion, byte-identical to pre-toggle output.
+
+*Addendum (PR #42 QA S4-01…05, §78):* fail-degrade must cover
+ranges too, not just labels — imperial slider ranges apply only
+when `PID_DEPS.convert` actually works (absent engine boots
+metric, imperial option disabled). Boot seeding captures
+canonical values before any range snapping and registration
+consumes those captures directly, so an imperial boot registers
+exactly 10 m³/h, never a step-snapped 9.9935; output labels are
+seeded from the same pass. The pump-curve table converts like
+the chart (display inputs, canonical saves, unit-aware hint);
+SVG axis/tooltip numbers are display-rounded (6dp doctrine) and
+the Y axis carries its unit. Displayed inspector/dimension
+numbers are likewise 6dp-rounded — storage is unaffected unless
+the field is edited. Dead-state widgets carry a recovery hint:
+a *different* value clears the state; re-submitting the identical
+value intentionally does not (`{unchanged:true}` contract).

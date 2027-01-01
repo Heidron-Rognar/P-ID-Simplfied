@@ -4768,7 +4768,7 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p4-v8/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p4-v9/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/sim\.js\?v=20270101-qa-v3/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
@@ -5225,7 +5225,9 @@ ok(/function dispUnitFor\(canonicalUnit\)/.test(appSrc77) && /function toCanonic
   /adapter\.getScenarioValue\(name, readUnit\)/.test(appSrc77) &&
   /syncScenario\('temperatureC', toCanonicalValue\(\+e\.target\.value, '°C'\)\)/.test(appSrc77) &&
   /syncScenario\('flowM3h', toCanonicalValue\(\+e\.target\.value, 'm³\/h'\)\)/.test(appSrc77) &&
-  /value: toCanonicalValue\(\+\$\('sim-temp'\)\.value, '°C'\)/.test(appSrc77) &&
+  /* S4-02 refresh: seeds are the pre-snap canonical captures. */
+  /bootCanonicalSeeds\.temperatureC != null \? bootCanonicalSeeds\.temperatureC/.test(appSrc77) &&
+  /bootCanonicalSeeds\.flowM3h != null \? bootCanonicalSeeds\.flowM3h/.test(appSrc77) &&
   /scenarioNumber\('temperatureC', toCanonicalValue\(/.test(appSrc77) &&
   /scenarioNumber\('flowM3h', toCanonicalValue\(/.test(appSrc77),
   'every display boundary converts: reflection reads display units, slider writes + registration seeds + sim DOM fallbacks convert to canonical (slice-4 conversion lock)');
@@ -5233,9 +5235,43 @@ ok(/function dsp\(v, canonicalUnit, digits\)/.test(appSrc77) &&
   /dsp\(result\.flowM3h, 'm³\/h', 1\)/.test(appSrc77) && /dsp\(system\.totals\.componentDpPa \/ 1000, 'kPa', 2\)/.test(appSrc77) &&
   /dsp\(engLive\.headM, 'm', 1\)/.test(appSrc77) && /dsp\(op\.flowM3h, 'm³\/h', 2\)/.test(appSrc77) &&
   /data-eng-unit=/.test(appSrc77) && /v = toCanonicalValue\(v, input\.getAttribute\('data-eng-unit'\)/.test(appSrc77) &&
-  /toDisplayValue\(editor\._dimensionValueMm\(dimension\), 'mm'\)/.test(appSrc77) &&
+  /fmtDispVal\(editor\._dimensionValueMm\(dimension\), 'mm'\)/.test(appSrc77) &&
   /\.scenario-dead \{/.test(cssSrc77),
   'readout, inspector live line, eng fields, pump curve and dimension field render in display units; dead-state flag styled (slice-4 surface lock)');
+
+/* §78 PR #42 QA round 1 (S4-01..05): fail-degrade range gating,
+ * exact boot seeding (no step-snap drift, outputs seeded),
+ * pump-curve table conversion + rounded axes with Y unit,
+ * rounded/unit-aware readout + dimension surfaces, strict
+ * parses, dead-state recovery hint. */
+var appSrc78 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(/depsConvertOk\(\) && spec\.ranges\[displaySystem\]/.test(appSrc78) &&
+  /if \(!depsConvertOk\(\)\) displaySystem = 'metric'/.test(appSrc78) &&
+  /impOpt\.disabled = true/.test(appSrc78),
+  'imperial slider ranges are gated on the conversion engine; without it the shell boots metric and disables the option (S4-01 lock)');
+ok(/bootCanonicalSeeds\[name\] = \+el\.value/.test(appSrc78) &&
+  /oEl\.textContent = spec\.format\(\+wEl\.value\)/.test(appSrc78),
+  'boot captures canonical seeds before range snapping and seeds output labels from display values (S4-02 lock)');
+var pumpBack78 = DEPS77.convert(44.028675393024734, 'gpm', 'm³/h');
+ok(pumpBack78.ok && Math.abs(pumpBack78.value - 10) < 1e-9 &&
+  /value="' \+ fmtDispVal\(p\.qM3h, 'm³\/h'\)/.test(appSrc78) &&
+  /Q \(' \+ dispUnitFor\('m³\/h'\) \+ '\)/.test(appSrc78) &&
+  /qM3h: toCanonicalValue\(qDisp70, 'm³\/h'\), hM: toCanonicalValue\(hDisp70, 'm'\)/.test(appSrc78) &&
+  /fmtDispVal\(pcMaxQ, 'm³\/h'\)/.test(appSrc78) &&
+  /fmtDispVal\(pcMaxH, 'm'\) \+ ' ' \+ dispUnitFor\('m'\)/.test(appSrc78) &&
+  /The solver interpolates \(Q ' \+ dispUnitFor\('m³\/h'\)/.test(appSrc78),
+  'pump curve table + hint + SVG axes convert and round like the rest of the surface; save converts back (S4-03 lock)');
+ok(/fmtScenarioVal\(toDisplayValue\(result\.fluid\.temperatureC, '°C'\)\)/.test(appSrc78) &&
+  /fmtScenarioVal\(toDisplayValue\(10, 'mm'\)\)/.test(appSrc78) &&
+  /fmtScenarioVal\(toDisplayValue\(\+editor\.scaleMmPerUnit, 'mm'\)\)/.test(appSrc78) &&
+  /var dvMm = e\.target\.value\.trim\(\) === '' \? NaN : Number\(e\.target\.value\)/.test(appSrc78) &&
+  /dispUnitFor\('mm'\) === 'in' \? 'Enter a positive dimension in inches\.'/.test(appSrc78) &&
+  /fmtDispVal\(engResolved\.values\[f\.key\], f\.unit\)/.test(appSrc78),
+  'readout temperature + scale hints are rounded and unit-aware; dimension parse is strict with a unit-aware alert (S4-04 lock)');
+ok(/fmtScenarioVal\(\+e\.target\.value\)\.toLocaleString\(\)/.test(appSrc78) &&
+  /var cv = Number\(opt\.value\);/.test(appSrc78) &&
+  /Scenario state is not valid — enter a different value to recover\./.test(appSrc78),
+  'flow drag formatting matches reflection; roughness rebuild parses strictly; dead states explain recovery (S4-05 lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

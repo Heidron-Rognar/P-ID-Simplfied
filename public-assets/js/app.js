@@ -347,6 +347,14 @@
   function dsp(v, canonicalUnit, digits) {
     return simFmt(toDisplayValue(v, canonicalUnit), digits) + ' ' + dispUnitFor(canonicalUnit);
   }
+  /* Display-rounded converted value for inputs/labels (S4-03/04):
+   * full-precision conversions (21.62444138605754) never render
+   * raw; non-numbers pass through untouched. Rounding is
+   * display-only (fmtScenarioVal doctrine, S3-12) — canonical
+   * storage is unaffected unless the user edits the field. */
+  function fmtDispVal(v, canonicalUnit) {
+    return (typeof v === 'number' && Number.isFinite(v)) ? fmtScenarioVal(toDisplayValue(v, canonicalUnit)) : v;
+  }
   /* Coalesce bursts (drag pointermove fires onChange per move)
    * into one compute per animation frame instead of per event. */
   var simRefreshQueued = false;
@@ -439,11 +447,11 @@
     var velocities = result.results.filter(function (r) { return !r.skipped; }).map(function (r) { return r.velocityMps; });
     var skipped = result.results.filter(function (r) { return r.skipped; }).length;
     var text = dsp(result.flowM3h, 'm³/h', 1) + ' · ' + result.fluid.fluidId + ' ' +
-      toDisplayValue(result.fluid.temperatureC, '°C') + ' ' + dispUnitFor('°C') +
+      fmtScenarioVal(toDisplayValue(result.fluid.temperatureC, '°C')) + ' ' + dispUnitFor('°C') +
       ' · ΣΔp ' + dsp(result.totalPressureDropPa / 1000, 'kPa', 2) + ' over ' + result.computedCount +
       ' pipe(s)' + (velocities.length ? ' · v ' + simFmt(toDisplayValue(Math.min.apply(null, velocities), 'm/s'), 2) + '–' +
         simFmt(toDisplayValue(Math.max.apply(null, velocities), 'm/s'), 2) + ' ' + dispUnitFor('m/s') : '') +
-      (scaleDefault ? ' · route length at default 10 mm/unit (calibrate with a dimension)' : '');
+      (scaleDefault ? ' · route length at default ' + fmtScenarioVal(toDisplayValue(10, 'mm')) + ' ' + dispUnitFor('mm') + '/unit (calibrate with a dimension)' : '');
     var selected = result.results.filter(function (r) { return r.id === editor.selectedConnId && !r.skipped; })[0];
     if (selected) {
       text += ' · selected ' + selected.id + ': DN' + selected.diameterMm + (selected.estimatedDiameter ? '*' : '') +
@@ -569,10 +577,16 @@
        * truth and stays editable, so typing recovers the sync. */
       if (outEl) { outEl.textContent = '—'; outEl.classList.add('scenario-dead'); }
       if (widgetEl) widgetEl.classList.add('scenario-dead');
+      /* Recovery hint (S4-05): a changed value clears the dead
+       * state; re-submitting the identical value does not (deps
+       * {unchanged:true} contract) — say so where users look. */
+      var deadTitle = 'Scenario state is not valid — enter a different value to recover.';
+      if (widgetEl) widgetEl.title = deadTitle;
+      if (outEl) outEl.title = deadTitle;
       return;
     }
-    if (outEl) outEl.classList.remove('scenario-dead');
-    if (widgetEl) widgetEl.classList.remove('scenario-dead');
+    if (outEl) { outEl.classList.remove('scenario-dead'); if (outEl.title === 'Scenario state is not valid — enter a different value to recover.') outEl.title = ''; }
+    if (widgetEl) { widgetEl.classList.remove('scenario-dead'); if (widgetEl.title === 'Scenario state is not valid — enter a different value to recover.') widgetEl.title = ''; }
     var el = widgetEl;
     if (el) {
       var sv = String(v);
@@ -610,14 +624,17 @@
       if (!spec.ranges) return;
       var el = $(spec.widget);
       if (!el) return;
-      var rg = spec.ranges[displaySystem] || spec.ranges.metric;
+      /* S4-01: imperial ranges only when conversion actually
+       * works — otherwise canonical ranges/labels stay honest
+       * (32..194 with °C labels would clamp and refuse silently). */
+      var rg = (depsConvertOk() && spec.ranges[displaySystem]) ? spec.ranges[displaySystem] : spec.ranges.metric;
       el.min = rg.min; el.max = rg.max; el.step = rg.step;
     });
     var rough = $('sim-rough');
     if (rough && rough.options) {
       for (var i = 0; i < rough.options.length; i++) {
         var opt = rough.options[i];
-        var cv = parseFloat(opt.value);
+        var cv = Number(opt.value);
         if (!Number.isFinite(cv)) continue;
         var prefix = (opt.textContent || '').split('·')[0].replace(/\s+$/, '');
         opt.textContent = prefix + ' · ' + fmtScenarioVal(toDisplayValue(cv, 'mm')) + ' ' + dispUnitFor('mm');
@@ -628,18 +645,39 @@
    * defaults. Capture them as canonical, apply the persisted
    * system's ranges, then re-express the values for display —
    * all before scenario registration below reads the widgets. */
+  /* S4-02: canonical boot seeds captured BEFORE range snapping —
+   * registration below consumes these exact values, never the
+   * step-snapped slider readings (10 m³/h must not drift to
+   * 9.9935 via a 44 gpm snap). */
+  var bootCanonicalSeeds = {};
   (function seedWidgetsForDisplay() {
+    if (!depsConvertOk()) displaySystem = 'metric'; /* S4-01: no engine, no imperial */
     var seeds = [];
     Object.keys(SCENARIO_WIDGETS).forEach(function (name) {
       var spec = SCENARIO_WIDGETS[name];
       if (!spec.ranges || !spec.unit) return;
       var el = $(spec.widget);
-      if (el) seeds.push({ el: el, canonical: +el.value, unit: spec.unit });
+      if (el) {
+        seeds.push({ el: el, canonical: +el.value, unit: spec.unit });
+        bootCanonicalSeeds[name] = +el.value;
+      }
     });
     applyWidgetRanges();
     seeds.forEach(function (s) { s.el.value = toDisplayValue(s.canonical, s.unit); });
+    /* Output labels follow the seeded display values immediately
+     * (no stale metric text beside an imperial slider). */
+    Object.keys(SCENARIO_WIDGETS).forEach(function (name) {
+      var spec = SCENARIO_WIDGETS[name];
+      if (!spec.output || !spec.format) return;
+      var wEl = $(spec.widget), oEl = $(spec.output);
+      if (wEl && oEl) oEl.textContent = spec.format(+wEl.value);
+    });
     var unitsSel = $('sim-units');
-    if (unitsSel) unitsSel.value = displaySystem;
+    if (unitsSel) {
+      unitsSel.value = displaySystem;
+      var impOpt = unitsSel.querySelector ? unitsSel.querySelector('option[value="imperial"]') : null;
+      if (impOpt && !depsConvertOk()) impOpt.disabled = true;
+    }
   })();
   if (adapter && adapter.registerScenarios) {
     try {
@@ -651,11 +689,13 @@
       adapter.registerScenarios([
         { name: 'fluidId', label: 'Working fluid', value: $('sim-fluid').value,
           constraints: { enum: ['water', 'ethylene-glycol', 'propylene-glycol', 'brine', 'refrigerant'] } },
-        { name: 'temperatureC', label: 'Fluid temperature', unit: '°C', value: toCanonicalValue(+$('sim-temp').value, '°C'),
+        { name: 'temperatureC', label: 'Fluid temperature', unit: '°C',
+          value: bootCanonicalSeeds.temperatureC != null ? bootCanonicalSeeds.temperatureC : toCanonicalValue(+$('sim-temp').value, '°C'),
           constraints: { min: 0, max: 90 } },
         { name: 'glycolVolPct', label: 'Glycol concentration', unit: 'vol%', value: $('sim-glycol') ? +$('sim-glycol').value : 30,
           constraints: { min: 0, max: 60 } },
-        { name: 'flowM3h', label: 'Volumetric flow', unit: 'm³/h', value: toCanonicalValue(+$('sim-flow').value, 'm³/h'),
+        { name: 'flowM3h', label: 'Volumetric flow', unit: 'm³/h',
+          value: bootCanonicalSeeds.flowM3h != null ? bootCanonicalSeeds.flowM3h : toCanonicalValue(+$('sim-flow').value, 'm³/h'),
           constraints: { min: 0, max: 200 } },
         { name: 'roughnessMm', label: 'Pipe roughness', unit: 'mm', value: +$('sim-rough').value,
           constraints: { gte: 0 } },
@@ -692,7 +732,7 @@
     syncScenario('temperatureC', toCanonicalValue(+e.target.value, '°C')); refreshLiveSim();
   });
   $('sim-flow').addEventListener('input', function (e) {
-    $('sim-flow-out').textContent = (+e.target.value).toLocaleString() + ' ' + dispUnitFor('m³/h');
+    $('sim-flow-out').textContent = fmtScenarioVal(+e.target.value).toLocaleString() + ' ' + dispUnitFor('m³/h');
     syncScenario('flowM3h', toCanonicalValue(+e.target.value, 'm³/h')); refreshLiveSim();
   });
   if ($('sim-units')) $('sim-units').addEventListener('change', function (e) {
@@ -760,14 +800,17 @@
       var dimension = editor.getDimension(editor.selectedDimensionId);
       if (!dimension) { box.innerHTML = '<h3>Dimension</h3><p class="hint">This dimension is no longer available.</p>'; return; }
       var scaleHint = Number.isFinite(+editor.scaleMmPerUnit) && +editor.scaleMmPerUnit > 0
-        ? 'Drawing scale: 1 canvas unit = ' + editor.scaleMmPerUnit + ' mm. ' + (dimension.valueOverride === false ? 'This value follows the scale.' : 'This value is a manual override.')
+        ? 'Drawing scale: 1 canvas unit = ' + fmtScenarioVal(toDisplayValue(+editor.scaleMmPerUnit, 'mm')) + ' ' + dispUnitFor('mm') + '. ' + (dimension.valueOverride === false ? 'This value follows the scale.' : 'This value is a manual override.')
         : 'No drawing scale is set. The first dimension calibrates it.';
       box.innerHTML = '<h3>Dimension</h3><p class="hint">' + scaleHint + ' Double-click the canvas value to edit it; anchored endpoints follow their objects.</p>' +
-        '<label>Value (' + dispUnitFor('mm') + ') <input id="insp-dimension-mm" type="number" min="0.01" step="any" value="' + toDisplayValue(editor._dimensionValueMm(dimension), 'mm') + '"></label>' +
+        '<label>Value (' + dispUnitFor('mm') + ') <input id="insp-dimension-mm" type="number" min="0.01" step="any" value="' + fmtDispVal(editor._dimensionValueMm(dimension), 'mm') + '"></label>' +
         '<button id="insp-delete-dimension" class="danger">Delete dimension</button>';
       $('insp-dimension-mm').addEventListener('change', function (e) {
-        if (!editor.updateDimension(dimension.id, { valueMm: String(toCanonicalValue(+e.target.value, 'mm')) })) {
-          alert('Enter a positive dimension in millimetres.'); renderInspector();
+        /* Strict parse (P4-03): '' -> NaN, never 0; display ->
+         * canonical before the editor sees the value (S4-04). */
+        var dvMm = e.target.value.trim() === '' ? NaN : Number(e.target.value);
+        if (!editor.updateDimension(dimension.id, { valueMm: String(toCanonicalValue(dvMm, 'mm')) })) {
+          alert(dispUnitFor('mm') === 'in' ? 'Enter a positive dimension in inches.' : 'Enter a positive dimension in millimetres.'); renderInspector();
         }
       });
       $('insp-delete-dimension').onclick = function () { editor.removeDimension(dimension.id); };
@@ -855,7 +898,7 @@
         var poly = pcPoints.length >= 2 ? '<polyline id="insp-pump-curve-line" class="pump-curve-line" points="' +
           pcPoints.map(function (p) { return pcX(p.qM3h).toFixed(1) + ',' + pcY(p.hM).toFixed(1); }).join(' ') + '"/>' : '';
         var dots = pcPoints.map(function (p, i) {
-          return '<circle class="pump-curve-point" data-idx="' + i + '" cx="' + pcX(p.qM3h) + '" cy="' + pcY(p.hM) + '" r="4.5"><title>Q=' + toDisplayValue(p.qM3h, 'm³/h') + ' ' + dispUnitFor('m³/h') + ' · H=' + toDisplayValue(p.hM, 'm') + ' ' + dispUnitFor('m') + '</title></circle>';
+          return '<circle class="pump-curve-point" data-idx="' + i + '" cx="' + pcX(p.qM3h) + '" cy="' + pcY(p.hM) + '" r="4.5"><title>Q=' + fmtDispVal(p.qM3h, 'm³/h') + ' ' + dispUnitFor('m³/h') + ' · H=' + fmtDispVal(p.hM, 'm') + ' ' + dispUnitFor('m') + '</title></circle>';
         }).join('');
         var opMark = '';
         var opQ = null, opH = null;
@@ -874,13 +917,13 @@
         }
         pcSvg = '<svg id="insp-pump-curve-svg" class="pump-curve-svg" viewBox="0 0 260 150" data-qmax="' + pcMaxQ + '" data-hmax="' + pcMaxH + '" role="img" aria-label="Depicted pump curve editor">' + grid +
           '<rect class="pump-curve-frame" x="' + PC.l + '" y="' + PC.t + '" width="' + PC.w + '" height="' + PC.h + '"/>' + poly + dots + opMark +
-          '<text x="' + (PC.l + PC.w) + '" y="' + (PC.t + PC.h + 14) + '" text-anchor="end">' + toDisplayValue(pcMaxQ, 'm³/h') + ' ' + dispUnitFor('m³/h') + '</text>' +
-          '<text x="' + (PC.l - 3) + '" y="' + (PC.t + 8) + '" text-anchor="end">' + toDisplayValue(pcMaxH, 'm') + '</text>' +
+          '<text x="' + (PC.l + PC.w) + '" y="' + (PC.t + PC.h + 14) + '" text-anchor="end">' + fmtDispVal(pcMaxQ, 'm³/h') + ' ' + dispUnitFor('m³/h') + '</text>' +
+          '<text x="' + (PC.l - 3) + '" y="' + (PC.t + 8) + '" text-anchor="end">' + fmtDispVal(pcMaxH, 'm') + ' ' + dispUnitFor('m') + '</text>' +
           '<text x="' + (PC.l - 3) + '" y="' + (PC.t + PC.h) + '" text-anchor="end">0</text></svg>';
       }
       var pcRows = pcPoints.map(function (p, i) {
-        return '<div class="pump-curve-row"><label>Q <input class="pump-curve-q" type="number" step="any" data-idx="' + i + '" value="' + p.qM3h + '"></label>' +
-          '<label>H <input class="pump-curve-h" type="number" step="any" data-idx="' + i + '" value="' + p.hM + '"></label>' +
+        return '<div class="pump-curve-row"><label>Q (' + dispUnitFor('m³/h') + ') <input class="pump-curve-q" type="number" step="any" data-idx="' + i + '" value="' + fmtDispVal(p.qM3h, 'm³/h') + '"></label>' +
+          '<label>H (' + dispUnitFor('m') + ') <input class="pump-curve-h" type="number" step="any" data-idx="' + i + '" value="' + fmtDispVal(p.hM, 'm') + '"></label>' +
           '<button type="button" class="pump-curve-del" data-idx="' + i + '" aria-label="Delete curve point">×</button></div>';
       }).join('');
       pumpCurveEditor = '<label>Pump curve source<select id="insp-pump-source">' +
@@ -890,7 +933,7 @@
         (pcSource === 'parametric' ? '<p class="hint">No datasheet curve? The rated-point fields above define the fallback curve. Switch to “My depicted curve” to plot your own.</p>' : '') +
         (pcSource === 'none' ? '<p class="hint">No pump curve: this pump cannot solve an operating point. Manual flow still applies.</p>' : '') +
         (pcSource === 'points' ? '<label>Curve label (speed / trim as depicted)<input id="insp-pump-curve-label" type="text" placeholder="e.g. 2900 rpm · trim 200 mm" value="' + escapeHtml(pcValues.curveLabel || '') + '"></label>' +
-          '<p class="hint">Click the chart to add a point, drag points to adjust, × deletes. Table and chart are the same data. The solver interpolates (Q m³/h, H m) and never extrapolates beyond your points.</p>' +
+          '<p class="hint">Click the chart to add a point, drag points to adjust, × deletes. Table and chart are the same data. The solver interpolates (Q ' + dispUnitFor('m³/h') + ', H ' + dispUnitFor('m') + ') and never extrapolates beyond your points.</p>' +
           pcSvg + pcRows +
           '<div class="row"><button id="insp-pump-curve-add" type="button">+ Add point</button></div>' : '');
     }
@@ -919,7 +962,7 @@
        * unit rides along (data-eng-unit) so the change handler
        * converts back before any write path sees the number. */
       return '<label>' + escapeHtml(f.label) + ' (' + dispUnitFor(f.unit) + ')<input class="insp-eng-field" type="number" step="any" data-eng-key="' + f.key +
-        '" data-eng-unit="' + escapeHtml(f.unit || '') + '" value="' + toDisplayValue(engResolved.values[f.key], f.unit) + '">' + prov + '</label>';
+        '" data-eng-unit="' + escapeHtml(f.unit || '') + '" value="' + fmtDispVal(engResolved.values[f.key], f.unit) + '">' + prov + '</label>';
     }).join('') : '<p class="hint">No component data for this symbol yet — assign a type above to inspect live Δp/head/power when connected.</p>';
     var engEditor = '<section class="eng-editor"><h4>Engineering data</h4>' +
       '<label>Component type<select id="insp-eng-type">' + engTypeOptions + '</select></label>' +
@@ -1058,8 +1101,12 @@
              * '' -> NaN (refused below), trailing junk -> NaN. */
             var qRaw70 = row.querySelector('.pump-curve-q').value;
             var hRaw70 = row.querySelector('.pump-curve-h').value;
-            pts[idx] = { qM3h: qRaw70.trim() === '' ? NaN : Number(qRaw70), hM: hRaw70.trim() === '' ? NaN : Number(hRaw70) };
-            if (!Number.isFinite(pts[idx].qM3h) || !Number.isFinite(pts[idx].hM)) { renderInspector(); return; }
+            var qDisp70 = qRaw70.trim() === '' ? NaN : Number(qRaw70);
+            var hDisp70 = hRaw70.trim() === '' ? NaN : Number(hRaw70);
+            if (!Number.isFinite(qDisp70) || !Number.isFinite(hDisp70)) { renderInspector(); return; }
+            /* Table inputs are display-valued (S4-03): canonical
+             * curve points only ever store m³/h + m. */
+            pts[idx] = { qM3h: toCanonicalValue(qDisp70, 'm³/h'), hM: toCanonicalValue(hDisp70, 'm') };
             pcSavePoints(pts);
           });
         });

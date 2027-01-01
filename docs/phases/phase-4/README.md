@@ -193,7 +193,9 @@ color, widget dimmed) with values retained as DOM fallback truth
 (S3-12 closed). Canvas-rendered dimension text and DN
 designations stay canonical — editor scope, documented in A48.
 Metric-mode output is the identity conversion, byte-identical to
-pre-toggle rendering.
+pre-toggle rendering. PR #42 QA (S4-01…05, §78) closed the fail-degrade range gate,
+exact boot seeding, pump-table conversion, rounded/unit-aware
+surfaces, and strict parses.
 
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.
