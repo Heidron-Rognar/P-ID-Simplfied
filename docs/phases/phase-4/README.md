@@ -195,7 +195,9 @@ designations stay canonical — editor scope, documented in A48.
 Metric-mode output is the identity conversion, byte-identical to
 pre-toggle rendering. PR #42 QA (S4-01…05, §78) closed the fail-degrade range gate,
 exact boot seeding, pump-table conversion, rounded/unit-aware
-surfaces, and strict parses.
+surfaces, and strict parses. Round-2 QA approved; the unit-aware dimension
+min + toggle re-guard landed before merge (§79), remaining nits
+accepted as documented-negligible.
 
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

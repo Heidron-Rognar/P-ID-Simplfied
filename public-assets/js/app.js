@@ -737,6 +737,10 @@
   });
   if ($('sim-units')) $('sim-units').addEventListener('change', function (e) {
     displaySystem = e.target.value === 'imperial' ? 'imperial' : 'metric';
+    /* Defense in depth (round-2 nit): never imperial without the
+     * conversion engine, even if the option is somehow enabled. */
+    if (!depsConvertOk()) displaySystem = 'metric';
+    e.target.value = displaySystem;
     try { localStorage.setItem('pid-display-system', displaySystem); } catch (ignore) { /* storage is optional */ }
     applyWidgetRanges();
     Object.keys(SCENARIO_WIDGETS).forEach(reflectScenario);
@@ -803,7 +807,7 @@
         ? 'Drawing scale: 1 canvas unit = ' + fmtScenarioVal(toDisplayValue(+editor.scaleMmPerUnit, 'mm')) + ' ' + dispUnitFor('mm') + '. ' + (dimension.valueOverride === false ? 'This value follows the scale.' : 'This value is a manual override.')
         : 'No drawing scale is set. The first dimension calibrates it.';
       box.innerHTML = '<h3>Dimension</h3><p class="hint">' + scaleHint + ' Double-click the canvas value to edit it; anchored endpoints follow their objects.</p>' +
-        '<label>Value (' + dispUnitFor('mm') + ') <input id="insp-dimension-mm" type="number" min="0.01" step="any" value="' + fmtDispVal(editor._dimensionValueMm(dimension), 'mm') + '"></label>' +
+        '<label>Value (' + dispUnitFor('mm') + ') <input id="insp-dimension-mm" type="number" min="' + toDisplayValue(0.01, 'mm') + '" step="any" value="' + fmtDispVal(editor._dimensionValueMm(dimension), 'mm') + '"></label>' +
         '<button id="insp-delete-dimension" class="danger">Delete dimension</button>';
       $('insp-dimension-mm').addEventListener('change', function (e) {
         /* Strict parse (P4-03): '' -> NaN, never 0; display ->

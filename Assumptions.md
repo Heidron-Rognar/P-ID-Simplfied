@@ -913,4 +913,11 @@ the Y axis carries its unit. Displayed inspector/dimension
 numbers are likewise 6dp-rounded — storage is unaffected unless
 the field is edited. Dead-state widgets carry a recovery hint:
 a *different* value clears the state; re-submitting the identical
-value intentionally does not (`{unchanged:true}` contract).
+value intentionally does not (`{unchanged:true}` contract). Round-2 QA approved (316deda); its remaining nits are accepted:
+the boot output label shows the step-snapped slider reading
+(cosmetic, self-heals at next reflect/drag) while registration
+holds the exact canonical seed, and 6dp display rounding can
+drift an unedited paired input by ~1e-7 on re-save — both below
+any engineering significance. The dimension input's `min` is
+unit-aware (0.01 mm expressed in the display unit) and the
+toggle re-guards on engine availability.

@@ -4768,7 +4768,7 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p4-v9/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p4-v10/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/sim\.js\?v=20270101-qa-v3/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
@@ -5272,6 +5272,20 @@ ok(/fmtScenarioVal\(\+e\.target\.value\)\.toLocaleString\(\)/.test(appSrc78) &&
   /var cv = Number\(opt\.value\);/.test(appSrc78) &&
   /Scenario state is not valid — enter a different value to recover\./.test(appSrc78),
   'flow drag formatting matches reflection; roughness rebuild parses strictly; dead states explain recovery (S4-05 lock)');
+
+/* §79 PR #42 QA round-2 approved nits (316deda): dimension input
+ * min is unit-aware (0.01 in would block valid sub-0.01 in
+ * dimensions); the Units toggle re-checks the conversion engine
+ * (defense in depth behind the disabled option). The remaining
+ * nits — boot label vs exact seed cosmetic diff and ~1e-7 6dp
+ * round-trip drift on unedited paired inputs — are accepted as
+ * documented-negligible (display rounding doctrine). */
+var appSrc79 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+var dimMin79 = DEPS77.convert(0.01, 'mm', 'in');
+ok(dimMin79.ok && dimMin79.value > 0 && dimMin79.value < 0.01 &&
+  /min="' \+ toDisplayValue\(0\.01, 'mm'\) \+ '"/.test(appSrc79) &&
+  /if \(!depsConvertOk\(\)\) displaySystem = 'metric';\s*\n\s*e\.target\.value = displaySystem;/.test(appSrc79),
+  'dimension min converts with the display system; toggle re-guards on the conversion engine (round-2 nit lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
