@@ -263,6 +263,7 @@ body.has-selection .inspector-panel { display: flex; }
 #inspector button.danger { color: var(--danger); border-color: #d7a994; border-color: color-mix(in srgb, var(--danger) 50%, var(--panel)); background: #f8e9dd; background: color-mix(in srgb, var(--danger) 8%, var(--panel)); } /* danger surface tints from the theme (UI-02) */
 #inspector button.danger:hover { background: #f1d5c5; background: color-mix(in srgb, var(--danger) 15%, var(--panel)); }
 .connector-editor, .eng-editor { margin: 12px 0; padding: 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; }
+.eng-prov { display: block; font-size: 10.5px; color: var(--muted); margin-top: 2px; } /* registry provenance chip (Phase 4 slice 2) */
 .eng-live { color: var(--accent) !important; font-weight: 700; }
 .pump-curve-svg { width: 100%; height: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; touch-action: none; }
 .pump-curve-svg text { font-size: 9px; fill: var(--muted); }

@@ -634,3 +634,99 @@ topology is unchanged. Locks §64.
 A-entry here (and the matching F-entry in `Formula.md`) in the same commit,
 with new defaults/assumptions flagged above for user verification.
 See `AGENTS.md` §4.*
+
+## A45. Phase 4 slice 2 — element field properties, inspector write-through, scenario inputs (2026-12-31)
+
+- One 'input' property per numeric engineering field of each
+  element's resolved equipment type: id `el:<uid>:<fieldKey>`,
+  dataType 'number', unit from the equipment field when the engine
+  unit registry knows it (unknown units register unit-less; the
+  declared unit stays in the description), defaultValue = type
+  default, value seeded when a valid stored override exists.
+  Descriptors come from the shell's fieldsFor callback built on
+  `PID_EQUIPMENT.valuesFor` + `valueInRange` — the same
+  range-filtered effective values the sim consumes. `el.eng` may
+  still hold out-of-range stored values that valuesFor ignores
+  (pre-existing behavior, unchanged).
+- Provenance: 'user' when the property holds a value differing from
+  its defaultValue, else 'default' (a reset-to-default counts as
+  'default' even though hasValue is then set). The inspector shows
+  provenance + non-valid status per field when the adapter is live.
+- Inspector edits write through `adapter.setFieldValue`: finite-only
+  validation, one `pushUndo()` checkpoint, `el.eng` and the registry
+  property move together, registry refusal rolls `el.eng` back. Any
+  refusal falls back to the legacy direct `el.eng` write, so UI
+  behavior is identical with or without the engine. No constraints
+  are registered this slice (range policing stays in valuesFor/sim
+  reads) and no scheduler run is triggered (no calculations consume
+  fields yet; deps-level staleness on setValue covers future
+  dependents).
+- Undo/redo restores field values: refresh re-syncs fields from
+  `el.eng` (setValue or reset-to-default), closing the A44-addendum
+  residual for fields. Port values still re-register empty after
+  undo across a replacement (unchanged residual). The unchanged
+  fast-path verifies field VALUES against registry state, not just
+  ids: setFieldValue and legacy `el.eng` writes move values outside
+  refresh, and a signature armed before such a write would
+  otherwise mask the drift after undo (caught by the §65 locks
+  during slice-2 development).
+- Scenario inputs (B0-5): sim-bar state registered as
+  `scenario:<name>` inputs (fluidId, temperatureC, glycolVolPct,
+  flowM3h, roughnessMm, bendK, mode; minorK is a hardcoded 0 with
+  no UI input and is not registered). App-level: preserved across
+  loadDrawing clears (re-registered with values), never persisted
+  to drawing JSON, never swept by refresh. refreshLiveSim still
+  reads the DOM inputs this slice; the registry read-flip is
+  slice 3. Locks §65.
+
+*Addendum (Gemini slice-2 QA, PR #39, S2-01…S2-10):* field
+descriptors may carry `range:[lo,hi]` (the shell passes
+`PID_EQUIPMENT.FIELD_RANGES`); it registers as engine constraints
+`{gte,lte}` (infinite bounds omitted) and `setFieldValue`
+pre-validates against the registered constraints. Refusals carry
+codes: `'value'` (non-finite, out-of-range, prototype-polluting
+keys `__proto__`/`constructor`/`prototype`) — the shell must NOT
+write those through its legacy fallback, or `el.eng` would persist
+poisons the registry/sim ignore; `'shape'` (structural) keeps the
+legacy fallback. All setFieldValue validation runs BEFORE the undo
+checkpoint; late failures roll back both the write (including a
+newly created `el.eng`) and the checkpoint — a refused edit
+consumes no undo step. Scenario writes are type-stable: typed
+scenarios refuse incompatible types instead of re-registering
+(which stranded dependents/subscribers), and preserved scenario
+state commits only on success (registerScenarios/setScenarioValue),
+so refusals never resurrect at load. Identical re-registration is
+a no-op. defaultValue/constraint changes alone now re-register
+fields. `createAdapter` tolerates hostile opts (throwing
+Proxies/getters degrade to defaults). Locks §66.
+
+*Addendum 2 (PR #39 review, PR39-01…04):* adapter write paths are
+throw-safe against sabotaged registry methods — `setValue` throws
+roll back like refusals, and `registerOneScenario` never throws
+(state restore rides the existing false path). Checkpoint rollback
+handles the editor's 60-entry undo cap (head saved/restored around
+push+shift) and restores the redo stack. The refresh signature
+encodes field `defaultValue` unconditionally, and the fast-path
+verifies `defaultValue` + constraints against registry state, so
+external drift in either is repaired. Locks §67.
+
+*Addendum 3 (PR #39 final review Lows):* scenario value-only updates
+write in place via `setValue` — a live property is never
+unregistered for a value change; metadata-changing re-registration
+failures best-effort restore the prior property and always restore
+preserved state. Undo/redo stack captures are independent (one
+hostile getter cannot disable the other), the redo snapshot is
+copied, and cap-60 rollback verifies push identity by stack-top
+before treating same-length as push+shift. Hostile
+null/undefined registry results guard every adapter write path.
+Locks §68.
+
+*Addendum 4 (PR #39 final review round 2):* a throwing
+`registerProperty` in scenario (re-)registration enters the same
+restore path as a refusal — the prior live property is restored
+immediately, not just at next load. Cap-60 checkpoint rollback
+detects push+shift by head OR top identity (duplicate-top
+snapshots are not no-ops). `applyModel` guards null/undefined
+registry results on all four write sites, completing Addendum 3's
+"every adapter write path" claim — a hostile null records a
+per-item skip and the sync continues. Locks §69.

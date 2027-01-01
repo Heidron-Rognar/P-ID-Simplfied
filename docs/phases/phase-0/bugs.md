@@ -28,7 +28,9 @@ each was fixed. Read before touching editor duplicate/undo/load paths.
   shell, not saved JSON, so they cannot be registered properties yet.
   Needs the Phase 4 decision (adapter supplies them per run until then).
   *Update (Phase 4 slice 1, A44): the `scenario:<name>` id namespace
-  is defined; registering the inputs lands in a later slice.*
+  is defined. **Resolved (Phase 4 slice 2, A45/§65):** sim-bar inputs
+  register as scenario properties through the adapter and survive
+  drawing loads; the sim read path flips in slice 3.*
 - **B0-6 Element ids repeat across drawings.** `el1`, … recur per
   drawing. Registry side exists (`clear()`); drawing-load wiring is
   Phase 4 — load **must** clear, never just mark stale.

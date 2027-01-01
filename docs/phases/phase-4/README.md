@@ -1,12 +1,13 @@
 # Phase 4 — App wiring
 
-**Status: in progress — slice 1 landed (2026-12-31, A44/§62).**
+**Status: in progress — slice 2 landed (2026-12-31, A45/§65).**
 `js/adapter.js` owns one registry+scheduler per drawing: port/element/
 scenario id scheme defined (B0-7), `loadDrawing()` clears on every
 load path (B0-6), diff-based `refresh()` on edits/undo restores.
-Remaining slices: inspector edits through registry write paths
-(+ provenance/status display), sim reads from the registry,
-sim-bar scenario-input registration (B0-5), metric/imperial UI
+Slice 2 added element field properties with provenance, inspector
+write-through (`setFieldValue`, legacy fallback), and sim-bar
+scenario registration (B0-5; values survive drawing loads).
+Remaining slices: sim reads from the registry, metric/imperial UI
 toggle.
 
 Scope (per `DEPENDENCY_ENGINE_PLAN.md` + Phase 0 §6.4): one registry
@@ -55,6 +56,37 @@ delete-then-undo / drawing replacement; ~4.5 ms/refresh at 1,000
 elements; non-canonical hand-written ids now parse to null).
 Locks §64. Gemini reported no user-visible breakage; file load,
 autosave restore, Clear and Undo port counts verified in Chromium.
+
+**Slice 2 semantics (2026-12-31, A45/§65):** field properties mirror
+the range-filtered primary inputs (`valuesFor`); provenance is
+value-vs-default, not storage presence. No registry constraints yet
+and no scheduler runs on field writes (no calcs consume fields);
+undo now restores field values via `el.eng` resync while port
+values still re-register empty (A44 residual stands for ports).
+Scenario inputs are app-level and survive drawing loads; the sim
+still reads DOM inputs until slice 3 flips the read path. One
+defect caught while writing the §65 locks: the refresh fast-path
+verified only property ids, so `setFieldValue` + undo reproduced
+the pre-write signature while the registry still held the undone
+value — fast-path now verifies field values too (A45).
+
+**Gemini slice-2 QA (PR #39, S2-01…S2-10, all fixed):** out-of-range
+field writes split-brained `el.eng` vs registry (range →
+constraints + `'value'` refusal codes the app fallback honors);
+`createAdapter(throwProxy)` threw; refused `setFieldValue` leaked
+undo checkpoints and empty `el.eng`; scenario type-drift
+re-registered typed properties (stranding dependents) and refused
+scenario writes mutated preserved state (resurrecting at load);
+`__proto__` field keys diverged; defaultValue-only changes didn't
+re-register; CSS cache unpinned. Fixes + locks §66. Carried
+Phase-3 items: QA-01 (sim throwProxy params) and QA-07 (`traceFor`
+after calc replace) remain open — separate follow-ups, not
+slice-2 regressions. QA-03a/b verified already fixed (scheduler
+running-guard refuses mid-run registration changes). PR #39
+review follow-ups PR39-01…04 (throw-safe write paths, cap-60
+checkpoint rollback, signature completeness) fixed same PR, locks
+§67; QA-08 test hygiene (cwd-independent SMALL-07, adapter/
+scheduler mirror coverage) fixed with §67.
 
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.
