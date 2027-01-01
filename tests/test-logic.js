@@ -4772,7 +4772,7 @@ var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
 ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v7/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v2/.test(idx70) &&
-  /js\/sim\.js\?v=20270101-p5-v1/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
+  /js\/sim\.js\?v=20270101-p5-v2/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
   !/parseFloat\(row\.querySelector/.test(appSrc70),
@@ -5760,9 +5760,9 @@ ok(/constraints: \{ min: 10, max: 2000 \}/.test(appSrc85) &&
   FLUIDS.elevationFromPressurePa(2000000).ok === false,
   'loop-pressure cap is 2000 kPa (widget, registry, ranges); pressurized loops have no ISA elevation mirror (P10-05)');
 ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v7') >= 0 &&
-  idx85.indexOf('js/sim.js?v=20270101-p5-v1') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
+  idx85.indexOf('js/sim.js?v=20270101-p5-v2') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
   idx85.indexOf('js/fluids.js?v=20270101-p5-v8') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v6') === -1 &&
-  idx85.indexOf('js/sim.js?v=20270101-qa-v4') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
+  idx85.indexOf('js/sim.js?v=20270101-p5-v1') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
   'cache tags follow content for fluids/app/sim/psychrolib (P10-04)');
 var psychroSrc85 = fs70.readFileSync(__dirname + '/../js/psychrolib.js', 'utf8');
 var notices85 = fs70.readFileSync(__dirname + '/../THIRD_PARTY_NOTICES.md', 'utf8');
@@ -5854,7 +5854,7 @@ ok(dead86.ok === false && /0\.5 K from 212 °C/.test(dead86.error) &&
   FLUIDS.properties('water', { temperatureC: 150 }).ok === false,
   'above-table-range error explains the saturation deadband when pressure is stated (P11-06)');
 ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v7') >= 0 &&
-  idx86.indexOf('js/sim.js?v=20270101-p5-v1') >= 0,
+  idx86.indexOf('js/sim.js?v=20270101-p5-v2') >= 0,
   'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
 
@@ -6269,8 +6269,28 @@ ok(graph95m.components.length === 1 && graph95m.graph.edges.length === 5 &&
 var scope95 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx95 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(scope95.indexOf('8831.57') >= 0 && scope95.indexOf('10.6132') >= 0 && scope95.indexOf('CONFIRMED') >= 0 &&
-  idx95.indexOf('js/sim.js?v=20270101-p5-v1') >= 0,
+  idx95.indexOf('js/sim.js?v=20270101-p5-v2') >= 0,
   'mesh golden recorded pre-implementation; decisions D1-D5 confirmed; sim tag bumped (P20-02)');
+
+/* §96 QA9 stress follow-ups (2027-01-01): Appendix A golden was
+ * Colebrook-basis but calc.js is Haaland (heads -1.2% — would fail
+ * its own ±1% and tempt a D5-breaking calc change). Appendix now
+ * records verified Haaland-basis values (recomputed through
+ * calc.pipePressureDrop) as the C1b acceptance target ±0.5%, with
+ * Colebrook kept as ±2% physics reference (P21-01). Legacy walkFrom
+ * O(N^2) hoisted: focusEdgeCount once + Set membership (P21-02,
+ * bugs.md QA9-01). Sim tag p5-v2 (P21-03). */
+var scope96 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
+ok(scope96.indexOf('8725.56') >= 0 && scope96.indexOf('5010.81') >= 0 && scope96.indexOf('Haaland-basis') >= 0 &&
+  scope96.indexOf('8831.57') >= 0,
+  'Appendix A records Haaland-basis golden alongside Colebrook reference (P21-01)');
+var simSrc96 = fs70.readFileSync(__dirname + '/../js/sim.js', 'utf8');
+ok(simSrc96.indexOf('focusEdgeCount') >= 0 && simSrc96.indexOf('pathEdgeSet') >= 0 &&
+  simSrc96.indexOf('pathEdges.length > compEdges()') === -1 && simSrc96.indexOf('pathEdges.indexOf') === -1,
+  'walkFrom hoisted: edge count once + Set membership, no per-step rescans (P21-02)');
+var idx96 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
+ok(idx96.indexOf('js/sim.js?v=20270101-p5-v2') >= 0,
+  'sim cache tag bumped for QA9-01 (P21-03)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

@@ -172,6 +172,19 @@ filed here — they are the calculation layer Phase 5 builds on.)
   refusal; refrigerant at 100 Pa NOT triple-refused).
 - Commit: this commit.
 
+### QA9-01 — detectTopology walk O(N²) on long chains (pre-existing)
+- Symptom: stress audit (20 000-node chain) — buildNetworkGraph
+  117 ms but detectTopology classification 92.2 s (browser-hang class
+  on pathological drawings; realistic drawings unaffected).
+- Cause: `walkFrom` recomputed `compEdges().length` (an O(E) filter)
+  on every step and scanned `pathEdges` with `indexOf` per candidate.
+- Fix: edge count hoisted once (`focusEdgeCount`, static per focus
+  component) and path membership via a Set. Behaviour-identical
+  (differential fuzz + full suite); C1b nodal solver must keep the
+  Set/no-rescan discipline (scope doc §7).
+- Test lock: §96 P21-02 (source pattern) + unchanged 763-lock suite.
+- Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

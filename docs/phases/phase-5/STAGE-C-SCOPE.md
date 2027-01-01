@@ -201,6 +201,17 @@ otherwise, to be locked in C1 tests.
   expected values to new output).
 - **Scope creep toward Stage D:** resisted by the coupling-port stub
   boundary — C3 ends where duty math would begin.
+- **Known pre-existing graph edges (QA9 stress audit, deferred to
+  C1b adoption, behaviour-identical today):** element missing `uid`
+  writes `byUid["undefined"]`; a lone self-loop node reports "no
+  completed pipe connections" instead of the self-loop reason;
+  duplicate element UIDs overwrite silently (last wins). Guard when
+  `buildNetworkGraph` becomes the production path, with locks.
+- **Performance:** `detectTopology`'s legacy walk was O(N²)
+  (`compEdges()` recomputed per step — QA9-01 hoists it); the C1b
+  nodal solver must use Set/Map membership and precomputed counts,
+  never per-step linear scans (stress: 20 000-node chain graph build
+  117 ms vs legacy classification 92 s).
 
 ## 8. Acceptance criteria (per slice)
 
@@ -232,6 +243,18 @@ S–A 10 m, A–T 10 m, S–B 20 m, B–T 10 m, A–B 5 m.
 | A–B | 5 | 1.5633 (A→B) | 77.33 |
 
 Junction heads (T = 0 reference): HS = 8831.57 Pa, HA = 3760.25 Pa,
-HB = 3682.92 Pa. Required S–T ΔP = **8831.57 Pa**. C1b tolerance:
-±1 % on flows/heads (solver fluid props come from `fluids.js`
-tables/EOS at the stated state, nominally ρ=998.2/μ=1.002e-3).
+HB = 3682.92 Pa. Required S–T ΔP = **8831.57 Pa**.
+
+**Haaland basis (QA9 correction, 2027-01-01):** the table above is
+Colebrook–White, but `js/calc.js` — which C1b must reuse under D5
+(bit-identical) — implements Haaland. Re-solving the identical mesh
+through `calc.pipePressureDrop` (verified 2027-01-01, residuals
+~1e-14 m³/s): HS = **8725.56 Pa**, HA = 3714.75 Pa, HB = 3638.59 Pa;
+branch flows Q = 10.6102 / 9.0497 / 7.3898 / 8.9503 / 1.5605 m³/h
+(agree with Colebrook within 0.5 %); branch ΔP = 5010.81 / 3714.75 /
+5086.97 / 3638.59 / 76.16 Pa (−1.2 % vs Colebrook — Haaland's known
+offset, cf. Formula F3). **C1b acceptance:** against the
+**Haaland-basis values within ±0.5 %** (flows and heads); the
+Colebrook table stands as the physics reference (±2 % on heads/ΔP).
+Do not "fix" `calc.js` to Colebrook to chase this table — D5 forbids
+it.
