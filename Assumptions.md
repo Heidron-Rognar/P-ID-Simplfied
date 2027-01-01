@@ -1015,6 +1015,17 @@ the registry value. Open-Meteo auto-elevation remains deferred
 (would need a deliberate CSP `connect-src` loosening; manual entry
 covers offline use).
 
+*QA round 2 note (2027-01-01, §84 locks P9-01…P9-03):* the
+`airProperties` facade now enforces a validity envelope probed
+against PsychroLib's own gates — saturation guard (vapor partial
+pressure must be < barometric pressure; PsychroLib otherwise
+silently floors humidity ratio at 1e-7 for impossible states),
+near-atmospheric domain (pressurePa ≤ 200000 Pa), and `dewPointC:
+null` below the dew-point equation's vapor-pressure validity floor
+(pv<1 Pa, where RH=0 was already special-cased). Pressurized-vessel
+air states remain available via CoolProp `state()` embedder paths,
+not the room-air facade.
+
 ## A50. Phase 6 direction — OpenModelica importation for long-duration duty studies (2027-01-01)
 
 Owner decision: after Phase 5, add Phase 6 — OpenModelica

@@ -1,6 +1,6 @@
 # Phase 5 — Engineering (HVAC) calculation modules
 
-**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83; suite 690/0).** No HVAC relationships in the engine
+**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84; suite 695/0).** No HVAC relationships in the engine
 core (plan §9) — engineering modules register properties/calculations
 with the Phase 1 registry via the Phase 3 scheduler.
 
@@ -101,6 +101,21 @@ QA round 1 (10× audit of slices 1/2a/2b, 2027-01-01; §83 locks):
   doc now states `pressurePa` echo is coolprop-results-only.
 - **P8-07** (locked behavior, no code change) `state()` on a
   PropsSI-only module fails honestly, never throws.
+
+QA round 2 (10× re-audit incl. QA1 fixes, 2027-01-01; §84 locks):
+
+- **P9-01** `airProperties` returned silent garbage for physically
+  impossible states (pv ≥ P — PsychroLib floors W at 1e-7: 100 °C
+  saturated, 200 °C/50 % at 1 atm both "worked") and extrapolated to
+  100 atm → facade validity envelope: saturation guard via
+  PsychroLib's own vapor-pressure function (`pv < P`) plus
+  near-atmospheric domain `pressurePa ≤ 200000`.
+- **P9-02** tiny RH (1e-9) failed the whole call while RH=0 worked
+  → PsychroLib dew-point validity floor (probed pv≈3e-6 Pa throws,
+  0.3 Pa works) → `dewPointC: null` below pv<1 Pa; non-trivial-pv
+  dew-point throws still fail the call honestly.
+- **P9-03** (locked behavior, no code change) `state()` with a
+  factory-but-no-input_pairs module fails honestly, never throws.
 
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

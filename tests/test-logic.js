@@ -5603,5 +5603,43 @@ ok(/el\.type === 'number' && typeof v === 'number'/.test(appSrc83) &&
 ok(/eo\.textContent = '—'/.test(appSrc83) && !/UI field follows/.test(simSrc83),
   'sub-ISA-floor pressures dash the elevation output; stale UI-field comment gone (P8-05/P8-06 lock)');
 
+/* §84 Phase 5 QA round 2 (10x re-audit incl. QA1 fixes): P9-01
+ * airProperties returned silent garbage for physically impossible
+ * states (pv ≥ P — PsychroLib floors W at 1e-7: 100 °C saturated and
+ * 200 °C/50% at 1 atm both "worked") and extrapolated to 100 atm →
+ * facade validity envelope (pv < P saturation guard via PsychroLib's
+ * own vapor-pressure function; near-atmospheric domain
+ * pressurePa ≤ 200000). P9-02 tiny-RH dew-point throw (validity
+ * floor, probed between pv≈3e-6 and 0.3 Pa) failed whole calls while
+ * RH=0 succeeded → dewPoint null below pv<1 Pa. P9-03 locked
+ * behavior: state() with a factory-but-no-input_pairs module fails
+ * honestly, never throws. */
+global.psychrolib = require('../js/psychrolib.js');
+var imp10084 = FLUIDS.airProperties({ temperatureC: 100, relativeHumidity: 1 });
+var imp20084 = FLUIDS.airProperties({ temperatureC: 200, relativeHumidity: 0.5 });
+var hotSat84 = FLUIDS.airProperties({ temperatureC: 90, relativeHumidity: 1 });
+ok(imp10084.ok === false && /beyond saturation/.test(imp10084.error) &&
+  imp20084.ok === false && /beyond saturation/.test(imp20084.error) &&
+  hotSat84.ok && Math.abs(hotSat84.humidityRatioKgKg - 1.4014) < 0.01,
+  'airProperties rejects pv≥P impossibilities (was W=1e-7 garbage); legit 90 °C saturated still computes (P9-01)');
+ok(FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 0.5, pressurePa: 200001 }).ok === false &&
+  FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 0.5, pressurePa: 200000 }).ok === true,
+  'airProperties near-atmospheric domain bound (≤200000 Pa inclusive, P9-01)');
+var tiny84 = FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 1e-9 });
+ok(tiny84.ok && tiny84.dewPointC === null && Math.abs(tiny84.humidityRatioKgKg - 1e-7) < 1e-12 &&
+  Math.abs(tiny84.wetBulbC - 7.7995) < 0.01,
+  'airProperties tiny RH: dewPoint null below validity floor, wet-bulb at floored W (P9-02)');
+var smallRh84 = FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 0.0001 });
+ok(smallRh84.ok && Math.abs(smallRh84.dewPointC - (-69.11)) < 0.5,
+  'airProperties RH=1e-4: dew point still numeric above the floor (P9-02 guard)');
+delete global.psychrolib;
+var cpNoPairs84 = { PropsSI: cpFake80.PropsSI, factory: function () { return { update: function () {}, T: function () { return 300; }, p: function () { return 101325; }, rhomass: function () { return 1.2; } }; } };
+FLUIDS.setCoolpropModule(cpNoPairs84);
+var threw84 = false, stNoPairs84 = null;
+try { stNoPairs84 = FLUIDS.state('water', { temperatureC: 27 }); } catch (e) { threw84 = true; }
+ok(!threw84 && stNoPairs84 && stNoPairs84.ok === false,
+  'state() with factory-but-no-input_pairs module fails honestly, never throws (P9-03)');
+FLUIDS.setCoolpropLoader(null);
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

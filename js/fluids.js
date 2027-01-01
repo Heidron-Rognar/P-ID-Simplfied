@@ -382,6 +382,19 @@
     var P = pressurePa != null ? pressurePa : 101325;
     var PR = global.psychrolib || null;
     if (!PR || typeof PR.GetHumRatioFromRelHum !== 'function') return { ok: false, error: 'PsychroLib is not loaded (js/psychrolib.js). Air state was NOT estimated.' };
+    /* Validity envelope (QA round 2, P9-01 — probed): PsychroLib silently
+     * floors humidity ratio at 1e-7 for physically impossible states
+     * (vapor partial pressure ≥ barometric: e.g. 100 °C saturated or
+     * 200 °C/50% at 1 atm — true W is unbounded there) and extrapolates
+     * far beyond near-atmospheric use (100 atm "worked"). Reject both
+     * honestly instead of returning floor/extrapolated numbers. The
+     * guards use PsychroLib's own saturation vapor pressure, so the
+     * boundary fuzz is the library's own (~0.1%). */
+    if (P > 200000) return { ok: false, error: 'airProperties is a near-atmospheric room-air facade; pressurePa must be ≤ 200000 Pa (got ' + P + ').' };
+    var pv = null;
+    try { pv = PR.GetVapPresFromRelHum(temperatureC, relativeHumidity, P); } catch (e) { pv = null; }
+    if (pv !== null && !(typeof pv === 'number' && Number.isFinite(pv))) pv = null;
+    if (pv !== null && pv >= P) return { ok: false, error: 'Air state is beyond saturation at this pressure (water vapor partial pressure ' + Math.round(pv) + ' Pa ≥ barometric ' + Math.round(P) + ' Pa) — no such moist-air state exists.' };
     try {
       if (!psychroReady) { PR.SetUnitSystem(PR.SI); psychroReady = true; }
       var W, h, Tdp, Twb;
@@ -397,7 +410,15 @@
       } else {
         W = PR.GetHumRatioFromRelHum(temperatureC, relativeHumidity, P);
         h = PR.GetMoistAirEnthalpy(temperatureC, W);
-        Tdp = PR.GetTDewPointFromRelHum(temperatureC, relativeHumidity, P);
+        try { Tdp = PR.GetTDewPointFromRelHum(temperatureC, relativeHumidity, P); }
+        catch (e2) {
+          /* P9-02: below PsychroLib's dew-point vapor-pressure validity
+           * floor (probed: pv≈3e-6 Pa throws, 0.3 Pa works) the dew point
+           * is undefined for facade purposes — null, not a failed call —
+           * while a throw at non-trivial vapor pressure is a real
+           * evaluation failure and propagates to the outer handler. */
+          if (pv !== null && pv < 1) Tdp = null; else throw e2;
+        }
         Twb = PR.GetTWetBulbFromRelHum(temperatureC, relativeHumidity, P);
       }
       var vals = [W, h, Twb];
