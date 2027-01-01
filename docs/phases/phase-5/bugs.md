@@ -119,6 +119,59 @@ filed here — they are the calculation layer Phase 5 builds on.)
 - Test lock: §12 orificeDp checks.
 - Commit: this commit.
 
+### QA7-01 — Psat-fallback message inverted ("at or above" for P ≤ Psat)
+- Symptom: `properties()` Psat-fallback rejection (Phase unavailable,
+  P ≤ Psat(T)) told the user the state "is at or above its saturation
+  pressure" — the opposite of the condition (P ≤ Psat ⇔ T ≥ Tsat(P),
+  boiling side).
+- Cause: wording written in the QA6 Psat branch; direction flipped in
+  prose only (the P ≤ Psat test itself was correct).
+- Fix: message corrected to "at or below its saturation pressure";
+  fluids cache tag bumped (p5-v8); §90 lock regex updated.
+- Test lock: §90 P15-04 wording (as corrected), §92 suite note (P17-01).
+- Commit: `c92c2e5` (fix); logged here per QA8 audit (AGENTS.md
+  same-commit rule) — registry backfill in the QA8 commit.
+
+### QA7-02 — critical-point state() served EOS artifacts (negative cp)
+- Symptom: `state('water', 373.946 °C, 22.064 MPa)` returned phase
+  `near-saturation` with cpJkgK = −698394 (non-physical EOS derivative
+  at Tc/Pc); properties() correctly rejected the state (phase 1).
+- Cause: Tsat(Pc) = Tc puts the point in the ±0.5 K deadband label;
+  homogeneous properties were only nulled for two-phase, not at-critical.
+- Fix: explicit critical-point classification (|ΔT| ≤ 1 K,
+  |ΔP| ≤ 1 % Pc) with cp/cv/μ/k/Pr nulled, mirroring two-phase handling.
+- Test lock: §92 P17-02 (negative-cp replay fake); smoke-wasm.mjs
+  real-build critical-point check.
+- Commit: `c92c2e5` (fix); logged here per QA8 — see QA7-01.
+
+### QA7-03 — table fallback served liquid water below the triple point
+- Symptom: with CoolProp unavailable, `properties('water', 0 °C, 100 Pa)`
+  returned ok:true liquid (ρ=999.8, backend tables) — below the
+  triple-point pressure (611.657 Pa) liquid water cannot exist.
+- Cause: the Antoine boiling guard returns null outside its −10…100 °C
+  range, so sub-triple pressures skipped every guard and fell through
+  to the saturated-liquid table.
+- Fix: table fallback refuses P < 611.657 Pa with an explicit
+  triple-point error (QA8 extends the same refusal + toFixed(1)
+  wording to the CoolProp path, QA8-01).
+- Test lock: §92 P17-03; smoke-wasm.mjs CP-off triple-point check.
+- Commit: `c92c2e5` (fix); logged here per QA8 — see QA7-01.
+
+### QA8-01 — sub-triple-point wording/consistency (QA8 follow-ups)
+- Symptom: (a) table triple-point message printed Math.round(611.656)
+  as "612 Pa is below the triple-point pressure (611.657 Pa)";
+  (b) with CoolProp ON, 20 °C/100 Pa water reported "above its
+  saturation temperature (−22.6 °C…)" from the extrapolated
+  sublimation line instead of the triple-point refusal.
+- Cause: (a) integer rounding in the message; (b) the P17-03 guard
+  lived only in the table fallback, not the HEOS branch.
+- Fix: toFixed(1) pressure formatting in both messages; water-only
+  (fluid-specific triple points differ for refrigerants) triple-point
+  guard at the head of the HEOS branch, identical wording both paths.
+- Test lock: §93 P18-02/P18-03 (611.7 formatting; CP-ON water triple
+  refusal; refrigerant at 100 Pa NOT triple-refused).
+- Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

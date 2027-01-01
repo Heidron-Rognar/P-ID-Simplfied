@@ -5391,7 +5391,7 @@ delete global.psychrolib;
 var headers80 = fs70.readFileSync(__dirname + '/../_headers', 'utf8');
 var index80 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(/script-src 'self' 'wasm-unsafe-eval'/.test(headers80) && headers80.indexOf('/*.wasm') >= 0 &&
-  index80.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 && index80.indexOf('js/fluids.js?v=20270101-p5-v7') >= 0,
+  index80.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 && index80.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0,
   'CSP permits self-hosted WASM compilation only; wasm cache rule + p5 script tags pinned (P5-20 lock)');
 
 /* §81 Phase 5 slice 2a (A49): AbstractState state() API + HAPropsSI
@@ -5759,9 +5759,9 @@ ok(/constraints: \{ min: 10, max: 2000 \}/.test(appSrc85) &&
   idx85.indexOf('id="sim-pressure" min="10" max="2000"') >= 0 &&
   FLUIDS.elevationFromPressurePa(2000000).ok === false,
   'loop-pressure cap is 2000 kPa (widget, registry, ranges); pressurized loops have no ISA elevation mirror (P10-05)');
-ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v7') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v7') >= 0 &&
+ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v7') >= 0 &&
   idx85.indexOf('js/sim.js?v=20270101-qa-v4') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
-  idx85.indexOf('js/fluids.js?v=20270101-p5-v6') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v6') === -1 &&
+  idx85.indexOf('js/fluids.js?v=20270101-p5-v8') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v6') === -1 &&
   idx85.indexOf('js/sim.js?v=20270101-qa-v3') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
   'cache tags follow content for fluids/app/sim/psychrolib (P10-04)');
 var psychroSrc85 = fs70.readFileSync(__dirname + '/../js/psychrolib.js', 'utf8');
@@ -5853,7 +5853,7 @@ var dead86 = FLUIDS.properties('water', { temperatureC: 212, pressurePa: 2000000
 ok(dead86.ok === false && /0\.5 K from 212 °C/.test(dead86.error) &&
   FLUIDS.properties('water', { temperatureC: 150 }).ok === false,
   'above-table-range error explains the saturation deadband when pressure is stated (P11-06)');
-ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v7') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v7') >= 0 &&
+ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v7') >= 0 &&
   idx86.indexOf('js/sim.js?v=20270101-qa-v4') >= 0,
   'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
@@ -5957,7 +5957,7 @@ ok(appSrc88.indexOf("'r134a'") >= 0 && appSrc88.indexOf("'r507a'") >= 0 &&
   idx88.indexOf('value="refrigerant"') === -1 &&
   (fluidsSrc88.match(/fluid\.coolpropName/g) || []).length >= 4,
   'UI offers the registered refrigerants grouped; generic refrigerant option retired (P13-06)');
-ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v7') >= 0 && idx88.indexOf('js/app.js?v=20270101-p5-v7') >= 0,
+ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx88.indexOf('js/app.js?v=20270101-p5-v7') >= 0,
   'cache tags bumped for slice-4 fluids/app (P13-06)');
 
 /* §89 QA5 audit fixes on PR #48 (2027-01-01): the saturation guard
@@ -6028,7 +6028,7 @@ ok(FLUIDS.state('r410a', { temperatureC: 80, pressurePa: 10000 }).phase === 'gas
   'state() classifies gas/supercritical/liquid by Phase index when Tsat(P) unavailable (P14-03; 80 °C/10 kPa = real phase 2 gas, aligned QA6)');
 var idx89 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(idx89.indexOf('Generic brine/refrigerant') === -1 && idx89.indexOf('Brine is not yet registered') >= 0 &&
-  idx89.indexOf('js/fluids.js?v=20270101-p5-v7') >= 0,
+  idx89.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0,
   'LOW fix: idle readout copy no longer claims generic refrigerant pending; fluids tag bumped (P14-04)');
 
 /* §90 QA6 handoff fixes on PR #48 @c99a71f (2027-01-01): CoolProp
@@ -6043,8 +6043,8 @@ ok(idx89.indexOf('Generic brine/refrigerant') === -1 && idx89.indexOf('Brine is 
  * warning (safety/regulatory/model limits) shown under the Fluid
  * select via #sim-fluid-note. */
 var psatEq90 = FLUIDS.properties('r407c', { temperatureC: 20, pressurePa: 1037551 }); /* cpFake89 still installed: Psat(T)=1037551 */
-ok(psatEq90.ok === false && /at or above its saturation pressure/.test(psatEq90.error),
-  'Psat fallback rejects at P == Psat(T) as at-or-above saturation (QA6 optional LOW, P15-04)');
+ok(psatEq90.ok === false && /at or below its saturation pressure/.test(psatEq90.error),
+  'Psat fallback rejects at P == Psat(T) as at-or-below saturation (QA6 optional LOW, P15-04; wording corrected QA7 HIGH P17-01)');
 var cpFake90 = {
   PropsSI: function (key, in1, v1, in2, v2, fluid) {
     if (key === 'T' && in2 === 'Q') return Infinity;
@@ -6105,9 +6105,121 @@ var idx90 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var css90 = fs70.readFileSync(__dirname + '/../css/style.css', 'utf8');
 ok(idx90.indexOf('id="sim-fluid-note"') >= 0 && appSrc90.indexOf('refreshFluidNote') >= 0 &&
   appSrc90.indexOf('f.warning') >= 0 && css90.indexOf('#sim-fluid-note') >= 0 &&
-  idx90.indexOf('js/fluids.js?v=20270101-p5-v7') >= 0 && idx90.indexOf('js/app.js?v=20270101-p5-v7') >= 0 &&
+  idx90.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx90.indexOf('js/app.js?v=20270101-p5-v7') >= 0 &&
   idx90.indexOf('css/style.css?v=20270101-p4-v5') >= 0,
   'warning line wired in UI (note element + refreshFluidNote + CSS); cache tags bumped (P15-06)');
+
+/* §91 Stage B (2027-01-01): real-WASM smoke harness. The Node suite
+ * above mocks CoolProp; tests/smoke-wasm.mjs loads the actual
+ * vendored wasm through the fluids seam (+ sim.js) and asserts
+ * reference anchors and QA5/QA6 guard behaviors (all pass when run
+ * standalone, root and foreign cwd). A true browser click-through
+ * remains pending a browser-capable runner — sandbox egress blocks
+ * browser downloads (probed: Playwright CDN unreachable), recorded
+ * honestly in the binder rather than claimed. */
+var smoke91 = '';
+try { smoke91 = fs70.readFileSync(__dirname + '/smoke-wasm.mjs', 'utf8'); } catch (e) { smoke91 = ''; }
+ok(smoke91.indexOf('coolprop.wasm') >= 0 && smoke91.indexOf('1226.905') >= 0 &&
+  smoke91.indexOf('955.05') >= 0 && smoke91.indexOf('process.exit') >= 0 &&
+  smoke91.indexOf('computeConnections') >= 0,
+  'real-WASM smoke harness vendored with reference anchors + exit semantics (P16-01)');
+var binder91 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/README.md', 'utf8');
+ok(binder91.indexOf('smoke-wasm.mjs') >= 0 && binder91.indexOf('browser click-through') >= 0,
+  'binder records Stage B honestly (Node harness landed; browser click-through pending) (P16-02)');
+
+/* §92 QA7 fixes on PR #49 (external accuracy audit, 2027-01-01):
+ * HIGH inverted Psat message ("at or above" -> "at or below",
+ * P17-01, locked in §90 wording); LOW critical-point state()
+ * returned phase 'near-saturation' with non-physical negative cp
+ * (real-build probed cp=-698394 J/kgK at Tc/Pc) — now labelled
+ * critical-point with the homogeneous set nulled (P17-02); LOW
+ * table fallback served liquid water below the triple point —
+ * now refused (P17-03); MEDIUM smoke/CI coverage — harness runs
+ * in CI and now covers all 15 refrigerants, viscosity anchors,
+ * Phase-5 reject wording, R407C glide, PsychroLib/HAPropsSI
+ * cross-check, molarMassKgKmol, abort recovery, real-pipe sim
+ * (P17-04; harness itself gated by CI, locks pin its content). */
+var cpFake92 = {
+  PropsSI: function (key, in1, v1, in2, v2, fluid) {
+    if (key === 'T' && in2 === 'Q') return 647.096; /* Tsat(Pc)=Tc deadband path */
+    return Infinity;
+  },
+  input_pairs: { PT_INPUTS: 'PT', HmassP_INPUTS: 'HP', PSmass_INPUTS: 'PS', PQ_INPUTS: 'PQ' },
+  factory: function () {
+    return {
+      _pair: null, _v: [null, null],
+      update: function (pair, v1, v2) { this._pair = pair; this._v = [v1, v2]; },
+      delete: function () {},
+      T: function () { return this._v[1]; }, p: function () { return this._v[0]; },
+      rhomass: function () { return 321.02; }, hmass: function () { return 1; },
+      smass: function () { return 1; }, cpmass: function () { return -698394.06; },
+      cvmass: function () { return 20584.55; }, viscosity: function () { return 3.9e-5; },
+      conductivity: function () { return 0.256; }, Prandtl: function () { return 1; },
+      Q: function () { return -1; }, molar_mass: function () { return 0.018015268; },
+      acentric_factor: function () { return 0.344; },
+      T_critical: function () { return 647.096; }, p_critical: function () { return 22064000; }
+    };
+  }
+};
+FLUIDS.setCoolpropModule(cpFake92);
+var crit92 = FLUIDS.state('water', { temperatureC: 373.946, pressurePa: 22064000 });
+ok(crit92.ok && crit92.phase === 'critical-point' && crit92.cpJkgK === null && crit92.cvJkgK === null &&
+  crit92.dynamicViscosityPaS === null && crit92.thermalConductivityWmK === null,
+  'critical-point state() labels critical-point and nulls homogeneous artifacts (negative-cp replay) (P17-02)');
+FLUIDS.setCoolpropLoader(null); /* Node -> failed: tables own the answer */
+var triple92 = FLUIDS.properties('water', { temperatureC: 0, pressurePa: 100 });
+ok(triple92.ok === false && /below the triple-point/.test(triple92.error),
+  'table fallback refuses sub-triple-point liquid water (611.657 Pa) (P17-03)');
+var wf92 = fs70.readFileSync(__dirname + '/../.github/workflows/tests.yml', 'utf8');
+ok(wf92.indexOf('node tests/smoke-wasm.mjs') >= 0 && smoke91.indexOf('phase index 5') >= 0 &&
+  smoke91.indexOf('airProperties') >= 0 && smoke91.indexOf('molarMassKgKmol') >= 0 &&
+  smoke91.indexOf('computeConnections') >= 0,
+  'CI runs the real-WASM smoke; harness covers Phase-5/psychro/molar-mass/real-pipe (P17-04)');
+
+/* §93 QA8 follow-ups on PR #49 @c92c2e5 (re-audit: approve with
+ * minors, 2027-01-01): smoke real-pipe assertion pinned to
+ * hand-computed anchors (dp 5242.395 Pa, v/Re/f bands) and the
+ * sweep gained the 0.90xPsat bracket + altitude air point +
+ * full critical nulls (P18-01, harness content-locked here);
+ * sub-triple-point wording: toFixed(1) pressures and the same
+ * water-only triple refusal on the CoolProp path (P18-02/03);
+ * AGENTS.md hygiene: bugs.md backfill for P17-01..03 + QA8-01,
+ * README glide typo, package.json test:smoke (P18-04). The
+ * water ±0.5 K table-deferral trade-off (incl. vapor-side edge:
+ * 100 °C/1 atm stays table-served) is CONFIRMED intentional
+ * (QA2 disposition) — documented in the binder, behavior kept. */
+var cpFake93 = {
+  PropsSI: function (key, in1, v1, in2, v2, fluid) {
+    if (key === 'T' && in2 === 'Q') return fluid === 'Water' ? 250.55 : 206.29; /* sublimation/bubble lines at 100 Pa */
+    if (key === 'Phase') return 0;
+    if (key === 'Dmass') return 1000;
+    if (key === 'CPMASS') return 1400;
+    if (key === 'V') return 0.0002;
+    return Infinity;
+  },
+  input_pairs: { PT_INPUTS: 'PT', HmassP_INPUTS: 'HP', PSmass_INPUTS: 'PS', PQ_INPUTS: 'PQ' },
+  factory: function () { throw new Error('fake93: factory unused in this lock'); }
+};
+FLUIDS.setCoolpropModule(cpFake93);
+var cpTriple93 = FLUIDS.properties('water', { temperatureC: 20, pressurePa: 100 });
+var cpRefrig93 = FLUIDS.properties('r134a', { temperatureC: 20, pressurePa: 100 });
+ok(cpTriple93.ok === false && /below the triple-point/.test(cpTriple93.error) && /100\.0 Pa/.test(cpTriple93.error) &&
+  cpRefrig93.ok === false && !/triple-point/.test(cpRefrig93.error),
+  'CoolProp path: water-only triple-point refusal at 100.0 Pa; refrigerants not caught by the water guard (P18-02)');
+FLUIDS.setCoolpropLoader(null); /* Node -> failed: tables own the answer */
+var tabTriple93 = FLUIDS.properties('water', { temperatureC: 0, pressurePa: 611.656 });
+ok(tabTriple93.ok === false && /611\.7 Pa is below the triple-point/.test(tabTriple93.error),
+  'table triple-point message formats pressure toFixed(1) (611.7, not rounded 612) (P18-03)');
+var pkg93 = fs70.readFileSync(__dirname + '/../package.json', 'utf8');
+ok(smoke91.indexOf('5242.395') >= 0 && smoke91.indexOf('psat * 0.9') >= 0 &&
+  smoke91.indexOf('54020') >= 0 && smoke91.indexOf('thermalConductivityWmK === null') >= 0 &&
+  pkg93.indexOf('"test:smoke"') >= 0,
+  'smoke pinned pipe anchors + 0.90xPsat bracket + altitude air + full critical nulls; npm test:smoke script (P18-01)');
+var bugs93 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/bugs.md', 'utf8');
+var binder93 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/README.md', 'utf8');
+ok(bugs93.indexOf('QA7-01') >= 0 && bugs93.indexOf('QA7-02') >= 0 && bugs93.indexOf('QA7-03') >= 0 &&
+  bugs93.indexOf('QA8-01') >= 0 && binder93.indexOf('glade rejects') === -1,
+  'bugs.md registry backfilled (QA7-01..03, QA8-01); README glide typo fixed (P18-04)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
