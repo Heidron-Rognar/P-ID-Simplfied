@@ -10,3 +10,5 @@ jobs:
           node-version: '22'
       - name: Logic suite
         run: node tests/test-logic.js
+      - name: Real-WASM smoke
+        run: node tests/smoke-wasm.mjs

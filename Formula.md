@@ -569,7 +569,15 @@ calls accept 0 and 3 only; `state()` labels every kind via the
 shared `phaseKind()` map. The Psat(T) fallback rejects at
 P ≤ Psat. Every fluid definition also carries an HVAC
 `warning` (flammability/toxicity/regulatory/model limits)
-surfaced under the Fluid select (P15-05/P15-06).
+surfaced under the Fluid select (P15-05/P15-06). *QA7 addendum
+(2027-01-01, §92 P17-01…P17-04):* the Psat fallback wording is
+"at or below its saturation pressure" (P ≤ Psat(T) ⇔
+T ≥ Tsat(P): boiling side). `state()` at the critical point
+(|ΔT| ≤ 1 K, |ΔP| ≤ 1 % of Pc) labels `critical-point` and
+nulls cp/cv/μ/k/Pr — the EOS derivatives there are artifacts
+(probed: cp = −698 394 J/kg·K). The water table fallback
+refuses P < 611.657 Pa (triple point; below it is the
+sublimation region, no liquid).
 
 ## F21. Site pressure from elevation — ISA barometric formula (Phase 5 slice 2b)
 

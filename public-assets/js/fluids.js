@@ -211,6 +211,13 @@
        * valid pressure is stated, so a WASM load failure cannot flip
        * a boiling state to "accepted". */
       if (typeof pressurePa === 'number' && Number.isFinite(pressurePa) && pressurePa > 0) {
+        /* QA7 (P17-03): below the triple-point pressure liquid
+         * water cannot exist (sublimation region) — the Antoine
+         * guard alone returns null there (outside its -10..100 °C
+         * range) and the table previously served liquid values. */
+        if (pressurePa < 611.657) {
+          return { ok: false, error: 'Water at ' + tempC + ' °C and ' + Math.round(pressurePa) + ' Pa is below the triple-point pressure (611.657 Pa) — liquid water cannot exist there (sublimation region); no liquid properties. Raise the pressure above the triple point.' };
+        }
         var tsatC = waterTsatC(pressurePa);
         if (tsatC !== null && tempC > tsatC + 0.5) {
           return { ok: false, error: 'Water at ' + tempC + ' °C and ' + Math.round(pressurePa) + ' Pa is above its saturation temperature (~' + tsatC.toFixed(1) + ' °C at this pressure) — boiling/vapor, no liquid properties. Raise the pressure or lower the temperature.' };
@@ -491,7 +498,7 @@
           var Psat = null;
           try { var qv = M.PropsSI('P', 'T', TK, 'Q', 0, fluid.coolpropName); if (typeof qv === 'number' && Number.isFinite(qv)) Psat = qv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); Psat = null; }
           if (Psat !== null) {
-            if (P <= Psat) return { ok: false, error: fluid.name + ' at ' + tempC + ' °C and ' + Math.round(P) + ' Pa is at or above its saturation pressure (' + Math.round(Psat) + ' Pa at ' + tempC + ' °C) — boiling/vapor, no liquid properties. Raise the pressure or lower the temperature.' };
+            if (P <= Psat) return { ok: false, error: fluid.name + ' at ' + tempC + ' °C and ' + Math.round(P) + ' Pa is at or below its saturation pressure (' + Math.round(Psat) + ' Pa at ' + tempC + ' °C) — boiling/vapor, no liquid properties. Raise the pressure or lower the temperature.' };
           } else if (fluid.id !== 'water') {
             return { ok: false, error: fluid.name + ' liquid state could not be verified at ' + tempC + ' °C and ' + Math.round(P) + ' Pa (saturation/phase probes unavailable in the loaded CoolProp build) — no properties returned rather than risk vapor values. No substitute fluid properties were used.' };
           } /* water: both probes unavailable -> propsI below, as before (table semantics own the edge) */
@@ -777,8 +784,17 @@
       }
       var Qactual = out('Q');
       var twoPhase = (Qactual !== null && Qactual >= 0 && Qactual <= 1);
+      var Tc = out('T_critical'), Pc = out('p_critical');
+      /* QA7 (P17-02): at the critical point the EOS homogeneous
+       * derivatives are model artifacts (probed real: water at
+       * Tc/Pc returns cp = -698394 J/kgK) and Tsat(Pc) = Tc makes
+       * the deadband mislabel it 'near-saturation' — classify
+       * explicitly and null the homogeneous set, as for two-phase. */
+      var atCrit = (!twoPhase && Tc !== null && Pc !== null &&
+        Math.abs(Tactual - Tc) <= 1 && Math.abs(Pactual - Pc) <= 0.01 * Pc);
       var phaseLabel = 'single-phase';
       if (twoPhase) phaseLabel = 'two-phase';
+      else if (atCrit) phaseLabel = 'critical-point';
       else {
         var Tsat = null;
         try { var tv = M.PropsSI('T', 'P', Pactual, 'Q', 0, fluidName); if (typeof tv === 'number' && Number.isFinite(tv)) Tsat = tv; } catch (e) { if (cpAbortError(e)) poisonCoolprop(e); Tsat = null; }
@@ -793,7 +809,6 @@
           if (phaseCp !== null) phaseLabel = phaseKind(phaseCp); /* QA6: full enum incl. supercritical-liquid/critical-point/two-phase/unknown */
         }
       }
-      var Tc = out('T_critical');
       var mm = out('molar_mass');
       /* QA2 P10-02: the vendored glue's molar_mass() returns kg/mol
        * (probed: water 0.018015268), unlike the C++ API's kg/kmol —
@@ -802,15 +817,16 @@
         source: 'CoolProp AbstractState (vendored WASM build)',
         temperatureC: Tactual - 273.15, pressurePa: Pactual, densityKgM3: rho,
         enthalpyJkg: out('hmass'), entropyJkgK: out('smass'),
-        /* QA2: homogeneous cp/cv/viscosity/conductivity/Prandtl inside
-         * the saturation dome are model artifacts — null in two-phase. */
-        cpJkgK: twoPhase ? null : out('cpmass'), cvJkgK: twoPhase ? null : out('cvmass'),
-        dynamicViscosityPaS: twoPhase ? null : out('viscosity'),
-        thermalConductivityWmK: twoPhase ? null : out('conductivity'),
-        prandtl: twoPhase ? null : out('Prandtl'),
+        /* QA2/QA7: homogeneous cp/cv/viscosity/conductivity/Prandtl
+         * inside the saturation dome or at the critical point are
+         * model artifacts — null in two-phase and at-critical. */
+        cpJkgK: (twoPhase || atCrit) ? null : out('cpmass'), cvJkgK: (twoPhase || atCrit) ? null : out('cvmass'),
+        dynamicViscosityPaS: (twoPhase || atCrit) ? null : out('viscosity'),
+        thermalConductivityWmK: (twoPhase || atCrit) ? null : out('conductivity'),
+        prandtl: (twoPhase || atCrit) ? null : out('Prandtl'),
         quality: twoPhase ? Qactual : null, phase: phaseLabel,
         molarMassKgKmol: mm === null ? null : mm * 1000, acentricFactor: out('acentric_factor'),
-        criticalTemperatureC: Tc === null ? null : Tc - 273.15, criticalPressurePa: out('p_critical') };
+        criticalTemperatureC: Tc === null ? null : Tc - 273.15, criticalPressurePa: Pc };
     } finally {
       try { if (A && typeof A.delete === 'function') A.delete(); } catch (e) { /* best-effort */ }
     }

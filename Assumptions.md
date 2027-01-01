@@ -1128,6 +1128,23 @@ status, blend glide, uninhibited-glycol and CoolProp-only
 limits), displayed under the Fluid select and updated on every
 fluid change — the tool is an HVAC P&ID hydraulic model, and
 the warnings say so at the point of selection.
+*QA7 note (2027-01-01, §92 locks P17-01…P17-04):* external
+accuracy audit of PR #49 found (HIGH) the Psat-fallback message
+inverted ("at or above" for P ≤ Psat) — corrected to "at or
+below"; (LOW) `state()` at the exact critical point returned
+`near-saturation` with a negative EOS cp artifact — now
+`critical-point` with homogeneous properties nulled; (LOW) the
+table fallback served liquid water below the triple-point
+pressure (Antoine guard returns null outside its range) — now
+refused below 611.657 Pa; (MEDIUM) the Stage-B smoke was not in
+CI and was shallow — it now runs in `.github/workflows/tests.yml`
+and covers all 15 refrigerants (liquid @1.5×Psat + vapor
+rejection), viscosity anchors, Phase-5 wording, R407C glide,
+PsychroLib/HAPropsSI cross-check, molar-mass conversion, abort
+recovery, critical-point honesty, and a real drawn pipe through
+`sim.js`. Core physics cross-checks in the audit (Darcy–
+Weisbach vs hand calc ≤1e-10 Pa, Antoine ≤0.13 K, ISA, Melinder
+anchors) verified exact.
 
 ## A50. Phase 6 direction — OpenModelica importation for long-duration duty studies (2027-01-01)
 
