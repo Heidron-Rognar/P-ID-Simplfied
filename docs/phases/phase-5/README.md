@@ -1,6 +1,6 @@
 # Phase 5 — Engineering (HVAC) calculation modules
 
-**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80) and slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81; suite 672/0).** No HVAC relationships in the engine
+**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82; suite 682/0).** No HVAC relationships in the engine
 core (plan §9) — engineering modules register properties/calculations
 with the Phase 1 registry via the Phase 3 scheduler.
 
@@ -52,6 +52,19 @@ Locks §81 (P6-01…P6-11). **Deferred by owner decision:** app UI
 pressure/elevation field, Open-Meteo elevation lookup (CSP
 `connect-src` loosening), brine/refrigerant registrations,
 official-build INCOMP swap, real-browser smoke test.
+
+**Slice 2b landed (2027-01-01; owner: offline manual fields, direct
+pressure as default mode):** sim-bar Pressure (`pressureKpa`, seed
+101.325) + Elevation (`siteElevationM`, seed 0) inputs — canonical
+registered scenarios (10–110 kPa / −500–11000 m constraints, slice-4
+kPa↔psi and m↔ft display), kept as consistent mirrors via the ISA
+helpers `pressurePaFromElevation`/`elevationFromPressurePa`
+(Formula F21). Editing either recomputes the other; assembly reads
+only canonical pressureKpa (×1000 → `pressurePa`, strict-parse
+doctrine). Locks §82 (P7-01…P7-10). **Still deferred:** Open-Meteo
+auto-elevation button (CSP `connect-src` decision), brine/
+refrigerant registrations, official INCOMP build swap, real-browser
+smoke test.
 
 Watch-outs inherited from Phase 1:
 - Dimension *semantics* are the module's responsibility: distinct

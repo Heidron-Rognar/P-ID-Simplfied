@@ -120,6 +120,8 @@
       <label>Glycol <input type="range" id="sim-glycol" min="0" max="60" step="1" value="30" aria-label="Glycol concentration vol% (EG/PG only)"><output id="sim-glycol-out">30 vol%</output></label>
       <label>Temp <input type="range" id="sim-temp" min="0" max="90" step="1" value="20" aria-label="Fluid temperature °C"><output id="sim-temp-out">20 °C</output></label>
       <label>Flow <input type="range" id="sim-flow" min="0" max="200" step="0.5" value="10" aria-label="Volumetric flow m³/h"><output id="sim-flow-out">10 m³/h</output></label>
+      <label>Pressure <input type="number" id="sim-pressure" min="10" max="110" step="0.1" value="101.325" aria-label="Absolute system pressure (sea level = 101.325 kPa)" title="Absolute system pressure for fluid properties. Sea level is 101.325 kPa; editing Elevation sets this too."><output id="sim-pressure-out">101.325 kPa</output></label>
+      <label>Elevation <input type="number" id="sim-elevation" min="-500" max="11000" step="1" value="0" aria-label="Site elevation above sea level (sets pressure)" title="Site elevation above sea level — entering it sets the system pressure (ISA standard atmosphere)."><output id="sim-elevation-out">0 m</output></label>
       <label>Roughness
         <select id="sim-rough" aria-label="Pipe roughness mm">
           <option value="0.0015">Drawn tubing · 0.0015 mm</option>
@@ -134,7 +136,7 @@
           <option value="1.5">Threaded 90° · K 1.5/bend</option>
         </select>
       </label>
-      <span id="sim-readout" role="status">Live sim off. Draw pipes (add DN tags with the DN tool for real diameters), then press ▶ Live sim. Ethylene/propylene glycol-water properties use the built-in Melinder tables; brine/refrigerant properties need the Phase 5 CoolProp integration and fail explicitly until then.</span>
+      <span id="sim-readout" role="status">Live sim off. Draw pipes (add DN tags with the DN tool for real diameters), then press ▶ Live sim. Fluid properties come from CoolProp when loaded (Melinder/saturation tables as fallback) at the stated system pressure — sea level 101.325 kPa by default; set Pressure/Elevation for altitude sites. Generic brine/refrigerant selections need a specific CoolProp fluid and fail explicitly until registered.</span>
     </div>
     <footer class="statusbar">
       <span id="status-msg">Ready.</span>
@@ -165,6 +167,6 @@
 <script src="js/graph.js?v=20261231-graph-v2"></script>
 <script src="js/scheduler.js?v=20270101-qa-v2"></script>
 <script src="js/adapter.js?v=20270101-p4-v10"></script>
-<script src="js/app.js?v=20270101-p4-v10"></script>
+<script src="js/app.js?v=20270101-p5-v3"></script>
 </body>
 </html>

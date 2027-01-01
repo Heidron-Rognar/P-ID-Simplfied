@@ -394,6 +394,28 @@
     if (v === 'manual' || v === 'solve') return v;
     return (domValue === 'manual' || domValue === 'solve') ? domValue : 'manual';
   }
+  /* Strict number-input parse (Phase 5 slice 2b): empty is absent,
+   * never 0; garbage is NaN, never coerced. */
+  function strictInputVal(el) {
+    if (!el) return NaN;
+    var raw = '';
+    try { raw = el.value; } catch (e) { return NaN; }
+    if (typeof raw !== 'string' || raw.trim() === '') return NaN;
+    var v = Number(raw);
+    return Number.isFinite(v) ? v : NaN;
+  }
+  /* Phase 5 slice 2b: effective absolute pressure for the fluid
+   * backend. Canonical truth is pressureKpa (the DEFAULT mode —
+   * direct pressure entry, owner decision 2027-01-01); siteElevationM
+   * is its ISA mirror, kept consistent by the widget listeners.
+   * Registry value wins; the DOM fallback is the strictly-parsed
+   * pressure widget. Invalid/absent -> undefined, and fluids.js
+   * then applies its documented 1 atm default (never a coerced 0). */
+  function effectivePressurePa() {
+    var pk = scenarioNumber('pressureKpa',
+      toCanonicalValue(strictInputVal($('sim-pressure')), 'kPa'), 'kPa');
+    return (typeof pk === 'number' && Number.isFinite(pk) && pk > 0) ? pk * 1000 : undefined;
+  }
   function refreshLiveSim() {
     if (!simLive || simRefreshQueued) return;
     simRefreshQueued = true;
@@ -424,6 +446,7 @@
       roughnessMm: scenarioNumber('roughnessMm', +$('sim-rough').value, 'mm'), minorK: 0,
       solveOperatingPoint: scenarioMode($('sim-mode') ? $('sim-mode').value : 'manual') === 'solve',
       bendK: scenarioNumber('bendK', $('sim-bendk') ? +$('sim-bendk').value : 0.3),
+      pressurePa: effectivePressurePa(),
       scaleMmPerUnit: scaleDefault ? window.PID_SIM.DEFAULT_SCALE_MM_PER_UNIT : editor.scaleMmPerUnit,
       defaultDiameterMm: window.PID_SIM.DEFAULT_DIAMETER_MM
     });
@@ -555,6 +578,12 @@
     flowM3h: { widget: 'sim-flow', output: 'sim-flow-out', unit: 'm³/h',
       ranges: { metric: { min: 0, max: 200, step: 0.5 }, imperial: { min: 0, max: 880, step: 2 } },
       format: function (v) { return fmtScenarioVal(v).toLocaleString() + ' ' + dispUnitFor('m³/h'); } },
+    pressureKpa: { widget: 'sim-pressure', output: 'sim-pressure-out', unit: 'kPa',
+      ranges: { metric: { min: 10, max: 110, step: 0.1 }, imperial: { min: 1.5, max: 15.9, step: 0.01 } },
+      format: function (v) { return fmtScenarioVal(v) + ' ' + dispUnitFor('kPa'); } },
+    siteElevationM: { widget: 'sim-elevation', output: 'sim-elevation-out', unit: 'm',
+      ranges: { metric: { min: -500, max: 11000, step: 1 }, imperial: { min: -1640, max: 36089, step: 1 } },
+      format: function (v) { return fmtScenarioVal(v) + ' ' + dispUnitFor('m'); } },
     roughnessMm: { widget: 'sim-rough', unit: 'mm', canonicalWidget: true },
     bendK: { widget: 'sim-bendk' },
     mode: { widget: 'sim-mode' }
@@ -701,6 +730,12 @@
           constraints: { gte: 0 } },
         { name: 'bendK', label: 'Route bend loss coefficient', value: $('sim-bendk') ? +$('sim-bendk').value : 0.3,
           constraints: { gte: 0 } },
+        { name: 'pressureKpa', label: 'System pressure', unit: 'kPa',
+          value: bootCanonicalSeeds.pressureKpa != null ? bootCanonicalSeeds.pressureKpa : 101.325,
+          constraints: { min: 10, max: 110 } },
+        { name: 'siteElevationM', label: 'Site elevation', unit: 'm',
+          value: bootCanonicalSeeds.siteElevationM != null ? bootCanonicalSeeds.siteElevationM : 0,
+          constraints: { min: -500, max: 11000 } },
         { name: 'mode', label: 'Simulation mode', value: $('sim-mode') ? $('sim-mode').value : 'manual',
           constraints: { enum: ['manual', 'solve'] } }
       ]);
@@ -755,6 +790,46 @@
   $('sim-rough').addEventListener('change', function (e) { syncScenario('roughnessMm', +e.target.value); refreshLiveSim(); });
   if ($('sim-mode')) $('sim-mode').addEventListener('change', function (e) { syncScenario('mode', e.target.value); refreshLiveSim(); });
   if ($('sim-bendk')) $('sim-bendk').addEventListener('change', function (e) { syncScenario('bendK', +e.target.value); refreshLiveSim(); });
+  /* Phase 5 slice 2b: Pressure (default mode) <-> Elevation mirrors.
+   * Strict parse (empty is NOT 0 — §79 doctrine); invalid edits snap
+   * back. A valid edit syncs its own param, recomputes the mirror
+   * through the ISA helpers in fluids.js, syncs that too, and
+   * re-reflects the mirror widget display-rounded. If the mirror
+   * conversion is out of the ISA range, the edited field still
+   * syncs and the mirror widget simply re-reflects its stored value. */
+  function reflectPressureMirror(name, canonicalVal, unit) {
+    reflectScenario(name);
+    var spec = SCENARIO_WIDGETS[name];
+    var el = spec ? $(spec.widget) : null;
+    if (el && typeof canonicalVal === 'number' && Number.isFinite(canonicalVal)) {
+      el.value = String(fmtDispVal(canonicalVal, unit));
+    }
+  }
+  if ($('sim-pressure')) $('sim-pressure').addEventListener('change', function (e) {
+    var disp = strictInputVal(e.target);
+    if (!(typeof disp === 'number' && Number.isFinite(disp))) { reflectScenario('pressureKpa'); return; }
+    var kpa = toCanonicalValue(disp, 'kPa');
+    if (!syncScenario('pressureKpa', kpa)) return; /* refused: syncScenario already snapped back */
+    var inv = (window.PID_FLUIDS && window.PID_FLUIDS.elevationFromPressurePa) ?
+      window.PID_FLUIDS.elevationFromPressurePa(kpa * 1000) : null;
+    if (inv && inv.ok && syncScenario('siteElevationM', inv.elevationM)) {
+      reflectPressureMirror('siteElevationM', inv.elevationM, 'm');
+    }
+    refreshLiveSim();
+  });
+  if ($('sim-elevation')) $('sim-elevation').addEventListener('change', function (e) {
+    var disp = strictInputVal(e.target);
+    if (!(typeof disp === 'number' && Number.isFinite(disp))) { reflectScenario('siteElevationM'); return; }
+    var m = toCanonicalValue(disp, 'm');
+    var conv = (window.PID_FLUIDS && window.PID_FLUIDS.pressurePaFromElevation) ?
+      window.PID_FLUIDS.pressurePaFromElevation(m) : null;
+    if (!conv || !conv.ok) { reflectScenario('siteElevationM'); return; }
+    if (!syncScenario('siteElevationM', m)) return;
+    if (syncScenario('pressureKpa', conv.pressurePa / 1000)) {
+      reflectPressureMirror('pressureKpa', conv.pressurePa / 1000, 'kPa');
+    }
+    refreshLiveSim();
+  });
 
   /* ---------- inspector ---------- */
   function systemSelectMarkup(id, current, emptyLabel) {

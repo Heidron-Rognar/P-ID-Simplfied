@@ -4769,7 +4769,7 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p4-v10/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v3/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/sim\.js\?v=20270101-qa-v3/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
@@ -5489,6 +5489,66 @@ var airN81 = FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 0.657 })
 ok(airN81.ok && airN81.coolpropCrossCheck === null,
   'cross-check honestly null when CoolProp unavailable; PsychroLib values unaffected (P6-11)');
 delete global.psychrolib;
+
+/* §82 Phase 5 slice 2b (A49): ISA pressure<->elevation helpers +
+ * app Pressure (default) / Elevation mirror widgets. Behavior locks
+ * on the pure helpers and the sim tie-in (pressurePa from elevation
+ * reaches the backend); app wiring is source-locked (no DOM in the
+ * suite — the §77-79 pattern). Reference values are the published
+ * ISA troposphere table (1000 m = 89 874.6 Pa etc.). */
+var isa0 = FLUIDS.pressurePaFromElevation(0);
+var isa1k = FLUIDS.pressurePaFromElevation(1000);
+var isa15 = FLUIDS.pressurePaFromElevation(1500);
+var isa3k = FLUIDS.pressurePaFromElevation(3000);
+ok(isa0.ok && isa0.pressurePa === 101325 &&
+  Math.abs(isa1k.pressurePa - 89874.6) < 10 && Math.abs(isa15.pressurePa - 84556.0) < 10 &&
+  Math.abs(isa3k.pressurePa - 70108.5) < 10,
+  'pressurePaFromElevation matches published ISA table values (P7-01)');
+ok(FLUIDS.pressurePaFromElevation('1500').ok === false &&
+  FLUIDS.pressurePaFromElevation(NaN).ok === false &&
+  FLUIDS.pressurePaFromElevation(Infinity).ok === false &&
+  FLUIDS.pressurePaFromElevation(11001).ok === false &&
+  FLUIDS.pressurePaFromElevation(-501).ok === false,
+  'pressurePaFromElevation rejects non-numeric and out-of-troposphere inputs (P7-02)');
+var inv0 = FLUIDS.elevationFromPressurePa(101325);
+var inv1k = FLUIDS.elevationFromPressurePa(89874.6);
+ok(Math.abs(inv0.elevationM) < 1e-6 && Math.abs(inv1k.elevationM - 1000) < 2 &&
+  Math.abs(FLUIDS.elevationFromPressurePa(isa15.pressurePa).elevationM - 1500) < 1e-6,
+  'elevationFromPressurePa inverts the formula (round-trip locks, P7-03)');
+ok(FLUIDS.elevationFromPressurePa(0).ok === false &&
+  FLUIDS.elevationFromPressurePa(-5).ok === false &&
+  FLUIDS.elevationFromPressurePa('x').ok === false &&
+  FLUIDS.elevationFromPressurePa(999999).ok === false,
+  'elevationFromPressurePa rejects non-positive/garbage/out-of-range pressures (P7-04)');
+FLUIDS.setCoolpropModule(cpFake80);
+var simAlt82 = SIM.computeConnections([], { fluidId: 'water', temperatureC: 60,
+  pressurePa: FLUIDS.pressurePaFromElevation(1500).pressurePa, flowM3h: 10 });
+ok(simAlt82.ok && Math.abs(simAlt82.fluid.pressurePa - 84556.0) < 10,
+  'elevation-derived pressurePa reaches the fluid backend through the sim (P7-05)');
+FLUIDS.setCoolpropLoader(null); /* Node -> failed, seam hygiene */
+var appSrc82 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+var idx82 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
+ok(idx82.indexOf('id="sim-pressure"') >= 0 && idx82.indexOf('id="sim-elevation"') >= 0 &&
+  idx82.indexOf('value="101.325"') >= 0 && idx82.indexOf('id="sim-elevation" min="-500"') >= 0,
+  'Pressure (default sea-level seed) + Elevation widgets exist in the sim bar (P7-06 lock)');
+ok(/pressureKpa: \{ widget: 'sim-pressure', output: 'sim-pressure-out', unit: 'kPa'/.test(appSrc82) &&
+  /siteElevationM: \{ widget: 'sim-elevation', output: 'sim-elevation-out', unit: 'm'/.test(appSrc82) &&
+  /name: 'pressureKpa', label: 'System pressure', unit: 'kPa'/.test(appSrc82) &&
+  /name: 'siteElevationM', label: 'Site elevation', unit: 'm'/.test(appSrc82),
+  'both params registered canonical (kPa / m) with widget specs (P7-07 lock)');
+ok(/pressurePa: effectivePressurePa\(\),/.test(appSrc82) &&
+  /function effectivePressurePa\(\)/.test(appSrc82) &&
+  /scenarioNumber\('pressureKpa',/.test(appSrc82),
+  'sim assembly derives pressurePa from canonical pressureKpa (P7-08 lock)');
+ok(/window\.PID_FLUIDS\.elevationFromPressurePa\(kpa \* 1000\)/.test(appSrc82) &&
+  /window\.PID_FLUIDS\.pressurePaFromElevation\(m\)/.test(appSrc82) &&
+  /reflectPressureMirror\('siteElevationM'/.test(appSrc82) &&
+  /reflectPressureMirror\('pressureKpa'/.test(appSrc82) &&
+  /function strictInputVal\(el\)/.test(appSrc82),
+  'listeners keep Pressure <-> Elevation mirrors consistent via ISA helpers; strict parse (P7-09 lock)');
+ok(/js\/app\.js\?v=20270101-p5-v3/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
+  idx82.indexOf('101.325 kPa by default') >= 0,
+  'app cache tag bumped for the new widgets; readout documents the sea-level default (P7-10 lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

@@ -535,6 +535,35 @@ Derivative outputs are not exposed: this glue's
 ratio + enthalpy; ≈0.5% from PsychroLib at the probed state),
 null when CoolProp is unavailable — PsychroLib remains primary.
 
+## F21. Site pressure from elevation — ISA barometric formula (Phase 5 slice 2b)
+
+Absolute pressure at site elevation h (ISA standard atmosphere,
+troposphere):
+
+    P(h) = 101325 · (1 − 2.25577×10⁻⁵ · h)^5.25588     [Pa, h in m]
+
+Inverse: h(P) = (1 − (P/101325)^(1/5.25588)) / 2.25577×10⁻⁵.
+Defined for −500 ≤ h ≤ 11000 m; outside, `{ok:false}` (no
+extrapolation). Reference values (published ISA table, locked §82):
+0 m = 101325.0 Pa · 1000 m = 89874.6 Pa · 1500 m = 84556.0 Pa
+(Baguio-class altitude) · 2000 m = 79495.2 Pa · 3000 m = 70108.5 Pa.
+
+App doctrine (owner decision 2027-01-01 — direct pressure is the
+default mode): canonical scenario `pressureKpa` (seed 101.325,
+constraints 10–110 kPa) is the truth the sim consumes (×1000 →
+`pressurePa`); `siteElevationM` (seed 0, −500–11000 m) is a mirror
+kept consistent by widget listeners via
+`PID_FLUIDS.pressurePaFromElevation` / `elevationFromPressurePa`
+(editing either field recomputes the other; out-of-range mirror
+conversions leave the stored mirror untouched). Display conversion
+is slice-4 machinery (kPa↔psi, m↔ft). Empty/garbage widget text is
+absent (strict parse), never 0.
+
+Implementation: `js/fluids.js` (`pressurePaFromElevation`,
+`elevationFromPressurePa`), widgets/listeners/assembly in
+`js/app.js` (`effectivePressurePa`), markup in `index.html`
+(`sim-pressure`, `sim-elevation`). See A49 slice-2b addendum.
+
 ---
 
 *Update rule: any change to calculation code must add/revise the matching

@@ -994,6 +994,27 @@ pressure/elevation fields, Open-Meteo elevation lookup (would need
 a deliberate CSP `connect-src` loosening), specific brine/refrigerant
 registrations, official-build INCOMP swap.
 
+*Slice 2b implementation note (2027-01-01, owner decision: build the
+offline manual fields, direct pressure as the DEFAULT mode; §82 locks
+P7-01…P7-10):* the sim bar gains Pressure (canonical `pressureKpa`,
+seeded 101.325 kPa = sea level) and Elevation (canonical
+`siteElevationM`, seeded 0 m) number inputs, registered scenarios
+with constraints 10–110 kPa / −500–11000 m and slice-4 display
+conversion (kPa↔psi, m↔ft already in DISPLAY_IMPERIAL). The two
+params are mirrors kept consistent by the widget listeners through
+`PID_FLUIDS.pressurePaFromElevation` /
+`elevationFromPressurePa` (ISA troposphere barometric formula,
+P = 101325·(1−2.25577e-5·h)^5.25588, valid −500..11000 m, honest
+failure outside). Editing either field recomputes and syncs the
+other; sim assembly consumes only canonical pressureKpa (×1000 →
+`pressurePa`), so programmatic registry writes that update one
+mirror without the other still compute correctly — elevation is a
+convenience view, pressure is truth. Empty/garbage input is absent
+(never coerced to 0 — §79 strict-parse doctrine) and snaps back to
+the registry value. Open-Meteo auto-elevation remains deferred
+(would need a deliberate CSP `connect-src` loosening; manual entry
+covers offline use).
+
 ## A50. Phase 6 direction — OpenModelica importation for long-duration duty studies (2027-01-01)
 
 Owner decision: after Phase 5, add Phase 6 — OpenModelica

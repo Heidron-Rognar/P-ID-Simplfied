@@ -504,6 +504,44 @@
       criticalTemperatureC: Tc === null ? null : Tc - 273.15, criticalPressurePa: out('p_critical') };
   }
 
+  /* Phase 5 slice 2b (A49) — site pressure <-> elevation, ISA standard
+   * atmosphere troposphere barometric formula:
+   *   P(h) = 101325 · (1 − 2.25577e-5 · h)^5.25588   [Pa, h in m]
+   * defined for −500..11000 m (below/above that the troposphere model
+   * is out of range and we fail honestly instead of extrapolating).
+   * The app keeps pressureKpa (canonical kPa) and siteElevationM as
+   * mutually-consistent scenario mirrors — editing either field
+   * recomputes the other through these helpers; sim assembly always
+   * consumes pressure (option 2, direct pressure, is the default
+   * mode; elevation is the convenience converter, owner decision
+   * 2027-01-01). Reference: ISA table — 1000 m = 89 874.6 Pa,
+   * 2000 m = 79 495.2 Pa, 3000 m = 70 108.5 Pa (locked in §82). */
+  var ISA_P0 = 101325, ISA_LAPSE = 2.25577e-5, ISA_EXP = 5.25588, ISA_HMIN = -500, ISA_HMAX = 11000;
+  function pressurePaFromElevation(elevationM) {
+    if (typeof elevationM !== 'number' || !Number.isFinite(elevationM)) {
+      return { ok: false, error: 'pressurePaFromElevation needs a finite elevation in metres; got ' +
+        (typeof elevationM === 'number' ? elevationM : typeof elevationM) + '.' };
+    }
+    if (elevationM < ISA_HMIN || elevationM > ISA_HMAX) {
+      return { ok: false, error: 'ISA troposphere barometric formula is defined for −500..11000 m; got ' + elevationM + ' m.' };
+    }
+    return { ok: true, elevationM: elevationM,
+      pressurePa: ISA_P0 * Math.pow(1 - ISA_LAPSE * elevationM, ISA_EXP),
+      source: 'ISA standard atmosphere (troposphere barometric formula)' };
+  }
+  function elevationFromPressurePa(pressurePa) {
+    if (typeof pressurePa !== 'number' || !Number.isFinite(pressurePa) || pressurePa <= 0) {
+      return { ok: false, error: 'elevationFromPressurePa needs a positive finite pressure in Pa.' };
+    }
+    var h = (1 - Math.pow(pressurePa / ISA_P0, 1 / ISA_EXP)) / ISA_LAPSE;
+    if (h < ISA_HMIN || h > ISA_HMAX) {
+      return { ok: false, error: 'Pressure ' + Math.round(pressurePa) + ' Pa corresponds to ' + Math.round(h) +
+        ' m — outside the ISA troposphere range (−500..11000 m).' };
+    }
+    return { ok: true, pressurePa: pressurePa, elevationM: h,
+      source: 'ISA standard atmosphere (troposphere barometric formula, inverted)' };
+  }
+
   /* Frozen reference data (audit R7): byId hands out live entries. */
   FLUIDS.forEach(function (f) { Object.freeze(f); });
   Object.freeze(FLUIDS);
@@ -523,7 +561,8 @@
     registerBackend: registerBackend, unregisterBackend: unregisterBackend,
     airProperties: airProperties, state: fluidState,
     prefetch: ensureCoolprop, coolpropStatus: coolpropStatus,
-    setCoolpropModule: setCoolpropModule, setCoolpropLoader: setCoolpropLoader };
+    setCoolpropModule: setCoolpropModule, setCoolpropLoader: setCoolpropLoader,
+    pressurePaFromElevation: pressurePaFromElevation, elevationFromPressurePa: elevationFromPressurePa };
   global.PID_FLUIDS = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
