@@ -308,6 +308,33 @@
   /* Coalesce bursts (drag pointermove fires onChange per move)
    * into one compute per animation frame instead of per event. */
   var simRefreshQueued = false;
+  /* Slice 3 read path: the sim reads scenario params from the
+   * registry (adapter.getScenarioValue) — the notebook is
+   * authoritative since the flip. Failure-degraded: a missing
+   * adapter, a missing/invalid registry value, or a throwing
+   * getter falls back to the DOM widget value, exactly as the
+   * sim read before. Validation is strict about type: a number
+   * scenario must hand back a finite number, a string scenario
+   * a non-empty string — anything else is treated as absent
+   * (missing is not zero, and a stale default is never invented). */
+  function scenarioNumber(name, domValue) {
+    if (adapter && adapter.getScenarioValue) {
+      try {
+        var v = adapter.getScenarioValue(name);
+        if (typeof v === 'number' && Number.isFinite(v)) return v;
+      } catch (e) { /* registry path unavailable: DOM fallback below */ }
+    }
+    return domValue;
+  }
+  function scenarioString(name, domValue) {
+    if (adapter && adapter.getScenarioValue) {
+      try {
+        var v = adapter.getScenarioValue(name);
+        if (typeof v === 'string' && v !== '') return v;
+      } catch (e) { /* registry path unavailable: DOM fallback below */ }
+    }
+    return domValue;
+  }
   function refreshLiveSim() {
     if (!simLive || simRefreshQueued) return;
     simRefreshQueued = true;
@@ -326,11 +353,13 @@
         eng: el.eng, tag: el.tag, label: el.label };
     });
     var system = window.PID_SIM.computeSystem(items, simElements, {
-      fluidId: $('sim-fluid').value, temperatureC: +$('sim-temp').value,
-      glycolVolPct: $('sim-glycol') ? +$('sim-glycol').value : 30,
-      flowM3h: +$('sim-flow').value, roughnessMm: +$('sim-rough').value, minorK: 0,
-      solveOperatingPoint: $('sim-mode') && $('sim-mode').value === 'solve',
-      bendK: $('sim-bendk') ? +$('sim-bendk').value : 0.3,
+      fluidId: scenarioString('fluidId', $('sim-fluid').value),
+      temperatureC: scenarioNumber('temperatureC', +$('sim-temp').value),
+      glycolVolPct: scenarioNumber('glycolVolPct', $('sim-glycol') ? +$('sim-glycol').value : 30),
+      flowM3h: scenarioNumber('flowM3h', +$('sim-flow').value),
+      roughnessMm: scenarioNumber('roughnessMm', +$('sim-rough').value), minorK: 0,
+      solveOperatingPoint: scenarioString('mode', $('sim-mode') ? $('sim-mode').value : 'manual') === 'solve',
+      bendK: scenarioNumber('bendK', $('sim-bendk') ? +$('sim-bendk').value : 0.3),
       scaleMmPerUnit: scaleDefault ? window.PID_SIM.DEFAULT_SCALE_MM_PER_UNIT : editor.scaleMmPerUnit,
       defaultDiameterMm: window.PID_SIM.DEFAULT_DIAMETER_MM
     });
@@ -433,9 +462,10 @@
   });
   /* Scenario inputs (B0-5, slice 2): sim-bar state mirrored into
    * the registry as scenario: properties. Writes ride along on the
-   * existing listeners; refreshLiveSim still reads the DOM inputs
-   * directly — the registry read-flip is slice 3. minorK is a
-   * hardcoded 0 in refreshLiveSimNow (no UI input), not registered. */
+   * existing listeners; since slice 3 refreshLiveSimNow reads
+   * these registry values back (DOM fallback when the registry
+   * path is unavailable/invalid). minorK is a hardcoded 0 in
+   * refreshLiveSimNow (no UI input), not registered. */
   function syncScenario(name, value) {
     if (adapter && adapter.setScenarioValue) {
       try { adapter.setScenarioValue(name, value); } catch (e) { /* mirror is best-effort */ }
@@ -452,7 +482,7 @@
         { name: 'bendK', label: 'Route bend loss coefficient', value: $('sim-bendk') ? +$('sim-bendk').value : 0.3 },
         { name: 'mode', label: 'Simulation mode', value: $('sim-mode') ? $('sim-mode').value : 'manual' }
       ]);
-    } catch (e) { /* scenario mirror is best-effort; DOM inputs stay authoritative */ }
+    } catch (e) { /* scenario registration is best-effort; refreshLiveSimNow keeps its DOM fallback */ }
   }
   $('sim-temp').addEventListener('input', function (e) {
     $('sim-temp-out').textContent = e.target.value + ' °C';

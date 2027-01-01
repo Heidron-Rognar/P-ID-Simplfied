@@ -770,3 +770,24 @@ a refused load never leaves a half-cleared registry (PR40-01).
 Strict inspector parsing counts whitespace-only text as empty
 (missing → refused), since `Number('   ')` would otherwise read
 as a stated 0 (PR40-02).
+
+## A47. Phase 4 slice 3 — sim reads scenario params from the registry (2027-01-01)
+
+`refreshLiveSimNow` no longer reads the seven sim-bar widgets
+directly. Each scenario param (`fluidId`, `temperatureC`,
+`glycolVolPct`, `flowM3h`, `roughnessMm`, `bendK`, `mode`) is read
+via the adapter's `getScenarioValue` through strict helpers in
+`js/app.js`: a number scenario must return a finite number and a
+string scenario a non-empty string, otherwise the DOM widget value
+is the fallback (missing adapter, missing scenario, or throwing
+getter included). The registry is authoritative when it answers —
+sim-bar edits already sync into it on the existing listeners
+(slice 2), and programmatic registry writes now drive the sim the
+same way. Failure-degraded by design: the editor/sim keep working
+with the engine unavailable, on DOM values exactly as before this
+slice. Golden equivalence is test-locked (§72): identical inputs
+produce identical sim output through either path. Out of scope,
+unchanged: element `eng` reads stay on `el.eng` (slice-2 write-
+through keeps registry fields in step); `minorK` stays hardcoded
+0; the metric/imperial toggle is slice 4. No formula or default
+changes.

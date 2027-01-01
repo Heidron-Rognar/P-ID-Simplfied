@@ -1,14 +1,18 @@
 # Phase 4 — App wiring
 
-**Status: in progress — slice 2 landed (2026-12-31, A45/§65).**
+**Status: in progress — slice 3 landed (2027-01-01, A47/§72).**
 `js/adapter.js` owns one registry+scheduler per drawing: port/element/
 scenario id scheme defined (B0-7), `loadDrawing()` clears on every
 load path (B0-6), diff-based `refresh()` on edits/undo restores.
 Slice 2 added element field properties with provenance, inspector
 write-through (`setFieldValue`, legacy fallback), and sim-bar
 scenario registration (B0-5; values survive drawing loads).
-Remaining slices: sim reads from the registry, metric/imperial UI
-toggle.
+Slice 3 flipped the sim read path: `refreshLiveSimNow` reads all
+seven scenario params back from the registry (A47/§72), with the
+DOM widgets as validated fallback. Element `eng` reads stay on
+`el.eng` (kept in sync by slice-2 write-through) — flipping those
+is a separate later step if ever needed. Remaining slices:
+metric/imperial UI toggle.
 
 Scope (per `DEPENDENCY_ENGINE_PLAN.md` + Phase 0 §6.4): one registry
 per drawing owned by an adapter; `el.eng` backstops Primary Inputs,
@@ -125,6 +129,16 @@ inspector/pump-curve text parsed as 0 via `Number('   ')`; empty
 now means trim-empty. Cache tags re-bumped (`adapter.js` p4-v5,
 `app.js` p4-v4). QA-07 no-owner trace fallback and the remaining
 internal `parseFloat` SVG-attribute reads noted as accepted.
+
+**Slice 3 semantics (2027-01-01, A47/§72):** scenario params are
+registry-authoritative — sim-bar edits sync into the registry on
+the existing listeners and `refreshLiveSimNow` reads them back via
+`getScenarioValue` through strict type-validated helpers; a missing
+adapter/scenario or throwing getter falls back to the DOM value
+(failure-degraded, as slice 1 promised). Golden equivalence locked:
+registry-read params produce byte-identical sim output to the old
+DOM-literal params on the same fixture. `minorK` remains hardcoded
+0 (no UI input, unregistered — unchanged).
 
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

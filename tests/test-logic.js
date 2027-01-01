@@ -4766,7 +4766,7 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v5/.test(idx70) && /js\/app\.js\?v=20270101-p4-v4/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v6/.test(idx70) && /js\/app\.js\?v=20270101-p4-v5/.test(idx70) &&
   /js\/sim\.js\?v=20270101-qa-v2/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
@@ -4797,6 +4797,63 @@ ok(/input\.value\.trim\(\) === '' \? NaN : Number\(input\.value\)/.test(appSrc71
   /qRaw70\.trim\(\) === ''/.test(appSrc71) && /hRaw70\.trim\(\) === ''/.test(appSrc71) &&
   !/input\.value === '' \? NaN/.test(appSrc71),
   'whitespace-only inspector/pump-curve text parses as missing NaN, never 0 (PR40-02 lock)');
+
+/* §72 Phase 4 slice 3 — the sim reads scenario params from the
+ * registry (A47). The shell helpers live in js/app.js (DOM IIFE,
+ * source-locked below like §65/§66); the behavioural half proves
+ * at the adapter/sim seam that registry-read params are golden-
+ * identical to the old DOM-literal params, that a registry write
+ * drives the sim, and that a missing scenario falls back to the
+ * DOM value instead of inventing zero. */
+function tEdge72(id, a, pa, b, pb, lenM) {
+  return { id: id, sizeDN: 'DN50', floating: false, fromEl: a, fromPort: pa, toEl: b, toPort: pb,
+    points: [{ x: 0, y: 0 }, { x: lenM * 100, y: 0 }] };
+}
+var items72 = [tEdge72('c1', 'el1', 'discharge', 'el2', 'suction', 10),
+  tEdge72('c2', 'el2', 'discharge', 'el3', 'in', 5), tEdge72('c3', 'el3', 'out', 'el4', 'in', 5)];
+var els72 = [{ uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1' }, { uid: 'el2', symbolId: 'chiller', tag: 'CH' },
+  { uid: 'el3', symbolId: 'tee', tag: 'T' }, { uid: 'el4', symbolId: 'centrifugal-pump', tag: 'P2' }];
+var ad72 = ADAPTER.createAdapter();
+ad72.registerScenarios([
+  { name: 'fluidId', value: 'water' }, { name: 'temperatureC', value: 20 }, { name: 'glycolVolPct', value: 30 },
+  { name: 'flowM3h', value: 10 }, { name: 'roughnessMm', value: 0.045 }, { name: 'bendK', value: 0.3 },
+  { name: 'mode', value: 'manual' }]);
+function scenNum72(n, d) {
+  try { var v = ad72.getScenarioValue(n); if (typeof v === 'number' && Number.isFinite(v)) return v; } catch (e) { /* fallback */ }
+  return d;
+}
+function scenStr72(n, d) {
+  try { var v = ad72.getScenarioValue(n); if (typeof v === 'string' && v !== '') return v; } catch (e) { /* fallback */ }
+  return d;
+}
+function paramsFromRegistry72() {
+  return { fluidId: scenStr72('fluidId', 'water'), temperatureC: scenNum72('temperatureC', 20),
+    glycolVolPct: scenNum72('glycolVolPct', 30), flowM3h: scenNum72('flowM3h', 10),
+    roughnessMm: scenNum72('roughnessMm', 0.045), minorK: 0,
+    solveOperatingPoint: scenStr72('mode', 'manual') === 'solve', bendK: scenNum72('bendK', 0.3),
+    scaleMmPerUnit: 10, defaultDiameterMm: 50 };
+}
+var sysReg72 = SIM.computeSystem(items72, els72, paramsFromRegistry72());
+var sysDom72 = SIM.computeSystem(items72, els72, { fluidId: 'water', temperatureC: 20, glycolVolPct: 30,
+  flowM3h: 10, roughnessMm: 0.045, minorK: 0, solveOperatingPoint: false, bendK: 0.3,
+  scaleMmPerUnit: 10, defaultDiameterMm: 50 });
+ad72.setScenarioValue('flowM3h', 25);
+var sysFlow72 = SIM.computeSystem(items72, els72, paramsFromRegistry72());
+ad72.registry.unregisterProperty('scenario:flowM3h');
+ok(sysReg72.ok && sysDom72.ok && JSON.stringify(sysReg72.pipe) === JSON.stringify(sysDom72.pipe) &&
+  sysFlow72.ok && sysFlow72.pipe.flowM3h === 25 &&
+  sysFlow72.pipe.totalPressureDropPa !== sysReg72.pipe.totalPressureDropPa &&
+  scenNum72('flowM3h', 10) === 10,
+  'registry-read sim params are golden-identical to DOM params; registry writes drive the sim; missing scenario falls back (slice 3 lock)');
+var appSrc72 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(/function scenarioNumber\(name, domValue\)/.test(appSrc72) && /function scenarioString\(name, domValue\)/.test(appSrc72) &&
+  /typeof v === 'number' && Number\.isFinite\(v\)/.test(appSrc72) && /typeof v === 'string' && v !== ''/.test(appSrc72) &&
+  /fluidId: scenarioString\('fluidId'/.test(appSrc72) && /temperatureC: scenarioNumber\('temperatureC'/.test(appSrc72) &&
+  /glycolVolPct: scenarioNumber\('glycolVolPct'/.test(appSrc72) && /flowM3h: scenarioNumber\('flowM3h'/.test(appSrc72) &&
+  /roughnessMm: scenarioNumber\('roughnessMm'/.test(appSrc72) && /bendK: scenarioNumber\('bendK'/.test(appSrc72) &&
+  /solveOperatingPoint: scenarioString\('mode'/.test(appSrc72) &&
+  !/fluidId: \$\('sim-fluid'\)\.value, temperatureC:/.test(appSrc72),
+  'refreshLiveSimNow reads all seven scenario params through validated registry helpers with DOM fallback (slice 3 wiring lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

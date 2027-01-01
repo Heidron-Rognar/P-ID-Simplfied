@@ -1,12 +1,12 @@
-/* Drawing adapter — Phase 4 slices 1–2 (PID_ADAPTER).
+/* Drawing adapter — Phase 4 slices 1–3 (PID_ADAPTER).
  *
  * Owns the ONE property registry (+ scheduler) for the current
  * drawing and keeps it in sync with the editor model. The canvas
  * and sim contain no dependency-engine logic; they talk to this
  * adapter (slice 1: port-property registration + lifecycle;
  * slice 2: element field properties + inspector write-through +
- * scenario registration — see Assumptions A44/A45. Sim reads
- * through the registry land in slice 3).
+ * scenario registration — see Assumptions A44/A45; slice 3: the
+ * sim reads scenario params through the registry).
  *
  * Property id scheme (B0-7, defined here):
  *   element:  el:<enc(uid)>

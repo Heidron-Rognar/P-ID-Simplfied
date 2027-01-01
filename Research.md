@@ -239,7 +239,7 @@ Change → should affect → today:
 | Fluid temperature (water) | ρ/μ → Re, friction, Δp, pump rise | ✅ |
 | Sim turned OFF | — | inspector "Live:" values clear (shown stale-by-design, with hint) |
 | Element field edit (inspector) | registry `el:<uid>:<key>` mirror + `el.eng` (sim) | ✅ both move together via adapter write-through (Phase 4 slice 2, A45); registry-only writes do not reach the sim until the slice-3 read flip |
-| Sim-bar scenario edit | registry `scenario:<name>` mirror + sim params | ✅ DOM input drives the sim today and mirrors into the registry (slice 2, B0-5); the sim reads the registry copy from slice 3 |
+| Sim-bar scenario edit | registry `scenario:<name>` (authoritative) → sim params | ✅ sim reads the registry copy since Phase 4 slice 3 (A47); DOM widgets are the editor + fallback when the registry path is unavailable |
 
 Rule of thumb: **every 💾 row above is a known stale-risk** to be
 wired or explicitly retired when the thermal stage lands; none may be
