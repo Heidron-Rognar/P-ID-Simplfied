@@ -592,7 +592,18 @@
           var cr = null;
           try { cr = scheduler.clearCalculations(); } catch (e) { cr = null; }
           if (cr && cr.ok) calculationsCleared = cr.cleared || 0;
-          else skipped.push({ reason: 'scheduler calculations not cleared: ' + (cr && cr.error ? cr.error : 'no result') });
+          else {
+            /* PR40-01: a refused clear (scheduler mid-run) must
+             * abort the load BEFORE the registry wipe — clearing
+             * the registry under a running calculation orphans it
+             * mid-flight. Nothing has been mutated yet: invalidate
+             * the signature so the next sync retries the load, and
+             * keep lastDrawingId so refresh() still sees the
+             * identity change once execution finishes. */
+            lastSignature = null;
+            return fail('adapter loadDrawing aborted: scheduler calculations not cleared: ' +
+              (cr && cr.error ? cr.error : 'no result'));
+          }
         }
         var failures = applyModel(desired, true, skipped);
         /* Only a fully-applied sync may claim the signature (He-1

@@ -4766,12 +4766,37 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v4/.test(idx70) && /js\/app\.js\?v=20270101-p4-v3/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v5/.test(idx70) && /js\/app\.js\?v=20270101-p4-v4/.test(idx70) &&
   /js\/sim\.js\?v=20270101-qa-v2/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
   !/parseFloat\(row\.querySelector/.test(appSrc70),
   'script cache tags bumped for every changed module and mirrors match; inspector parses are strict Number (P4-CACHE/P4-03 lock)');
+
+/* §71 PR #40 QA scour (Gemini re-audit of 858cb27): PR40-01 a
+ * loadDrawing() attempted mid-run (scheduler executing) must abort
+ * BEFORE the registry wipe instead of orphaning the running calc;
+ * PR40-02 whitespace-only inspector text is missing (NaN), never 0. */
+var ad71 = ADAPTER.createAdapter();
+ad71.registerScenarios([{ name: 'q', value: 3 }]);
+ad71.registry.registerProperty({ id: 'out', classification: 'derived', dataType: 'number' });
+var midLoad71 = null;
+ad71.scheduler.registerCalculation('calc-out', { inputs: ['scenario:q'], outputs: ['out'], run: function (ctx) {
+  midLoad71 = ad71.loadDrawing({ drawingId: 'drawing-new', elements: [], portsFor: function () { return []; } });
+  return ctx.get('scenario:q') * 2;
+} });
+var run71 = ad71.scheduler.runAll();
+var retryLoad71 = ad71.loadDrawing({ drawingId: 'drawing-new', elements: [], portsFor: function () { return []; } });
+ok(midLoad71 !== null && midLoad71.ok === false && /aborted/.test(midLoad71.error || '') &&
+  run71.counts.ok === 1 && run71.counts.error === 0 && ad71.registry.getValue('out') === null &&
+  ad71.scheduler.listCalculations().length === 0 && retryLoad71.ok === true && retryLoad71.cleared === true &&
+  retryLoad71.calculationsCleared === 1 && ad71.getScenarioValue('q') === 3,
+  'mid-run loadDrawing aborts before wiping the registry; the same load retries cleanly after the run (PR40-01 lock)');
+var appSrc71 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(/input\.value\.trim\(\) === '' \? NaN : Number\(input\.value\)/.test(appSrc71) &&
+  /qRaw70\.trim\(\) === ''/.test(appSrc71) && /hRaw70\.trim\(\) === ''/.test(appSrc71) &&
+  !/input\.value === '' \? NaN/.test(appSrc71),
+  'whitespace-only inspector/pump-curve text parses as missing NaN, never 0 (PR40-02 lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

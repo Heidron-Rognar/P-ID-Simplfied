@@ -722,10 +722,11 @@
     });
     box.querySelectorAll('.insp-eng-field').forEach(function (input) {
       input.addEventListener('change', function () {
-        /* Strict parse (P4-03): Number rejects trailing junk
-         * ('100abc' -> NaN) where parseFloat would accept 100;
-         * '' is NaN, never 0 — missing is not zero. */
-        var v = input.value === '' ? NaN : Number(input.value);
+        /* Strict parse (P4-03/PR40-02): Number rejects trailing
+         * junk ('100abc' -> NaN) where parseFloat would accept
+         * 100; empty/whitespace-only is NaN, never 0 — missing
+         * is not zero (Number('   ') === 0 unguarded). */
+        var v = input.value.trim() === '' ? NaN : Number(input.value);
         if (!Number.isFinite(v)) { renderInspector(); return; }
         var key = input.getAttribute('data-eng-key');
         /* Registry write path first (slice 2, A45): the adapter
@@ -810,7 +811,7 @@
              * '' -> NaN (refused below), trailing junk -> NaN. */
             var qRaw70 = row.querySelector('.pump-curve-q').value;
             var hRaw70 = row.querySelector('.pump-curve-h').value;
-            pts[idx] = { qM3h: qRaw70 === '' ? NaN : Number(qRaw70), hM: hRaw70 === '' ? NaN : Number(hRaw70) };
+            pts[idx] = { qM3h: qRaw70.trim() === '' ? NaN : Number(qRaw70), hM: hRaw70.trim() === '' ? NaN : Number(hRaw70) };
             if (!Number.isFinite(pts[idx].qM3h) || !Number.isFinite(pts[idx].hM)) { renderInspector(); return; }
             pcSavePoints(pts);
           });

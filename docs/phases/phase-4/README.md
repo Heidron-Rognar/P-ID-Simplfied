@@ -115,5 +115,16 @@ NaN, never 0; trailing junk refused). P4-04 (Low) —
 `equipment.valueInRange` (prototype keys are junk = unconstrained).
 Carried QA-01/QA-07 closed in their phase binders (§70).
 
+**PR #40 QA scour (§71, Gemini re-audit of `858cb27`):** PR40-01
+(Medium) — a `loadDrawing()` attempted while the scheduler was
+mid-run recorded the refused `clearCalculations()` as a skip but
+still wiped the registry, orphaning the running calc; now the load
+aborts before any mutation (signature invalidated, drawing identity
+preserved so the next sync retries). PR40-02 (Low) — whitespace-only
+inspector/pump-curve text parsed as 0 via `Number('   ')`; empty
+now means trim-empty. Cache tags re-bumped (`adapter.js` p4-v5,
+`app.js` p4-v4). QA-07 no-owner trace fallback and the remaining
+internal `parseFloat` SVG-attribute reads noted as accepted.
+
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

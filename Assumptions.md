@@ -761,3 +761,12 @@ degrade honestly instead of throwing or fabricating (§70):
   point inputs parse via `Number` with empty → NaN (refused): the
   empty string is missing, never 0, and trailing junk is refused
   rather than truncated (P4-03).
+
+*Addendum (PR #40 QA scour, §71):* the drawing-load lifecycle is
+atomic against a running scheduler — if calculations cannot be
+cleared (execution in progress), `loadDrawing` aborts before
+touching the registry and the next sync retries the same load;
+a refused load never leaves a half-cleared registry (PR40-01).
+Strict inspector parsing counts whitespace-only text as empty
+(missing → refused), since `Number('   ')` would otherwise read
+as a stated 0 (PR40-02).
