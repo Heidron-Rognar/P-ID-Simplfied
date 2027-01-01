@@ -4772,7 +4772,7 @@ var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
 ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v7/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v2/.test(idx70) &&
-  /js\/sim\.js\?v=20270101-qa-v4/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
+  /js\/sim\.js\?v=20270101-p5-v1/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
   !/parseFloat\(row\.querySelector/.test(appSrc70),
@@ -5760,9 +5760,9 @@ ok(/constraints: \{ min: 10, max: 2000 \}/.test(appSrc85) &&
   FLUIDS.elevationFromPressurePa(2000000).ok === false,
   'loop-pressure cap is 2000 kPa (widget, registry, ranges); pressurized loops have no ISA elevation mirror (P10-05)');
 ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v7') >= 0 &&
-  idx85.indexOf('js/sim.js?v=20270101-qa-v4') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
+  idx85.indexOf('js/sim.js?v=20270101-p5-v1') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
   idx85.indexOf('js/fluids.js?v=20270101-p5-v8') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v6') === -1 &&
-  idx85.indexOf('js/sim.js?v=20270101-qa-v3') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
+  idx85.indexOf('js/sim.js?v=20270101-qa-v4') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
   'cache tags follow content for fluids/app/sim/psychrolib (P10-04)');
 var psychroSrc85 = fs70.readFileSync(__dirname + '/../js/psychrolib.js', 'utf8');
 var notices85 = fs70.readFileSync(__dirname + '/../THIRD_PARTY_NOTICES.md', 'utf8');
@@ -5854,7 +5854,7 @@ ok(dead86.ok === false && /0\.5 K from 212 °C/.test(dead86.error) &&
   FLUIDS.properties('water', { temperatureC: 150 }).ok === false,
   'above-table-range error explains the saturation deadband when pressure is stated (P11-06)');
 ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v7') >= 0 &&
-  idx86.indexOf('js/sim.js?v=20270101-qa-v4') >= 0,
+  idx86.indexOf('js/sim.js?v=20270101-p5-v1') >= 0,
   'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
 
@@ -6236,6 +6236,41 @@ ok(scope94.indexOf('computeNetwork') >= 0 && scope94.indexOf('bit-identical') >=
 var binder94 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/README.md', 'utf8');
 ok(binder94.indexOf('STAGE-C-SCOPE.md') >= 0 && binder94.indexOf('Stage C scoped') >= 0,
   'binder points at the Stage C scope (no code change claimed) (P19-02)');
+
+/* §95 Stage C1a substrate (2027-01-01): buildNetworkGraph extracted
+ * from detectTopology (behaviour-identical refactor — the whole
+ * 760-lock suite above is the regression proof) and exported for
+ * the C1b nodal solver. Circuits are connected components (D1,
+ * owner-confirmed): two disconnected runs -> two components;
+ * the Appendix-A mesh -> one component, 5 edges, degrees 2/3/2/3.
+ * Golden values computed pre-implementation (independent Python
+ * nodal solve) live in STAGE-C-SCOPE.md Appendix A. */
+var graph95a = SIM.buildNetworkGraph([
+  tEdge('c1', 'el1', 'discharge', 'el2', 'in', 10),
+  tEdge('c2', 'el2', 'out', 'el3', 'in', 5),
+  tEdge('c3', 'el4', 'discharge', 'el5', 'in', 10)
+], [
+  { uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'el2', symbolId: 'chiller' },
+  { uid: 'el3', symbolId: 'wye-strainer' }, { uid: 'el4', symbolId: 'centrifugal-pump' },
+  { uid: 'el5', symbolId: 'heat-exchanger' }
+]);
+ok(graph95a.components.length === 2 && graph95a.graph.edges.length === 3 &&
+  graph95a.components.some(function (c) { return c.length === 3; }),
+  'buildNetworkGraph: disconnected runs are separate circuit components (D1 substrate) (P20-01)');
+var graph95m = SIM.buildNetworkGraph([
+  tEdge('m1', 'S', 'out', 'A', 'in', 10), tEdge('m2', 'A', 'out', 'T', 'in', 10),
+  tEdge('m3', 'S', 'out', 'B', 'in', 20), tEdge('m4', 'B', 'out', 'T', 'in', 10),
+  tEdge('m5', 'A', 'out', 'B', 'in', 5)
+], [{ uid: 'S', symbolId: 'tee' }, { uid: 'A', symbolId: 'tee' }, { uid: 'T', symbolId: 'tee' }, { uid: 'B', symbolId: 'tee' }]);
+function deg95(g, n) { return (g.graph.adjacency[n] || []).length; }
+ok(graph95m.components.length === 1 && graph95m.graph.edges.length === 5 &&
+  deg95(graph95m, 'S') === 2 && deg95(graph95m, 'A') === 3 && deg95(graph95m, 'T') === 2 && deg95(graph95m, 'B') === 3,
+  'buildNetworkGraph: Appendix-A mesh is one component, 5 edges, degrees 2/3/2/3 (P20-01)');
+var scope95 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
+var idx95 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
+ok(scope95.indexOf('8831.57') >= 0 && scope95.indexOf('10.6132') >= 0 && scope95.indexOf('CONFIRMED') >= 0 &&
+  idx95.indexOf('js/sim.js?v=20270101-p5-v1') >= 0,
+  'mesh golden recorded pre-implementation; decisions D1-D5 confirmed; sim tag bumped (P20-02)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
