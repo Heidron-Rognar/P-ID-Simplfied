@@ -359,6 +359,8 @@ Use generic demonstration formulas only.
 
 ## Phase 4 --- Application Integration
 
+**Status (2027-01-01): ✅ Complete (slices 1–4) — see `docs/phases/phase-4/`.**
+
 Connect the dependency engine to:
 
 -   Existing canvas.
@@ -372,6 +374,8 @@ engine's core logic.
 
 ## Phase 5 --- Future Engineering Modules
 
+**Status (2027-01-01): Planned — sourcing decided (A49: import official CoolProp JS/WASM + PsychroLib JS). See `docs/phases/phase-5/`.**
+
 Only after the foundation is stable, introduce separate engineering
 modules such as:
 
@@ -383,6 +387,10 @@ modules such as:
 -   System simulation.
 
 These modules must integrate through the established interfaces.
+
+## Phase 6 --- OpenModelica Importation
+
+**Status (2027-01-01): Planned (after Phase 5) — see `docs/phases/phase-6/` and A50.** Long-duration duty studies via Modelica export (the motivating case: one year at full load — which component breaks down first, answered as simulated duty × named per-component life models). The Phase 4 Live sim stays untouched; OpenModelica is the export/study gear, never the live path.
 
 # 8. Initial Demonstration and Verification
 

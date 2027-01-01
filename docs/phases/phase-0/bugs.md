@@ -22,7 +22,7 @@ each was fixed. Read before touching editor duplicate/undo/load paths.
   joined the sanitised set (string/plain-object checks), unknown
   extensions still preserved (`4457462`, §10j).
 
-## Open (by design — Phase 4 decisions)
+## Phase 4 decisions (B0-5…B0-7 — all resolved)
 
 - **B0-5 Scenario inputs are DOM state.** Sim-bar inputs live in the
   shell, not saved JSON, so they cannot be registered properties yet.

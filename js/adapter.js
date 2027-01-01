@@ -1,4 +1,5 @@
-/* Drawing adapter — Phase 4 slices 1–3 (PID_ADAPTER).
+/* Drawing adapter — Phase 4 slices 1–3 + QA hardening (PID_ADAPTER).
+ * (Slice 4's display toggle lives shell-side in js/app.js.)
  *
  * Owns the ONE property registry (+ scheduler) for the current
  * drawing and keeps it in sync with the editor model. The canvas
