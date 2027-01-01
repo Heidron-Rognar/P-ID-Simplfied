@@ -209,10 +209,10 @@ Cd = 0.61 (F9); Cv conversions 4.40287 gpm per m³/h and 6894.757 Pa/psi
 
 | Property | Category | Status | Depends on | Brief explanation |
 | --- | --- | --- | --- | --- |
-| Fluid identity + composition (glycol % etc.) | User Input (scenario) | ✅ water only; others fail explicitly | — | CoolProp integration pending (A8) |
+| Fluid identity + composition (glycol % etc.) | User Input (scenario) | ✅ water + EG/PG glycol–water (Melinder fallback, A8); brines/refrigerants/unknown fail explicitly | — | CoolProp becomes primary at Phase 5 (A8); water is never substituted |
 | Bulk temperature (°C) | User Input (scenario) | ✅ sim bar | — | Property lookup key (water today) |
 | Pressure, humidity state pair (future) | User Input (future) | 🔭 | — | CoolProp needs 2 state variables; moist air needs (T, W or RH, p) ([CoolProp humid air](https://coolprop.org/fluid_properties/HumidAir.html)) |
-| Density ρ, viscosity μ, cp, ν | **Affected** (lookup/interpolation) | ✅ water table F5; glycol 🔭 CoolProp | fluid + temperature (+composition) | ASHRAE saturated-liquid water table, linear interpolation |
+| Density ρ, viscosity μ, cp, ν | **Affected** (lookup/interpolation) | ✅ water table F5; glycol Melinder correlations F5 (A8) | fluid + temperature (+composition) | ASHRAE saturated-liquid water table, linear interpolation |
 | Moist-air h, W, T_wb, T_dp, ρ_air | **Affected** (future) | 🔭 PsychroLib/CoolProp-HA | dry-bulb + humidity parameter + pressure | ASHRAE Ch.1 formulae ([PsychroLib](https://github.com/psychrometrics/psychrolib/blob/master/docs/overview.md)) |
 
 **Constants:** the ASHRAE water-table values themselves; PsychroLib/
@@ -238,6 +238,8 @@ Change → should affect → today:
 | Pump efficiency η | shaft power only | ✅ correct — η genuinely cannot change head/flow |
 | Fluid temperature (water) | ρ/μ → Re, friction, Δp, pump rise | ✅ |
 | Sim turned OFF | — | inspector "Live:" values clear (shown stale-by-design, with hint) |
+| Element field edit (inspector) | registry `el:<uid>:<key>` mirror + `el.eng` (sim) | ✅ both move together via adapter write-through (Phase 4 slice 2, A45); registry-only writes do not reach the sim until the slice-3 read flip |
+| Sim-bar scenario edit | registry `scenario:<name>` mirror + sim params | ✅ DOM input drives the sim today and mirrors into the registry (slice 2, B0-5); the sim reads the registry copy from slice 3 |
 
 Rule of thumb: **every 💾 row above is a known stale-risk** to be
 wired or explicitly retired when the thermal stage lands; none may be
@@ -249,9 +251,7 @@ left silently disconnected.
    add per-port `label` + `role` (Supply/Return/Suction/Discharge) +
    optional temperature setpoint, edited in the connector inspector,
    shown on canvas. Presets: chiller `in`=CHWR, `out`=CHWS.
-   *(Phase 4 slice 1 landed the id scheme + registry registration —
-   `js/adapter.js`, Assumptions A44; inspector editing of
-   label/role/setpoint is a later slice.)*
+   *(Phase 4 slice 1 landed the id scheme + registry registration — `js/adapter.js`, A44. Slice 2 added the `el:` field properties with inspector write-through and the `scenario:` inputs (A45); inspector editing of label/role/setpoint is a later slice.)*
 2. **Room element/type**: design T, humidity (RH *or* W), sensible/
    latent loads, outdoor-air state — the 🔭 root inputs of §1.
 3. **Coil thermal model** (FCU/AHU/HX): UA–LMTD or NTU-effectiveness

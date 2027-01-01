@@ -562,15 +562,48 @@
       try {
         var desired = desiredModel(drawing && drawing.elements, portsForOf(drawing, portsFor), fieldsForOf(fieldsFor));
         var skipped = desired.skipped.slice();
+        var did = editorDrawingId(drawing);
+        /* Redundant-load fast-path (P4-02): the shell calls
+         * loadDrawing after loadJSON AND the editor onChange chain
+         * may already have refreshed this exact drawing. If the
+         * identity + signature match what is actually in the
+         * registry, a second clear+register pass would be pure
+         * churn (and must not wipe calculations registered for
+         * this drawing in between). Different identity or drifted
+         * registry state still takes the full clear below. */
+        if (did && did === lastDrawingId && desired.signature === lastSignature &&
+            signatureMatchesRegistryState(desired)) {
+          return { ok: true, cleared: false, unchanged: true,
+            registered: Object.keys(desired.portDefs),
+            fieldsRegistered: Object.keys(desired.fieldDefs),
+            scenariosRegistered: Object.keys(scenarioState).map(scenarioPropertyId),
+            calculationsCleared: 0,
+            skipped: skipped };
+        }
+        /* P4-01: applyModel(clearFirst) wipes the registry, which
+         * orphans every registered calculation (their outputs
+         * vanish; runAll then errors per calc). Calculations are
+         * drawing-scoped: clear them (and their traces) BEFORE
+         * the registry clear; owners re-register after the load.
+         * Scenario inputs are app-level and survive (below);
+         * calculations deliberately do not. */
+        var calculationsCleared = 0;
+        if (scheduler && typeof scheduler.clearCalculations === 'function') {
+          var cr = null;
+          try { cr = scheduler.clearCalculations(); } catch (e) { cr = null; }
+          if (cr && cr.ok) calculationsCleared = cr.cleared || 0;
+          else skipped.push({ reason: 'scheduler calculations not cleared: ' + (cr && cr.error ? cr.error : 'no result') });
+        }
         var failures = applyModel(desired, true, skipped);
         /* Only a fully-applied sync may claim the signature (He-1
          * H5/H8): after a partial failure the signature must not
          * suppress the next refresh's repair pass. */
         lastSignature = failures ? null : desired.signature;
-        lastDrawingId = editorDrawingId(drawing);
+        lastDrawingId = did;
         return { ok: true, cleared: true, registered: Object.keys(desired.portDefs),
           fieldsRegistered: Object.keys(desired.fieldDefs),
           scenariosRegistered: Object.keys(scenarioState).map(scenarioPropertyId),
+          calculationsCleared: calculationsCleared,
           skipped: skipped };
       } catch (e) {
         lastSignature = null;

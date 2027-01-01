@@ -730,3 +730,34 @@ snapshots are not no-ops). `applyModel` guards null/undefined
 registry results on all four write sites, completing Addendum 3's
 "every adapter write path" claim — a hostile null records a
 per-item skip and the sync continues. Locks §69.
+
+## A46. Gemini full-audit follow-ups — hostile-input degradation & lifecycle semantics (2027-01-01)
+
+No formula or engineering default changes; hostile/garbage inputs
+degrade honestly instead of throwing or fabricating (§70):
+
+- **Hostile params/eng objects are absent, not zero.** A throwing-
+  `ownKeys` Proxy passed as sim params degrades to absent params
+  (downstream stated-input errors fire as usual); a hostile proxy
+  `el.eng` degrades `valuesFor` to the equipment type defaults.
+  Missing is never silently replaced with a plausible value (P0-01,
+  P0-02).
+- **Prototype-flavoured keys are junk keys.** `valueInRange` and the
+  shell's range lookup treat `constructor`/`toString` etc. as
+  unconstrained (hasOwnProperty guard), matching the long-stated
+  junk-key intent (P4-04).
+- **`traceFor` successor semantics.** Once a successor calculation
+  owns an output, `traceFor` returns `null` until that successor
+  runs — never the departed owner's trace. With no current owner
+  the departed trace remains the answer (provenance still names
+  it) (QA-07).
+- **Calculations are drawing-scoped.** `loadDrawing` clears the
+  scheduler's calculations and traces together with the registry;
+  owners re-register after the load. Scenario inputs stay
+  app-level and survive loads (P4-01). A redundant `loadDrawing`
+  of the identical drawing (identity + signature verified against
+  registry state) is a no-op, not a second clear (P4-02).
+- **Strict inspector parsing.** Engineering-field and pump-curve
+  point inputs parse via `Number` with empty → NaN (refused): the
+  empty string is missing, never 0, and trailing junk is refused
+  rather than truncated (P4-03).

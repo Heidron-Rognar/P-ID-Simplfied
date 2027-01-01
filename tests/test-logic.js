@@ -4476,7 +4476,7 @@ ok(rf66i.ok && ad66i.getFieldState('e1', 'k').defaultValue === 25 && ad66i.getFi
   'defaultValue-only change re-registers the field on refresh (S2-09 lock)');
 var idx66 = require('fs').readFileSync(__dirname + '/../index.html', 'utf8');
 ok(/css\/style\.css\?v=20261231-p4-v3/.test(idx66) && /wr\.code === 'value'/.test(appSrc65) &&
-  /range: window\.PID_EQUIPMENT\.FIELD_RANGES/.test(appSrc65),
+  /hasOwnProperty\.call\(window\.PID_EQUIPMENT\.FIELD_RANGES, f\.key\)/.test(appSrc65),
   'stylesheet cache bumped; app fallback honors value refusals and passes field ranges (S2-10/S2-01 wiring lock)');
 
 /* §67 PR #39 review follow-ups (Gemini): PR39-01 throwing
@@ -4684,6 +4684,94 @@ var rf69d = ad69d.refresh();
 ad69d.registry.setValue = origSet69d;
 ok(rf69d.ok && rf69d.skipped.some(function (x) { return x.fieldKey === 'k' && /no result/.test(x.reason || ''); }),
   'null setValue result in applyModel refresh records the field skip instead of aborting (§68-03 lock)');
+
+/* §70 Gemini full audit Phase 0–4 slice 2 (2027-01-01): P4-CACHE
+ * unbumped script tags, P0-01 sim cleanParams ownKeys escape,
+ * P0-02 equipment valuesFor ownKeys escape, P3-01/QA-07 traceFor
+ * successor semantics, P4-01 loadDrawing orphaning scheduler
+ * calculations, P4-02 redundant double loadDrawing, P4-03 strict
+ * inspector parses, P4-04 FIELD_RANGES prototype guard. */
+function ownKeysThrowProxy70(label) {
+  return new Proxy({}, {
+    ownKeys: function () { throw new Error(label); },
+    getOwnPropertyDescriptor: function () { return { enumerable: true, configurable: true }; },
+    get: function () { return undefined; }
+  });
+}
+var p001a70 = null, p001b70 = null, p001Threw70 = false;
+try { p001a70 = SIM.computeConnections([], ownKeysThrowProxy70('proxy-keys')); } catch (e) { p001Threw70 = true; }
+try { p001b70 = SIM.computeSystem([], [], ownKeysThrowProxy70('proxy-keys')); } catch (e) { p001Threw70 = true; }
+ok(!p001Threw70 && p001a70.ok === false && p001b70.ok === false,
+  'hostile ownKeys params degrade to absent params in computeConnections/computeSystem, never throw (P0-01 lock)');
+var p002a70 = null, p002Threw70 = false;
+try { p002a70 = EQUIP.valuesFor({ symbolId: 'centrifugal-pump', engType: 'pump-centrifugal', eng: ownKeysThrowProxy70('k') }); } catch (e) { p002Threw70 = true; }
+var p002b70 = EQUIP.valuesFor({ symbolId: 'centrifugal-pump', engType: 'pump-centrifugal', eng: { efficiency: 0.7 } });
+ok(!p002Threw70 && p002a70 !== null && p002a70.values.efficiency === EQUIP.defaultValues('pump-centrifugal').efficiency &&
+  p002b70.values.efficiency === 0.7 &&
+  EQUIP.valueInRange('constructor', 5) === true && EQUIP.valueInRange('toString', 5) === true &&
+  EQUIP.valueInRange('efficiency', 2) === false,
+  'hostile eng ownKeys degrades valuesFor to type defaults; prototype junk keys unconstrained, real ranges enforce (P0-02/P4-04 lock)');
+var r70 = DEPS.createRegistry();
+r70.registerProperty({ id: 'x', classification: 'input', dataType: 'number', unit: 'm3/h', defaultValue: 2 });
+r70.registerProperty({ id: 'y', classification: 'derived', dataType: 'number', unit: 'm3/h' });
+var s70 = SCHED.createScheduler(r70);
+s70.registerCalculation('c1', { inputs: ['x'], outputs: ['y'], run: function (ctx) { return ctx.get('x') * 10; } });
+s70.runAll();
+var traceAfterUnreg70 = (s70.unregisterCalculation('c1'), s70.traceFor('y'));
+s70.registerCalculation('c2', { inputs: ['x'], outputs: ['y'], run: function (ctx) { return ctx.get('x') * 100; } });
+var traceBeforeSuccessorRun70 = s70.traceFor('y');
+s70.runAll();
+var traceAfterSuccessorRun70 = s70.traceFor('y');
+ok(traceAfterUnreg70 !== null && traceAfterUnreg70.calculationId === 'c1' &&
+  traceBeforeSuccessorRun70 === null &&
+  traceAfterSuccessorRun70 !== null && traceAfterSuccessorRun70.calculationId === 'c2' && r70.getValue('y') === 200,
+  'traceFor: no-owner fallback keeps departed trace; registered successor returns null until it runs (QA-07/P3-01 lock)');
+var clearAll70 = DEPS.createRegistry();
+clearAll70.registerProperty({ id: 'x', classification: 'input', dataType: 'number', defaultValue: 1 });
+clearAll70.registerProperty({ id: 'y', classification: 'derived', dataType: 'number' });
+var sClear70 = SCHED.createScheduler(clearAll70);
+sClear70.registerCalculation('cc', { inputs: ['x'], outputs: ['y'], run: function (ctx) { return ctx.get('x'); } });
+sClear70.runAll();
+var clearRes70 = sClear70.clearCalculations();
+ok(clearRes70.ok === true && clearRes70.cleared === 1 && sClear70.listCalculations().length === 0 &&
+  sClear70.getTraces().length === 0 && sClear70.traceFor('y') === null,
+  'clearCalculations unregisters all calculations and drops traces (P4-01 scheduler lock)');
+var ad70 = ADAPTER.createAdapter();
+ad70.registerScenarios([{ name: 'q', value: 3 }]);
+ad70.registry.registerProperty({ id: 'out', classification: 'derived', dataType: 'number' });
+ad70.scheduler.registerCalculation('calc-out', { inputs: ['scenario:q'], outputs: ['out'], run: function (ctx) { return ctx.get('scenario:q') * 2; } });
+ad70.scheduler.runAll();
+var load70 = ad70.loadDrawing({ elements: [], portsFor: function () { return []; } });
+var rerun70 = ad70.scheduler.runAll();
+ad70.registry.registerProperty({ id: 'out', classification: 'derived', dataType: 'number' });
+ad70.scheduler.registerCalculation('calc-out', { inputs: ['scenario:q'], outputs: ['out'], run: function (ctx) { return ctx.get('scenario:q') * 2; } });
+ad70.scheduler.runAll();
+ok(load70.ok === true && load70.cleared === true && load70.calculationsCleared === 1 &&
+  rerun70.counts.ok === 0 && rerun70.counts.error === 0 && ad70.getScenarioValue('q') === 3 &&
+  ad70.registry.getValue('out') === 6,
+  'loadDrawing clears scheduler calculations with the registry; scenarios survive and calcs re-register cleanly (P4-01 lock)');
+var ad70b = ADAPTER.createAdapter();
+function fakeDrawing70(id) {
+  return { drawingId: id, elements: [{ uid: 'el1', symbolId: 'tee' }], portsFor: function () { return [{ id: 'branch' }]; } };
+}
+var first70 = ad70b.loadDrawing(fakeDrawing70('drawing-70'));
+ad70b.registry.setValue(ADAPTER.portPropertyId('el1', 'branch'), 42);
+var second70 = ad70b.loadDrawing(fakeDrawing70('drawing-70'));
+var secondVal70 = ad70b.registry.getValue(ADAPTER.portPropertyId('el1', 'branch'));
+var third70 = ad70b.loadDrawing(fakeDrawing70('drawing-71'));
+ok(first70.cleared === true && second70.cleared === false && second70.unchanged === true && secondVal70 === 42 &&
+  third70.cleared === true && ad70b.registry.getValue(ADAPTER.portPropertyId('el1', 'branch')) === null,
+  'redundant loadDrawing of the same drawing is a no-op; a new drawing identity still clears (P4-02 lock)');
+var fs70 = require('fs');
+var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
+var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
+var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(/js\/adapter\.js\?v=20270101-p4-v4/.test(idx70) && /js\/app\.js\?v=20270101-p4-v3/.test(idx70) &&
+  /js\/sim\.js\?v=20270101-qa-v2/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
+  /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
+  !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
+  !/parseFloat\(row\.querySelector/.test(appSrc70),
+  'script cache tags bumped for every changed module and mirrors match; inspector parses are strict Number (P4-CACHE/P4-03 lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

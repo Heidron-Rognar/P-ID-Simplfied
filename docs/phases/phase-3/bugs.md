@@ -178,3 +178,16 @@ identical setDependencies staled (now no-op). Deliberate non-change:
 traceFor's lastCalculationId fallback after unregister/re-register
 kept (BF-10 semantics; the value's provenance still names the old
 calc). Locks §61; probe re-run clean (QA13 unhandledRejections 1→0).
+
+**Addendum — Gemini full audit Phase 0–4 slice 2 (2027-01-01, §70):
+QA-07 (`traceFor` after calc replace) resolved, superseding the
+deliberate non-change above in one case.** With a registered
+successor owning the output, `traceFor` fell through to the no-owner
+fallback and returned the departed calc's ok trace before the
+successor had ever run. Fix: owner-present + owner has no traces →
+`null`; the no-owner fallback is retained (value provenance still
+names the departed calc, so its trace remains the truthful answer
+until a successor registers). Companion: `clearCalculations()` —
+bulk unregister + trace drop for adapter drawing loads (P4-01,
+phase-4 binder) — so `loadDrawing` no longer orphans calculations
+in a cleared registry. Locks §70.

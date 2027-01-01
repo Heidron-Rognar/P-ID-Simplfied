@@ -88,5 +88,32 @@ checkpoint rollback, signature completeness) fixed same PR, locks
 §67; QA-08 test hygiene (cwd-independent SMALL-07, adapter/
 scheduler mirror coverage) fixed with §67.
 
+**PR #39 final-review Lows (§68, `d94e745`):** throwing
+`registerProperty` in `registerOneScenario` skipped state restore;
+duplicate-top undo snapshot misclassified as a no-op pushUndo at
+the 60-cap; null registry results breaking `applyModel` sync.
+**Round 2 (§69, `56c7320`):** restoringDef on the throwing-register
+path, head-identity cap-60 rollback detection, all four `applyModel`
+null-guards, dead test line deleted. (Recorded here late — doc
+drift caught by the 2027-01-01 full audit.)
+
+**Gemini full audit Phase 0–4 slice 2 (2027-01-01, §70):** P4-CACHE
+(High) — `adapter.js`/`app.js` `?v=` tags unbumped since `8c28949`
+despite later commits, so returning users could run pre-§66–§69 JS
+from the 1-hour cache; bumped (with `sim.js`/`equipment.js`/
+`scheduler.js` for this round) in both `index.html` copies.
+P4-01 (Medium, Slice-3 prerequisite) — `loadDrawing()` cleared the
+registry but left scheduler calculations registered against vanished
+properties; now `scheduler.clearCalculations()` runs before the
+clear (calculations are drawing-scoped: re-register after load;
+scenarios remain app-level and survive). P4-02 (Low) — redundant
+second `loadDrawing()` of the same drawingId+signature is now a
+verified no-op instead of a second clear+register. P4-03 (Low) —
+inspector field + pump-curve parses are strict `Number` (empty is
+NaN, never 0; trailing junk refused). P4-04 (Low) —
+`FIELD_RANGES` lookups hasOwnProperty-guarded in shell and
+`equipment.valueInRange` (prototype keys are junk = unconstrained).
+Carried QA-01/QA-07 closed in their phase binders (§70).
+
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.

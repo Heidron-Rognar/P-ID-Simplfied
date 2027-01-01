@@ -122,7 +122,12 @@
   function strictNum(v) { return typeof v === 'number' ? v : NaN; }
   function cleanParams(params) {
     var p = {};
-    if (params && typeof params === 'object') Object.keys(params).forEach(function (k) {
+    /* Hostile ownKeys (throwing Proxy) degrades the whole params
+     * object to absent — downstream then fails honestly on the
+     * missing stated inputs, never fabricates values (P0-01/QA-01). */
+    var keys = [];
+    try { if (params && typeof params === 'object') keys = Object.keys(params); } catch (e) { keys = []; }
+    keys.forEach(function (k) {
       try { p[k] = params[k]; } catch (e) { /* throwing getters are treated as absent */ }
     });
     return p;

@@ -692,6 +692,12 @@
         for (i = traces.length - 1; i >= 0; i--) {
           if (traces[i].calculationId === owner) return clonePlain(traces[i]);
         }
+        /* Registered successor has not run yet: its honest answer
+         * is null, never the departed owner's trace (QA-07 — the
+         * BF-10 fallback below applies only with NO current owner;
+         * with no owner the value's provenance still names the
+         * departed calc, so its trace stays truthful). */
+        return null;
       }
       for (i = traces.length - 1; i >= 0; i--) {
         if (Object.prototype.hasOwnProperty.call(traces[i].outputs, propertyId)) return clonePlain(traces[i]);
@@ -699,6 +705,27 @@
       return null;
     }
     function clearTraces() { traces = []; seq = 0; }
+
+    /* Bulk teardown for drawing loads (adapter P4-01): unregister
+     * every calculation (baseline restore per calc, as usual) and
+     * drop all traces — the registry they wrote into is about to
+     * be cleared, so keeping calcs/traces would orphan both.
+     * Listeners survive (app-level, like scenario inputs);
+     * calculation owners re-register after the load. */
+    function clearCalculations() {
+      if (!usable) return fail('scheduler has no valid registry');
+      if (running) return fail('scheduler is already running (registration changes refused during execution)');
+      var cleared = 0;
+      calcs.slice().forEach(function (calc) {
+        var r = unregisterCalculation(calc.id);
+        if (r && r.ok) cleared++;
+      });
+      if (calcs.length) {
+        return { ok: false, error: 'clearCalculations: ' + calcs.length + ' calculation(s) could not be unregistered', cleared: cleared };
+      }
+      traces = []; seq = 0;
+      return { ok: true, cleared: cleared };
+    }
 
     function subscribe(listener) {
       if (typeof listener !== 'function') return function () {};
@@ -720,6 +747,7 @@
       getTraces: getTraces,
       traceFor: traceFor,
       clearTraces: clearTraces,
+      clearCalculations: clearCalculations,
       subscribe: subscribe
     };
   }
