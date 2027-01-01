@@ -951,6 +951,30 @@ only through digit-for-digit validation effort (the glycol
 precedent) and then drifts. Local code remains fallback and
 validation cross-checks, never the primary source of truth.
 
+*Slice 1 implementation note (2027-01-01, §80 locks P5-01…P5-20):*
+vendored artifacts are npm `coolprop-wasm@6.6.0` (runtime reports
+CoolProp 7.2.1dev) for CoolProp and the official PsychroLib JS
+v2.5.0 — exact provenance/licenses in `THIRD_PARTY_NOTICES.md`.
+Probed limitation (real glue, Node): HEOS pure fluids work, INCOMP
+mixtures (`MEG[x]`/`PG[x]`) and `|liquid` suffixes return
+`Infinity` in this build, so glycols still evaluate via Melinder
+tables until the official coolprop.org build is swapped in — a
+drop-in artifact swap because the rank-0 backend is
+capability-driven (non-finite → fall through). CSP `script-src`
+gained `'wasm-unsafe-eval'` (compilation of the self-hosted WASM
+only; no JS `eval` granted) and a `/*.wasm` cache rule was added.
+Water at stated pressure carries a saturation guard: above
+Tsat(P) the lookup fails honestly instead of returning HEOS vapor
+density as a liquid property; within 0.5 K of Tsat the liquid
+table answers (ambiguous (T,P) root). `airProperties` validates
+inputs before PsychroLib because upstream throws on bad RH but
+silently garbage-answers negative pressure (probed). The app UI
+pressure field, specific brine/refrigerant fluid registrations,
+and the official-build INCOMP swap are later Phase 5 slices;
+real-browser WASM load verification is pending (Node probe +
+suite locks cover the logic; graceful table fallback bounds the
+risk).
+
 ## A50. Phase 6 direction — OpenModelica importation for long-duration duty studies (2027-01-01)
 
 Owner decision: after Phase 5, add Phase 6 — OpenModelica

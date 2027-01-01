@@ -1,6 +1,6 @@
 # Phase 5 — Engineering (HVAC) calculation modules
 
-**Status: planned, not started — sourcing decided (A49). First slice: CoolProp-wasm + PsychroLib vendoring.** No HVAC relationships in the engine
+**Status: in progress — slice 1 landed 2027-01-01: CoolProp rank-0 backend (lazy/prefetch WASM) + `pressurePa` fluid input with saturation guard + PsychroLib `airProperties` facade (§80 locks P5-01…P5-20; suite 661/0).** No HVAC relationships in the engine
 core (plan §9) — engineering modules register properties/calculations
 with the Phase 1 registry via the Phase 3 scheduler.
 
@@ -17,6 +17,28 @@ JS implementation is vendored likewise (MIT, DOI-cited, pinned
 version; not the npm copy), pressure-parametric so room design
 is altitude-correct. Pressure becomes a real fluid input
 (retiring A8's neglect where the backend supports it).
+
+**Slice 1 landed (2027-01-01):** vendored `js/coolprop.js` +
+`js/coolprop.wasm` (npm `coolprop-wasm@6.6.0`, CoolProp 7.2.1dev)
+and official `js/psychrolib.js` v2.5.0, mirrored under
+`public-assets/js/` (SMALL-07 lock); provenance in
+`THIRD_PARTY_NOTICES.md`. `js/fluids.js` registers the rank-0
+`coolprop` backend: async lazy load (dynamic import of the glue,
+idle prefetch in-browser, sync fake-seam for tests), tables as
+fallback while loading/failed. Water evaluates at stated
+`pressurePa` (sim-threaded, default 1 atm) with a saturation
+guard (honest `{ok:false}` above Tsat(P); table within 0.5 K).
+Glycols attempt CoolProp INCOMP and fall through to Melinder —
+the vendored npm glue has no INCOMP (probed `Infinity`), so the
+official coolprop.org build swap remains a pending drop-in.
+`airProperties` facade wraps PsychroLib (SI, pressure-explicit,
+input-validated). CSP gained `'wasm-unsafe-eval'` + `/*.wasm`
+cache rule. Locks: §80 (P5-01…P5-20), suite **661/0**.
+**Pending:** real-browser WASM-load smoke test (Node probe +
+locks cover logic; table fallback bounds risk); app UI pressure
+field; specific brine/refrigerant CoolProp fluid registrations;
+INCOMP-capable official build swap; then HVAC modules proper
+(coils/pumps/valves as registered calculations).
 
 Watch-outs inherited from Phase 1:
 - Dimension *semantics* are the module's responsibility: distinct

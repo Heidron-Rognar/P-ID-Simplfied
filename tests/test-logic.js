@@ -1878,7 +1878,8 @@ ok(RT.rotateDir('N', 45) === 'E' && RT.rotateDir('N', 'junk') === 'N' && RT.rota
   'rotateDir/rotatePoint snap non-quarter-turns instead of undefined/identity (SEMI-03)');
 var fs12 = require('fs');
 var deployFiles12 = ['index.html', '_headers', 'css/style.css'];
-['adapter', 'app', 'calc', 'deps', 'editor', 'equinor-symbols', 'equipment', 'fluids', 'graph', 'iso10628-symbols', 'legacy-symbols', 'routing', 'scheduler', 'sim', 'symbols'].forEach(function (n) { deployFiles12.push('js/' + n + '.js'); });
+['adapter', 'app', 'calc', 'coolprop', 'deps', 'editor', 'equinor-symbols', 'equipment', 'fluids', 'graph', 'iso10628-symbols', 'legacy-symbols', 'psychrolib', 'routing', 'scheduler', 'sim', 'symbols'].forEach(function (n) { deployFiles12.push('js/' + n + '.js'); });
+deployFiles12.push('js/coolprop.wasm'); /* Phase 5 vendored WASM (binary; utf8 compare is exact for identical copies) */
 ok(deployFiles12.every(function (f) {
   /* __dirname-based paths (QA-08): the suite must pass from any cwd */
   try { return fs12.readFileSync(__dirname + '/../public-assets/' + f, 'utf8') === fs12.readFileSync(__dirname + '/../' + f, 'utf8'); }
@@ -5286,6 +5287,111 @@ ok(dimMin79.ok && dimMin79.value > 0 && dimMin79.value < 0.01 &&
   /min="' \+ toDisplayValue\(0\.01, 'mm'\) \+ '"/.test(appSrc79) &&
   /if \(!depsConvertOk\(\)\) displaySystem = 'metric';\s*\n\s*e\.target\.value = displaySystem;/.test(appSrc79),
   'dimension min converts with the display system; toggle re-guards on the conversion engine (round-2 nit lock)');
+
+/* §80 Phase 5 slice 1 (A49): CoolProp rank-0 backend over the vendored
+ * WASM build + pressurePa fluid input + PsychroLib airProperties.
+ * The suite is synchronous, so the backend is driven through the
+ * synchronous module seam with a fake PropsSI mimicking the REAL
+ * vendored build's probed behavior (Node, 2027-01-01: HEOS water
+ * works; INCOMP names return Infinity; plain Water above Tsat returns
+ * vapor density — the saturation guard exists because of that probe).
+ * The async loader path is locked for invocation/state transitions;
+ * real-module values were probe-verified against the vendored
+ * artifacts (THIRD_PARTY_NOTICES.md). Real-browser load remains the
+ * manual smoke check (no browser in CI). */
+var cpFake80 = { PropsSI: function (key, in1, v1, in2, v2, fluid) {
+  if (fluid === 'Water') {
+    if (key === 'T') return v1 === 50662.5 ? 354.79511101154145 : 373.15; /* Tsat(P) stub: 0.5 atm -> 81.645 °C */
+    if (key === 'Dmass') return 983.1736577372428;
+    if (key === 'V') return 0.0004660228919034219;
+    if (key === 'CPMASS') return 4185.0;
+  }
+  return Infinity; /* INCOMP names + anything else: this build says Infinity */
+} };
+ok(FLUIDS.coolpropStatus() === 'failed' &&
+  FLUIDS.properties('water', { temperatureC: 60 }).backend === 'tables',
+  'Node host precondition: coolprop backend failed/idle-free, tables serve water (P5-01)');
+ok(FLUIDS.setCoolpropModule(null).ok === false && FLUIDS.setCoolpropModule({}).ok === false &&
+  FLUIDS.setCoolpropLoader('nope').ok === false && FLUIDS.coolpropStatus() === 'failed',
+  'seams reject junk synchronously without clobbering state (P5-02)');
+ok(FLUIDS.setCoolpropModule(cpFake80).ok && FLUIDS.coolpropStatus() === 'ready',
+  'module seam installs ready backend synchronously (P5-03)');
+var w60cp = FLUIDS.properties('water', { temperatureC: 60 });
+ok(w60cp.ok && w60cp.backend === 'coolprop' && Math.abs(w60cp.densityKgM3 - 983.1736577372428) < 1e-9 &&
+  w60cp.pressurePa === 101325 && /CoolProp HEOS/.test(w60cp.source),
+  'water via CoolProp at default 1 atm, pressure echoed (P5-04)');
+var w60lo = FLUIDS.properties('water', { temperatureC: 60, pressurePa: 50662.5 });
+ok(w60lo.ok && w60lo.backend === 'coolprop' && w60lo.pressurePa === 50662.5,
+  'stated pressure reaches CoolProp evaluation (altitude input, P5-05)');
+var simP80 = SIM.computeConnections([], { fluidId: 'water', temperatureC: 60, pressurePa: 50662.5, flowM3h: 10 });
+var simD80 = SIM.computeConnections([], { fluidId: 'water', temperatureC: 60, flowM3h: 10 });
+ok(simP80.ok && simP80.fluid.backend === 'coolprop' && simP80.fluid.pressurePa === 50662.5 &&
+  simD80.ok && simD80.fluid.pressurePa === 101325,
+  'sim threads pressurePa into the fluid call; absent -> 1 atm backend default (P5-06)');
+var boil80 = FLUIDS.properties('water', { temperatureC: 90, pressurePa: 50662.5 });
+ok(!boil80.ok && /saturation/.test(boil80.error),
+  'water above Tsat at 0.5 atm fails honestly (boiling) — never vapor density as liquid (P5-07)');
+var nearSat80 = FLUIDS.properties('water', { temperatureC: 81.4, pressurePa: 50662.5 });
+ok(nearSat80.ok && nearSat80.backend === 'tables',
+  'within 0.5 K of Tsat the liquid table answers (T,P root-ambiguity guard, P5-08)');
+ok(FLUIDS.properties('water', { temperatureC: 60, pressurePa: -5 }).pressurePa === 101325,
+  'invalid stated pressure falls back to 1 atm in the backend, not garbage (P5-09)');
+var egTab80 = FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 0.3 });
+ok(egTab80.ok && egTab80.backend === 'tables',
+  'INCOMP-less build: glycol falls through to Melinder tables unchanged (P5-10)');
+ok(FLUIDS.properties('ethylene-glycol', { temperatureC: 20 }).ok === false,
+  'glycol without concentration still fails honestly with CoolProp ready (P5-11)');
+var incFluid80 = null;
+var cpInc80 = { PropsSI: function (key, in1, v1, in2, v2, fluid) {
+  incFluid80 = fluid;
+  if (fluid === 'Water') return cpFake80.PropsSI(key, in1, v1, in2, v2, fluid);
+  if (typeof fluid === 'string' && fluid.indexOf('MEG[') === 0) {
+    if (key === 'Dmass') return 1050.5;
+    if (key === 'V') return 0.0038;
+    if (key === 'CPMASS') return 3400;
+  }
+  return Infinity;
+} };
+FLUIDS.setCoolpropModule(cpInc80);
+var egCp80 = FLUIDS.properties('ethylene-glycol', { temperatureC: 20, concentration: 0.3 });
+ok(egCp80.ok && egCp80.backend === 'coolprop' && egCp80.densityKgM3 === 1050.5 &&
+  typeof egCp80.freezingPointC === 'number' && /^MEG\[0\.323/.test(incFluid80),
+  'INCOMP-capable build: CoolProp MEG values at table mass fraction, Melinder freeze retained (P5-12)');
+ok(FLUIDS.properties('propylene-glycol', { temperatureC: 20, concentration: 0.3 }).backend === 'tables',
+  'PG absent from fake INCOMP build -> tables (capability fall-through is per-fluid, P5-13)');
+var loads80 = 0;
+FLUIDS.setCoolpropLoader(function () { loads80++; return Promise.resolve(cpFake80); });
+var idle80 = FLUIDS.coolpropStatus();
+var prom80 = FLUIDS.prefetch();
+var prom80b = FLUIDS.prefetch();
+ok(idle80 === 'idle' && loads80 === 1 && FLUIDS.coolpropStatus() === 'loading' && prom80b === prom80,
+  'async loader seam: reset to idle, prefetch kicks exactly once, in-flight load shared (P5-14)');
+FLUIDS.setCoolpropLoader(null);
+ok(FLUIDS.coolpropStatus() === 'failed' &&
+  FLUIDS.properties('water', { temperatureC: 60 }).backend === 'tables',
+  'loader=null in Node restores failed state; tables serve again (seam hygiene, P5-15)');
+ok(FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 0.657 }).ok === false,
+  'airProperties fails honestly before PsychroLib loads — no estimated air state (P5-16)');
+global.psychrolib = require('../js/psychrolib.js');
+var airSea80 = FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 0.657 });
+ok(airSea80.ok && Math.abs(airSea80.humidityRatioKgKg - 0.0122759) < 1e-6 &&
+  Math.abs(airSea80.dewPointC - 17.19) < 0.05 && Math.abs(airSea80.wetBulbC - 19.44) < 0.05 &&
+  Math.abs(airSea80.enthalpyJkg - 55393.9) < 1,
+  'PsychroLib SI sea level: W/Tdp/Twb/h match probed ASHRAE values (P5-17)');
+var airAlt80 = FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 0.657, pressurePa: 50662.5 });
+ok(airAlt80.ok && airAlt80.humidityRatioKgKg > airSea80.humidityRatioKgKg * 1.8 &&
+  airAlt80.humidityRatioKgKg < airSea80.humidityRatioKgKg * 2.2,
+  'half barometric pressure -> ~2x humidity ratio (altitude-correct by construction, P5-18)');
+ok(FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 2 }).ok === false &&
+  FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 0.5, pressurePa: -5 }).ok === false &&
+  FLUIDS.airProperties({ temperatureC: 'x', relativeHumidity: 0.5 }).ok === false,
+  'airProperties validates RH/pressure/temperature before PsychroLib (negative-P garbage guard, P5-19)');
+delete global.psychrolib;
+var headers80 = fs70.readFileSync(__dirname + '/../_headers', 'utf8');
+var index80 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
+ok(/script-src 'self' 'wasm-unsafe-eval'/.test(headers80) && headers80.indexOf('/*.wasm') >= 0 &&
+  index80.indexOf('js/psychrolib.js?v=20270101-p5-v1') >= 0 && index80.indexOf('js/fluids.js?v=20270101-p5-v1') >= 0,
+  'CSP permits self-hosted WASM compilation only; wasm cache rule + p5 script tags pinned (P5-20 lock)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

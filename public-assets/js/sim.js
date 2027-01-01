@@ -145,8 +145,13 @@
     params = cleanParams(params);
     items = safeArray(items);
     var warnings = [];
+    /* pressurePa (Phase 5/A49): stated absolute system pressure in Pa,
+     * threaded to the fluid backend (altitude-correct saturation guard
+     * lives in js/fluids.js). Absent -> backend default 1 atm; the app
+     * UI field follows in a later Phase 5 slice. */
     var props = FLUIDS.properties(params.fluidId || 'water', { temperatureC: params.temperatureC,
-      concentration: params.glycolVolPct != null ? strictNum(params.glycolVolPct) / 100 : undefined });
+      concentration: params.glycolVolPct != null ? strictNum(params.glycolVolPct) / 100 : undefined,
+      pressurePa: params.pressurePa != null ? strictNum(params.pressurePa) : undefined });
     if (!props.ok) return { ok: false, error: props.error, results: [], warnings: warnings };
     var flowM3h = safeNum(params.flowM3h);
     if (!(flowM3h > 0) || !Number.isFinite(flowM3h)) { /* Infinity is not a settable flow (audit R16) */

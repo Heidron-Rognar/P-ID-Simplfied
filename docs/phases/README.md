@@ -24,7 +24,7 @@ seen before?" in one small folder instead of excavating git history.
 | 2 | Dependency graph: ordering, cycle reporting | 🔨 First brick built (`js/graph.js`) | `js/graph.js` | [phase-2](phase-2/README.md) |
 | 3 | Calculation scheduler + traceability | 🔨 First brick built (`js/scheduler.js`) | `js/scheduler.js` | [phase-3](phase-3/README.md) |
 | 4 | App wiring: editor/sim/inspector sync, unit toggle | ✅ Complete (slices 1–4) | `js/adapter.js`, `js/app.js` | [phase-4](phase-4/README.md) |
-| 5 | Engineering (HVAC) calculation modules | ⬜ Planned | — | [phase-5](phase-5/README.md) |
+| 5 | Engineering (HVAC) calculation modules | 🔄 In progress (slice 1: CoolProp/PsychroLib vendoring + pressure input) | — | [phase-5](phase-5/README.md) |
 | 6 | OpenModelica importation: long-duration duty + wear/breakdown studies | ⬜ Planned | — | [phase-6](phase-6/README.md) |
 
 Governing plan: `DEPENDENCY_ENGINE_PLAN.md` (phases, §9 restrictions,

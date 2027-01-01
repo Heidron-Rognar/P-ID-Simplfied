@@ -374,7 +374,7 @@ engine's core logic.
 
 ## Phase 5 --- Future Engineering Modules
 
-**Status (2027-01-01): Planned — sourcing decided (A49: import official CoolProp JS/WASM + PsychroLib JS). See `docs/phases/phase-5/`.**
+**Status (2027-01-01): In progress — slice 1 landed (vendored CoolProp WASM rank-0 backend + pressurePa input + PsychroLib facade, §80 locks; A49 addendum). Sourcing per A49: import official CoolProp JS/WASM + PsychroLib JS. See `docs/phases/phase-5/`.**
 
 Only after the foundation is stable, introduce separate engineering
 modules such as:

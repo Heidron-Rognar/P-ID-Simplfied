@@ -504,6 +504,23 @@ provenance. See Assumptions.md A8.
 Implementation: `js/fluids.js` (`tableLookup`, `registerBackend`),
 concentration pass-through in `js/sim.js` (`params.glycolVolPct`).
 
+*Phase 5 slice 1 update (2027-01-01, A49 addendum, §80 locks):* the
+rank-0 `coolprop` backend is primary (`js/coolprop.js` +
+`js/coolprop.wasm`, lazy/prefetch load, tables unchanged as fallback).
+Water evaluates at stated `pressurePa` (default 101325 Pa) with a
+saturation guard — above Tsat(P) the call returns an honest
+`{ok:false}` instead of HEOS vapor properties masquerading as liquid;
+within 0.5 K of Tsat the liquid table answers. Compressed-liquid
+water beyond the table range (e.g. 120 °C at 5 bar: ρ ≈ 943.3 kg/m³)
+is computable. Glycols try CoolProp INCOMP (`MEG`/`PG` at the same
+volume→mass converted fraction) and fall through to the correlations
+above when the loaded build lacks INCOMP (currently vendored npm
+glue). `pressurePa` is threaded `js/sim.js`
+(`params.pressurePa`, strict-numeric like `glycolVolPct`); the app UI
+field follows in a later slice. Room-air psychrometrics are exposed
+as `PID_FLUIDS.airProperties` over vendored PsychroLib (SI,
+pressure-explicit). Provenance: `THIRD_PARTY_NOTICES.md`.
+
 ---
 
 *Update rule: any change to calculation code must add/revise the matching
