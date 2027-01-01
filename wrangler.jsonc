@@ -11,5 +11,9 @@
   "assets": {
     "directory": "./public-assets"
   },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // PR preview builds run `wrangler preview`, which errors without
+  // this block (Workers Builds log, P10-11). Empty is enough:
+  // assets/compatibility stay top-level.
+  "previews": {}
 }
