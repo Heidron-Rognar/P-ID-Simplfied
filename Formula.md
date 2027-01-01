@@ -510,7 +510,12 @@ rank-0 `coolprop` backend is primary (`js/coolprop.js` +
 Water evaluates at stated `pressurePa` (default 101325 Pa) with a
 saturation guard — above Tsat(P) the call returns an honest
 `{ok:false}` instead of HEOS vapor properties masquerading as liquid;
-within 0.5 K of Tsat the liquid table answers. Compressed-liquid
+within 0.5 K of Tsat the liquid table answers. The table fallback
+applies the SAME guard via the NIST low-range Antoine equation
+(QA round 3): log10(P[mmHg]) = 8.07131 − 1730.63 / (233.426 + T[°C]),
+inverted for Tsat over −10…100 °C, same 0.5 K deadband — so fallback
+and CoolProp verdicts agree (errors <0.1 K vs probed HEOS saturation
+points, §86 locks). Compressed-liquid
 water beyond the table range (e.g. 120 °C at 5 bar: ρ ≈ 943.3 kg/m³)
 is computable. Glycols try CoolProp INCOMP (`MEG`/`PG` at the same
 volume→mass converted fraction) and fall through to the correlations
@@ -551,7 +556,10 @@ extrapolation). Reference values (published ISA table, locked §82):
 
 App doctrine (owner decision 2027-01-01 — direct pressure is the
 default mode): canonical scenario `pressureKpa` (seed 101.325,
-constraints 10–110 kPa) is the truth the sim consumes (×1000 →
+constraints 10–2000 kPa — raised from the slice-2b 110 kPa cap in QA
+round 3, P10-05: it is the LOOP pressure the saturation guard
+consumes, not the ISA ambient band, and elevation mirrors only
+inside ≈22.6–107.5 kPa) is the truth the sim consumes (×1000 →
 `pressurePa`); `siteElevationM` (seed 0, −500–11000 m) is a mirror
 kept consistent by widget listeners via
 `PID_FLUIDS.pressurePaFromElevation` / `elevationFromPressurePa`

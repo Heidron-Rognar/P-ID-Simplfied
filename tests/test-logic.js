@@ -4770,7 +4770,7 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v4/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v5/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/sim\.js\?v=20270101-qa-v4/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
@@ -5391,7 +5391,7 @@ delete global.psychrolib;
 var headers80 = fs70.readFileSync(__dirname + '/../_headers', 'utf8');
 var index80 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(/script-src 'self' 'wasm-unsafe-eval'/.test(headers80) && headers80.indexOf('/*.wasm') >= 0 &&
-  index80.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 && index80.indexOf('js/fluids.js?v=20270101-p5-v3') >= 0,
+  index80.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 && index80.indexOf('js/fluids.js?v=20270101-p5-v4') >= 0,
   'CSP permits self-hosted WASM compilation only; wasm cache rule + p5 script tags pinned (P5-20 lock)');
 
 /* §81 Phase 5 slice 2a (A49): AbstractState state() API + HAPropsSI
@@ -5470,11 +5470,13 @@ ok(stPQ81.ok && stPQ81.phase === 'two-phase' && stPQ81.quality === 0.5,
 ok(FLUIDS.state('water', { temperatureC: 120 }).phase === 'gas' &&
   FLUIDS.state('water', { temperatureC: 99.8 }).phase === 'near-saturation',
   'state() single-phase side decided against Tsat(P) (P6-07)');
-ok(FLUIDS.state('ethylene-glycol', { temperatureC: 20, concentration: 0.3 }).ok === false &&
-  /initialise/.test(FLUIDS.state('ethylene-glycol', { temperatureC: 20, concentration: 0.3 }).error) &&
+var egFirst81 = FLUIDS.state('ethylene-glycol', { temperatureC: 20, concentration: 0.3 });
+var egSecond81 = FLUIDS.state('ethylene-glycol', { temperatureC: 20, concentration: 0.3 });
+ok(egFirst81.ok === false && /initialise/.test(egFirst81.error) &&
+  egSecond81.ok === false && /not available in the loaded build/.test(egSecond81.error) &&
   asRec81.fluid.indexOf('MEG[0.323') === 0 &&
   FLUIDS.state('ethylene-glycol', { temperatureC: 20 }).ok === false,
-  'glycol state(): INCOMP-less build fails honestly at MEG[massFrac]; missing concentration rejected (P6-08)');
+  'glycol state(): INCOMP-less build fails honestly at MEG[massFrac]; retry memoized without factory re-entry (QA4 P11-01); missing concentration rejected (P6-08)');
 var hostile81 = {}; Object.defineProperty(hostile81, 'temperatureC', { get: function () { throw new Error('boom'); } });
 var threw81 = false, hostileRes81 = null;
 try { hostileRes81 = FLUIDS.state('water', hostile81); } catch (e) { threw81 = true; }
@@ -5549,7 +5551,7 @@ ok(/window\.PID_FLUIDS\.elevationFromPressurePa\(kpa \* 1000\)/.test(appSrc82) &
   /reflectPressureMirror\('pressureKpa'/.test(appSrc82) &&
   /function strictInputVal\(el\)/.test(appSrc82),
   'listeners keep Pressure <-> Elevation mirrors consistent via ISA helpers; strict parse (P7-09 lock)');
-ok(/js\/app\.js\?v=20270101-p5-v4/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
+ok(/js\/app\.js\?v=20270101-p5-v5/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
   idx82.indexOf('101.325 kPa by default') >= 0,
   'app cache tag bumped for the new widgets; readout documents the sea-level default (P7-10 lock)');
 
@@ -5752,14 +5754,14 @@ ok(/function fmtTrimVal\(v\) \{ return Number\(Number\(v\)\.toFixed\(3\)\); \}/.
   /fmtTrimVal\(toDisplayValue\(canonicalVal, unit\)\)/.test(appSrc85),
   'Pressure/Elevation display trims to 3 dp in labels, outputs and mirror writes (P10-09)');
 ok(/constraints: \{ min: 10, max: 2000 \}/.test(appSrc85) &&
-  /metric: \{ min: 10, max: 2000, step: 0\.1 \}/.test(appSrc85) &&
-  /imperial: \{ min: 1\.5, max: 290, step: 0\.01 \}/.test(appSrc85) &&
+  /metric: \{ min: 10, max: 2000, step: 0\.001 \}/.test(appSrc85) &&
+  /imperial: \{ min: 1\.45, max: 290\.08, step: 0\.001 \}/.test(appSrc85) &&
   idx85.indexOf('id="sim-pressure" min="10" max="2000"') >= 0 &&
   FLUIDS.elevationFromPressurePa(2000000).ok === false,
   'loop-pressure cap is 2000 kPa (widget, registry, ranges); pressurized loops have no ISA elevation mirror (P10-05)');
-ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v3') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v4') >= 0 &&
+ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v4') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v5') >= 0 &&
   idx85.indexOf('js/sim.js?v=20270101-qa-v4') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
-  idx85.indexOf('js/fluids.js?v=20270101-p5-v2') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v3') === -1 &&
+  idx85.indexOf('js/fluids.js?v=20270101-p5-v3') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v4') === -1 &&
   idx85.indexOf('js/sim.js?v=20270101-qa-v3') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
   'cache tags follow content for fluids/app/sim/psychrolib (P10-04)');
 var psychroSrc85 = fs70.readFileSync(__dirname + '/../js/psychrolib.js', 'utf8');
@@ -5779,6 +5781,81 @@ ok(fs70.readFileSync(__dirname + '/../public-assets/js/fluids.js', 'utf8') === f
   fs70.readFileSync(__dirname + '/../public-assets/js/psychrolib.js', 'utf8') === psychroSrc85 &&
   fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8') === idx85,
   'public-assets mirrors byte-identical for changed Phase-5 files (P10-04/P10-10)');
+FLUIDS.setCoolpropLoader(null);
+
+/* §86 Phase 5 QA round 4 (Gemini re-audit of 2a00d56 — 2 High,
+ * 2 Medium, 2 Low; P10-02/P10-05/P10-07..P10-10 and valid-path
+ * delete verified clean by the auditor): P11-01 Emscripten abort
+ * poisoning — after enough C++ exception unwinding the vendored
+ * WASM aborts permanently (probed externally + locally: ~1500
+ * INCOMP factory throws or ~668 update throws) while status still
+ * said 'ready' → abort-class detection unloads to 'failed', and
+ * INCOMP-unsupported is memoized per module after one throw.
+ * P11-02 fresh-PsychroLib first-call guard bypass (unit system now
+ * initialized before any computation, rechecked via
+ * GetUnitSystem). P11-03 readout wording follows coolpropStatus.
+ * P11-04 reflectScenario enforces the elevation '—' on every
+ * reflection path. P11-05 Formula F20 Antoine + F21/notes cap.
+ * P11-06 HTML5 step/bounds alignment + deadband range hint.
+ * Abort/INCOMP/PsychroLib behaviors lock through the seams;
+ * app wiring is source-locked (§82 pattern). */
+var cpAbort86 = { PropsSI: function () { var e = new Error('memory access out of bounds'); e.name = 'RuntimeError'; throw e; },
+  input_pairs: { PT_INPUTS: 'PT' }, factory: function () { throw new Error('nope'); } };
+FLUIDS.setCoolpropModule(cpAbort86);
+var abortProps86 = FLUIDS.properties('water', { temperatureC: 60 });
+ok(abortProps86.ok === true && abortProps86.backend === 'tables' && FLUIDS.coolpropStatus() === 'failed',
+  'abort-class PropsSI throw poisons the module (status failed, mod dropped) and tables take over (P11-01)');
+var abortState86 = FLUIDS.state('water', { temperatureC: 60 });
+ok(abortState86.ok === false && /not loaded yet/.test(abortState86.error),
+  'post-poison state() fails fast honestly without re-entering the dead module (P11-01)');
+var incompCalls86 = 0;
+var cpIncomp86 = { PropsSI: function () { return Infinity; },
+  input_pairs: { PT_INPUTS: 'PT', HmassP_INPUTS: 'HP', PSmass_INPUTS: 'PS', PQ_INPUTS: 'PQ' },
+  factory: function (backend, fluid) { incompCalls86++; throw new Error('Runtime Error: CoolProp Error: key [MEG[x]] not found'); } };
+FLUIDS.setCoolpropModule(cpIncomp86); /* install resets the memo */
+var egA86 = FLUIDS.state('ethylene-glycol', { temperatureC: 20, concentration: 0.3 });
+var egB86 = FLUIDS.state('ethylene-glycol', { temperatureC: 20, concentration: 0.3 });
+ok(egA86.ok === false && egB86.ok === false && incompCalls86 === 1 &&
+  /not available in the loaded build/.test(egB86.error) && FLUIDS.coolpropStatus() === 'ready',
+  'INCOMP factory attempted once per module then memoized honestly; plain throw is not an abort (P11-01)');
+FLUIDS.setCoolpropModule(cpIncomp86); /* fresh install resets the memo */
+var egC86 = FLUIDS.state('ethylene-glycol', { temperatureC: 20, concentration: 0.3 });
+ok(egC86.ok === false && incompCalls86 === 2,
+  'INCOMP memo resets when a fresh module is installed (P11-01)');
+FLUIDS.setCoolpropLoader(null);
+delete require.cache[require.resolve('../js/psychrolib.js')];
+global.psychrolib = require('../js/psychrolib.js'); /* fresh instance: unit system undefined */
+var freshAir86 = FLUIDS.airProperties({ temperatureC: 100, relativeHumidity: 1.0, pressurePa: 101325 });
+ok(freshAir86.ok === false && /beyond saturation/.test(freshAir86.error),
+  'first call on a fresh PsychroLib still fails the saturation guard (SI set before pv) (P11-02)');
+var freshOk86 = FLUIDS.airProperties({ temperatureC: 24, relativeHumidity: 0.657 });
+ok(freshOk86.ok && Math.abs(freshOk86.humidityRatioKgKg - 0.0122759) < 1e-6,
+  'fresh PsychroLib normal state unaffected after init (P11-02 guard)');
+delete global.psychrolib;
+delete require.cache[require.resolve('../js/psychrolib.js')];
+var appSrc86 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+var idx86 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
+var formula86 = fs70.readFileSync(__dirname + '/../Formula.md', 'utf8');
+ok(/typeof window\.PID_FLUIDS\.coolpropStatus === 'function'/.test(appSrc86) && /cpSt === 'ready'/.test(appSrc86) && appSrc86.indexOf('no CoolProp model for this fluid/state') >= 0 &&
+  appSrc86.indexOf('CoolProp WASM not loaded') >= 0,
+  'readout table-fallback wording follows coolpropStatus (P11-03)');
+ok((appSrc86.match(/elevationFromPressurePa\(/g) || []).length >= 2 && appSrc86.indexOf("elevOut.textContent = '—'") >= 0,
+  "reflectScenario enforces the elevation '—' out-of-band on every reflection path (P11-04)");
+ok(formula86.indexOf('8.07131') >= 0 && formula86.indexOf('Antoine') >= 0 &&
+  formula86.indexOf('2000 kPa') >= 0 && formula86.indexOf('10–110 kPa') === -1,
+  'Formula F20 documents the Antoine guard; F21 cap reads 2000 kPa (P11-05)');
+ok(/imperial: \{ min: 1\.45, max: 290\.08, step: 0\.001 \}/.test(appSrc86) &&
+  /imperial: \{ min: -1640\.42, max: 36089\.24, step: 0\.001 \}/.test(appSrc86) &&
+  idx86.indexOf('id="sim-pressure" min="10" max="2000" step="0.001"') >= 0 &&
+  idx86.indexOf('id="sim-elevation" min="-500" max="11000" step="0.001"') >= 0,
+  'widget steps align to the 3-dp grid; imperial bounds cover exact conversions (P11-06)');
+var dead86 = FLUIDS.properties('water', { temperatureC: 212, pressurePa: 2000000 });
+ok(dead86.ok === false && /0\.5 K from 212 °C/.test(dead86.error) &&
+  FLUIDS.properties('water', { temperatureC: 150 }).ok === false,
+  'above-table-range error explains the saturation deadband when pressure is stated (P11-06)');
+ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v4') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v5') >= 0 &&
+  idx86.indexOf('js/sim.js?v=20270101-qa-v4') >= 0,
+  'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');

@@ -487,7 +487,15 @@
     if (result.warnings.length) text += ' · ⚠ ' + result.warnings.join(' ');
     /* QA2 P10-06: name the property backend honestly — table-fallback
      * numbers must never pass as CoolProp results. */
-    if (result.fluid && result.fluid.backend === 'tables') text += ' · fluid properties from tables (CoolProp WASM not loaded)';
+    if (result.fluid && result.fluid.backend === 'tables') {
+      /* QA3 MEDIUM-1: "not loaded" is only honest when it isn't —
+       * with CoolProp ready, tables serving means no CoolProp model
+       * exists for this fluid/state (glycol INCOMP, deadband, …). */
+      var cpSt = (window.PID_FLUIDS && typeof window.PID_FLUIDS.coolpropStatus === 'function') ? window.PID_FLUIDS.coolpropStatus() : 'unavailable';
+      text += (cpSt === 'ready')
+        ? ' · fluid properties from tables (CoolProp loaded; no CoolProp model for this fluid/state)'
+        : ' · fluid properties from tables (CoolProp WASM not loaded)';
+    }
     if (skipped) text += ' · ' + skipped + ' floating/incomplete pipe(s) skipped.';
     var computedComponents = system.components.filter(function (c) { return !c.skipped; });
     if (system.components.length) {
@@ -592,11 +600,15 @@
     pressureKpa: { widget: 'sim-pressure', output: 'sim-pressure-out', unit: 'kPa',
       /* QA2 P10-05: range is the LOOP pressure range (10–2000 kPa ≈
        * hydronic practice), not the ISA ambient band — the old 110 kPa
-       * cap silently refused ordinary pressurized-loop pressures. */
-      ranges: { metric: { min: 10, max: 2000, step: 0.1 }, imperial: { min: 1.5, max: 290, step: 0.01 } },
+       * cap silently refused ordinary pressurized-loop pressures.
+       * QA3 (LOW-2): step 0.001 puts the 101.325 seed and every 3-dp
+       * trimmed write on-grid (no stepMismatch); imperial bounds are
+       * the exact conversions of the metric bounds, widened to cover
+       * them (no rangeUnderflow/Overflow at the extremes). */
+      ranges: { metric: { min: 10, max: 2000, step: 0.001 }, imperial: { min: 1.45, max: 290.08, step: 0.001 } },
       format: function (v) { return fmtTrimVal(v) + ' ' + dispUnitFor('kPa'); } },
     siteElevationM: { widget: 'sim-elevation', output: 'sim-elevation-out', unit: 'm',
-      ranges: { metric: { min: -500, max: 11000, step: 1 }, imperial: { min: -1640, max: 36089, step: 1 } },
+      ranges: { metric: { min: -500, max: 11000, step: 0.001 }, imperial: { min: -1640.42, max: 36089.24, step: 0.001 } },
       format: function (v) { return fmtTrimVal(v) + ' ' + dispUnitFor('m'); } },
     roughnessMm: { widget: 'sim-rough', unit: 'mm', canonicalWidget: true },
     bendK: { widget: 'sim-bendk' },
@@ -651,6 +663,26 @@
     if (spec.output) {
       var out = $(spec.output);
       if (out) out.textContent = spec.format ? spec.format(v) : String(v);
+    }
+    /* QA3 (Gemini MEDIUM-2): keep the elevation mirror honest on
+     * EVERY reflection path — while the effective LOOP pressure is
+     * outside the ISA band the elevation output reads '—' (never the
+     * stored metres beside a pressurized-loop pressure), and a
+     * pressure reflection back in-band repaints the mirror. Covers
+     * units switches and programmatic registry writes, which bypass
+     * the widget listeners' own dash handling. */
+    if ((name === 'siteElevationM' || name === 'pressureKpa') && window.PID_FLUIDS &&
+        typeof window.PID_FLUIDS.elevationFromPressurePa === 'function') {
+      var pkDisp = null, pkKpa = null;
+      var elevOut = $('sim-elevation-out');
+      try { pkDisp = adapter.getScenarioValue('pressureKpa', dispUnitFor('kPa')); } catch (e) { pkDisp = null; }
+      if (typeof pkDisp === 'number' && Number.isFinite(pkDisp)) pkKpa = toCanonicalValue(pkDisp, 'kPa');
+      if (elevOut && typeof pkKpa === 'number' && Number.isFinite(pkKpa)) {
+        var invNow = null;
+        try { invNow = window.PID_FLUIDS.elevationFromPressurePa(pkKpa * 1000); } catch (e) { invNow = null; }
+        if (!invNow || !invNow.ok) elevOut.textContent = '—';
+        else if (name === 'pressureKpa') reflectScenario('siteElevationM');
+      }
     }
   }
   function syncScenario(name, value) {

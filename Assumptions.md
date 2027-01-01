@@ -999,7 +999,8 @@ offline manual fields, direct pressure as the DEFAULT mode; §82 locks
 P7-01…P7-10):* the sim bar gains Pressure (canonical `pressureKpa`,
 seeded 101.325 kPa = sea level) and Elevation (canonical
 `siteElevationM`, seeded 0 m) number inputs, registered scenarios
-with constraints 10–110 kPa / −500–11000 m and slice-4 display
+with constraints 10–2000 kPa (raised from 110 kPa in QA round 3,
+P10-05) / −500–11000 m and slice-4 display
 conversion (kPa↔psi, m↔ft already in DISPLAY_IMPERIAL). The two
 params are mirrors kept consistent by the widget listeners through
 `PID_FLUIDS.pressurePaFromElevation` /
@@ -1052,6 +1053,19 @@ field's kg/kmol, and nulls homogeneous cp/cv/viscosity/
 conductivity/Prandtl inside the saturation dome. PsychroLib is
 re-pinned to the verbatim 2.5.0 tag file (the previous copy was
 master, mislabelled; numerics identical).
+
+*QA round 4 note (2027-01-01, Gemini re-audit of 2a00d56, §86 locks
+P11-01…P11-06):* the vendored WASM build aborts permanently after
+repeated C++ exception unwinding (~668 update throws at impossible
+states, ~1500 INCOMP factory throws — both probed; plain PropsSI
+calls do not accumulate) — abort-class errors now unload the module
+to 'failed' honestly (throttled retry installs a fresh one) and
+INCOMP-unsupported is memoized per module after one factory throw.
+`airProperties` initializes PsychroLib's unit system before any
+computation (a fresh instance threw inside the guard's own probe,
+silently bypassing it on the first call). The elevation '—' mirror
+state is enforced by `reflectScenario` on every reflection path,
+and the readout's backend wording follows `coolpropStatus()`.
 
 ## A50. Phase 6 direction — OpenModelica importation for long-duration duty studies (2027-01-01)
 

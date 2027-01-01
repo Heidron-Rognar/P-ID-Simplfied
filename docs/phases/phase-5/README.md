@@ -1,6 +1,6 @@
 # Phase 5 — Engineering (HVAC) calculation modules
 
-**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84), QA round 3 landed 2027-01-01 (§85 — Gemini external-audit fixes P10-01…P10-10; suite 712/0).** No HVAC relationships in the engine
+**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84), QA round 3 landed 2027-01-01 (§85 — Gemini external-audit fixes P10-01…P10-10), QA round 4 landed 2027-01-01 (§86 — Gemini re-audit fixes P11-01…P11-06; suite 724/0).** No HVAC relationships in the engine
 core (plan §9) — engineering modules register properties/calculations
 with the Phase 1 registry via the Phase 3 scheduler.
 
@@ -56,7 +56,7 @@ official-build INCOMP swap, real-browser smoke test.
 **Slice 2b landed (2027-01-01; owner: offline manual fields, direct
 pressure as default mode):** sim-bar Pressure (`pressureKpa`, seed
 101.325) + Elevation (`siteElevationM`, seed 0) inputs — canonical
-registered scenarios (10–110 kPa / −500–11000 m constraints, slice-4
+registered scenarios (10–2000 kPa QA3-raised / −500–11000 m constraints, slice-4
 kPa↔psi and m↔ft display), kept as consistent mirrors via the ISA
 helpers `pressurePaFromElevation`/`elevationFromPressurePa`
 (Formula F21). Editing either recomputes the other; assembly reads
@@ -173,6 +173,48 @@ QA round 3 (Gemini external audit of `d21e460`, 2027-01-01; §85 locks):
   build log needed; the account MaxDeploys gate noted in
   `wrangler.jsonc` is a prime suspect). Not a code defect per the
   dry-run; tracked here so it isn't mistaken for one.
+
+QA round 4 (Gemini re-audit of `2a00d56`, 2027-01-01; §86 locks):
+
+- **P11-01** the vendored WASM silently dies after repeated C++
+  exception unwinding (≈668 `A.update` throws at impossible states
+  or ≈1500 `factory('INCOMP', …)` throws — both probed; afterwards
+  every call throws "memory access out of bounds" while
+  `coolpropStatus()` still said 'ready' and lookups kept re-entering
+  the corpse) → abort-class detection (`RuntimeError` /
+  `Aborted|memory access out of bounds`) unloads the module to
+  'failed' (throttled retry installs a fresh one), and
+  INCOMP-unsupported is memoized per module instance after the
+  first factory throw. Valid-path `delete()` (P10-03) verified
+  clean by the auditor at 10,000 calls.
+- **P11-02** first-call saturation-guard bypass in `airProperties`:
+  `GetVapPresFromRelHum` ran before `SetUnitSystem(SI)`, threw
+  "UnitSystem is undefined" on a fresh PsychroLib, and the catch
+  swallowed it as pv=null (probed: 100 °C saturated returned the
+  W=1e-7 floor on call #1, correctly rejected on call #2) → unit
+  system initializes before any computation, rechecked via
+  `GetUnitSystem() !== SI` every call (covers swapped globals).
+- **P11-03** readout claimed "CoolProp WASM not loaded" whenever
+  the table backend served, even with CoolProp ready (glycol,
+  0 °C water, deadband states) → wording follows `coolpropStatus()`.
+- **P11-04** elevation '—' was overwritten by later reflections
+  (units switch repainted the stored metres; programmatic
+  `pressureKpa` writes bypassed the listener dash) →
+  `reflectScenario` enforces '—' whenever the effective loop
+  pressure is outside the ISA band, and repaints the mirror when
+  pressure reflects back in-band.
+- **P11-05** Formula.md F20 omitted the Antoine fallback equation
+  (AGENTS.md requires every calc registered) and F21 plus two
+  slice-2b notes still stated the retired 110 kPa cap → F20
+  documents Antoine + deadband; cap corrected to 2000 kPa
+  everywhere with the QA3 change noted.
+- **P11-06** #sim-pressure/#sim-elevation HTML5 validity mismatches
+  (seed 101.325 vs step 0.1 → stepMismatch; imperial bounds didn't
+  cover exact conversions → rangeUnder/Overflow at extremes) →
+  steps aligned to the 3-dp display grid (0.001), imperial bounds
+  = exact widened conversions; also the above-table-range water
+  error now explains the ±0.5 K saturation deadband when a
+  pressure is stated (212 °C @ 2000 kPa embedder case).
 
 Add entries here (symptom → cause → fix → test lock) in the
 same commit as any fix.
