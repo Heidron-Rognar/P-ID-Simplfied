@@ -6109,5 +6109,23 @@ ok(idx90.indexOf('id="sim-fluid-note"') >= 0 && appSrc90.indexOf('refreshFluidNo
   idx90.indexOf('css/style.css?v=20270101-p4-v5') >= 0,
   'warning line wired in UI (note element + refreshFluidNote + CSS); cache tags bumped (P15-06)');
 
+/* §91 Stage B (2027-01-01): real-WASM smoke harness. The Node suite
+ * above mocks CoolProp; tests/smoke-wasm.mjs loads the actual
+ * vendored wasm through the fluids seam (+ sim.js) and asserts
+ * reference anchors and QA5/QA6 guard behaviors (all pass when run
+ * standalone, root and foreign cwd). A true browser click-through
+ * remains pending a browser-capable runner — sandbox egress blocks
+ * browser downloads (probed: Playwright CDN unreachable), recorded
+ * honestly in the binder rather than claimed. */
+var smoke91 = '';
+try { smoke91 = fs70.readFileSync(__dirname + '/smoke-wasm.mjs', 'utf8'); } catch (e) { smoke91 = ''; }
+ok(smoke91.indexOf('coolprop.wasm') >= 0 && smoke91.indexOf('1226.905') >= 0 &&
+  smoke91.indexOf('955.05') >= 0 && smoke91.indexOf('process.exit') >= 0 &&
+  smoke91.indexOf('computeConnections') >= 0,
+  'real-WASM smoke harness vendored with reference anchors + exit semantics (P16-01)');
+var binder91 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/README.md', 'utf8');
+ok(binder91.indexOf('smoke-wasm.mjs') >= 0 && binder91.indexOf('browser click-through') >= 0,
+  'binder records Stage B honestly (Node harness landed; browser click-through pending) (P16-02)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
