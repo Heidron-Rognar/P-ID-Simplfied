@@ -1147,6 +1147,24 @@ filed here — they are the calculation layer Phase 5 builds on.)
   all-forward flows, or identical deadhead diagnosis).
 - PR held at DO-NOT-MERGE pending round-11 re-audit per audit.
 
+### QA55 — Ultra QA round-11 fix (HIGH, depicted-curve REV refusal)
+- Depicted (minQ>0) parallel pumps solved in FWD order but
+  refused in REV order with a false deadhead accusation
+  (13.3% of depicted fuzz trials): the datum flip put the root
+  in a ~15 kPa sliver between the last finite bisect scan point
+  and the evaluability boundary; the fixed scan spacing sampled
+  only same-sign finite residuals and never bracketed it.
+  bisect48() now inserts midpoint refinements around
+  finite-window edges (incl. NaN neighbours) for a few rounds
+  until a sign change brackets or the window is exhausted.
+  Audit repro i=0 and all order permutations now solve
+  identically (10.0040/14.0515/8.9676, total 33.0231).
+- The deadhead diagnosis wording now notes its domain-edge-head
+  comparison basis for depicted minQ>0 curves (parametric
+  wording unchanged).
+- Test locks: §143 P68-01..03. PR remains DO-NOT-MERGE pending
+  round-12 re-audit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

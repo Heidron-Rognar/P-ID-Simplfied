@@ -242,7 +242,10 @@ registry gains per-circuit parameter groups (see §5 C3).
   selection is decisive and phantom reverse-flow roots are
   rejected on pump-circulation circuits — parallel-pump solves
   are input-order invariant (seeded fuzz locked); injection-
-  imposed reverse flow remains modelled + warned.
+  imposed reverse flow remains modelled + warned. QA55 (§143
+  P68, Ultra QA round 11): bisect48 refines finite-window edges
+  so depicted-curve roots hiding in evaluability-boundary
+  slivers are bracketed under either datum orientation.
 
 ## 5. Non-goals (explicit)
 

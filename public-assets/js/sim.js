@@ -1865,9 +1865,31 @@
           }
           pts48.sort(function (a48, b48) { return a48[0] - b48[0]; });
           var lo48 = null, hi48 = null, rLo48 = 0;
-          for (var pi48 = 0; pi48 + 1 < pts48.length && lo48 == null; pi48++) {
-            var pa48 = pts48[pi48], pb48 = pts48[pi48 + 1];
-            if (Number.isFinite(pa48[1]) && Number.isFinite(pb48[1]) && pa48[1] * pb48[1] <= 0) { lo48 = pa48[0]; hi48 = pb48[0]; rLo48 = pa48[1]; }
+          function findBracket48() {
+            for (var pi48 = 0; pi48 + 1 < pts48.length && lo48 == null; pi48++) {
+              var pa48 = pts48[pi48], pb48 = pts48[pi48 + 1];
+              if (Number.isFinite(pa48[1]) && Number.isFinite(pb48[1]) && pa48[1] * pb48[1] <= 0) { lo48 = pa48[0]; hi48 = pb48[0]; rLo48 = pa48[1]; }
+            }
+          }
+          findBracket48();
+          /* QA55 (Ultra QA round 11 HIGH): the sign change can hide in a
+           * sliver between the last finite scan point and the
+           * evaluability boundary (depicted minQ>0 parallel REV case:
+           * finite window [~-358k,-243k], root at ~-343k, scan unit
+           * 23.6k sampled only r>0 points — root 4.9 kPa past the first
+           * finite point). If no bracket yet, bisect the finite-window
+           * edges: insert midpoints next to every finite point (incl.
+           * NaN neighbours) for a few rounds until a sign change shows
+           * or the window is exhausted. */
+          for (var rnd55 = 0; rnd55 < 4 && lo48 == null && ctx.evals <= 600000; rnd55++) {
+            var mids55 = [];
+            for (var mi55 = 0; mi55 + 1 < pts48.length; mi55++) {
+              if (Number.isFinite(pts48[mi55][1]) || Number.isFinite(pts48[mi55 + 1][1])) mids55.push((pts48[mi55][0] + pts48[mi55 + 1][0]) / 2);
+            }
+            if (!mids55.length) break;
+            mids55.forEach(function (mv55) { pts48.push([mv55, rAt48(mv55)]); });
+            pts48.sort(function (a48, b48) { return a48[0] - b48[0]; });
+            findBracket48();
           }
           if (lo48 == null) return null;
           for (var bi48 = 0; bi48 < 200 && ctx.evals <= 600000; bi48++) {
@@ -1996,7 +2018,7 @@
                 if (!lawHi52.invalid) dropHi52 = sgnQ52 * lawHi52.dropPa;
               }
               var dirAlong52 = ((bb52.from === AJ52 && qEdge52 > 0) || (bb52.from !== AJ52 && qEdge52 < 0)) ? 1 : -1; /* +1 pushes A->B */
-              (groups52[pair52] = groups52[pair52] || []).push({ b: bb52, uid: pumpUid52, qEdge: qEdge52, rise: rise52, dirAlong: dirAlong52, dropHi: dropHi52 });
+              (groups52[pair52] = groups52[pair52] || []).push({ b: bb52, uid: pumpUid52, qEdge: qEdge52, rise: rise52, dirAlong: dirAlong52, dropHi: dropHi52, depE55: !!(dom52.lo > 0) });
             });
             /* QA53 (Ultra QA MEDIUM): compare only SAME-DIRECTION siblings
              * (an opposing pump aids a sibling forward past its range —
@@ -2023,7 +2045,7 @@
                   var rev52 = qq52 != null && g52.qEdge !== 0 && ((qq52 > 0) !== (g52.qEdge > 0));
                   var dead52 = rev52 || (qq52 == null && imposedAlong52 < -g52.rise - 1);
                   var runout52 = !dead52 && qq52 == null && g52.dropHi != null && imposedAlong52 > g52.dropHi + 1;
-                  if (dead52) diagDead52 = 'pump ' + g52.uid + ' appears deadheaded/back-driven: its shutoff head is below the head imposed by parallel pump ' + strong52.uid + ' between the same junctions, so it cannot deliver forward flow there \u2014 resize the parallel pump ratings (or model a check valve)';
+                  if (dead52) diagDead52 = 'pump ' + g52.uid + ' appears deadheaded/back-driven: its shutoff head is below the head imposed by parallel pump ' + strong52.uid + ' between the same junctions, so it cannot deliver forward flow there \u2014 resize the parallel pump ratings (or model a check valve)' + (g52.depE55 ? ' (comparison at depicted-curve domain-edge heads, not the operating head)' : ''); /* QA55: edge-head comparison caveat for minQ>0 depicted curves */
                   else if (runout52) diagDead52 = 'pump ' + g52.uid + ' appears driven past its curve range (runout) by parallel pump ' + strong52.uid + ' between the same junctions: the imposed head difference would require flow beyond its depicted/rated range \u2014 resize the parallel pump ratings';
                 });
               });
