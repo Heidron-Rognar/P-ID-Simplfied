@@ -488,6 +488,16 @@ filed here — they are the calculation layer Phase 5 builds on.)
   note accepted as informational (no confirmed defect).
 - Test locks: §107 P32-01..03. Commit: this commit.
 
+### QA19 — Gemini bot review round 5 (PASS WITH NOTES) follow-ups
+- L2: inspector live-text head/drop fallbacks now require finite
+  `headM`/`pressureDropPa` (and finite shaft/flow/kFactor before
+  rendering them) — a non-finite value shows the not-evaluated
+  placeholder, never NaN/0.00.
+- L1: binder status line through QA18/QA19; PR #53 description
+  refreshed (QA10–QA19, §97–§108). L3 truncation scope note
+  accepted (standing).
+- Test locks: §108 P33-01..02. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

@@ -1063,12 +1063,13 @@
             ? 'Live: PD fixed flow ' + dsp(engLive.ratedFlowM3h * engLive.flowRatio, 'm³/h', 2) +
               ' · rise set by system · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated'
             : 'Live: PD fixed flow · rise set by system (flow not evaluated)') /* bot QA: never substitute 0/NaN for a missing ratio */
-          : (engLive.headM != null ? 'Live: head ' + dsp(engLive.headM, 'm', 1) + ' · shaft ' + dsp(engLive.shaftPowerKw, 'kW', 2) +
-            (engLive.flowRatio != null ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : '')
-          : (engLive.pressureDropPa == null ? 'Live: — (no live value for this component)'
+          : (Number.isFinite(engLive.headM) ? 'Live: head ' + dsp(engLive.headM, 'm', 1) +
+            (Number.isFinite(engLive.shaftPowerKw) ? ' · shaft ' + dsp(engLive.shaftPowerKw, 'kW', 2) : '') /* bot R5: never render 0/NaN shaft */ +
+            (Number.isFinite(engLive.flowRatio) ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : '')
+          : (!Number.isFinite(engLive.pressureDropPa) ? 'Live: — (no live value for this component)'
             : 'Live: Δp ' + dsp(engLive.pressureDropPa / 1000, 'kPa', 2) +
-            (engLive.kFactor != null ? ' (K=' + simFmt(engLive.kFactor, 2) + ')' : '') +
-            (engLive.flowRatio != null ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : ''))));
+            (Number.isFinite(engLive.kFactor) ? ' (K=' + simFmt(engLive.kFactor, 2) + ')' : '') +
+            (Number.isFinite(engLive.flowRatio) ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : ''))));
     }
     var engFieldList = engResolved ? engResolved.type.fields : [];
     var pumpCurveEditor = '';
