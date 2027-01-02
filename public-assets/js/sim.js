@@ -214,7 +214,8 @@
         results.push({ id: item.id, skipped: true, skipReason: 'route has no length' });
         return;
       }
-      var diameter = parseDN(item.sizeDN), estimated = false;
+      /* F25: an explicit inner diameter (Schedule 40/80 basis from the app) wins over the nominal DN. */
+      var diameter = (typeof item.innerDiameterMm === 'number' && isFinite(item.innerDiameterMm) && item.innerDiameterMm > 0) ? item.innerDiameterMm : parseDN(item.sizeDN), estimated = false;
       if (diameter == null) {
         diameter = defaultDiameter; estimated = true;
         warnings.push(item.id + ': no DN tag — assumed DN' + diameter + ' (diameter is an estimate).');
@@ -1378,7 +1379,7 @@
             if (seenItemC2.has(item)) return;
             seenItemC2.add(item);
             var idxC2 = itemIndexByItemC2.get(item);
-            var dia = parseDN(item.sizeDN), est = false;
+            var dia = (typeof item.innerDiameterMm === 'number' && isFinite(item.innerDiameterMm) && item.innerDiameterMm > 0) ? item.innerDiameterMm : parseDN(item.sizeDN), est = false;
             if (dia == null) {
               dia = paramsC2._defDia; est = true;
               warnings.push(item.id + ': no DN tag — assumed DN' + dia + ' (diameter is an estimate).');

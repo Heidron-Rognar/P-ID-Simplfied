@@ -1357,3 +1357,39 @@ Stage D2a (`STAGE-D-SCOPE.md` §4, decision S4 = NTU–effectiveness, confirmed
 - **Honesty.** Invalid geometry, flows and states refuse explicitly. A coil
   with no cooling driving force refuses. The energy balance is reported as a
   residual rather than assumed.
+
+## A54. Stage P1 attachable probes — readout semantics (2027-01-04)
+
+Probes (`js/probes.js`, `editor` probe tool) are readouts attached to a pipe
+connection at a fraction of its route length. They add no calculation.
+
+- **Velocity, flow, Reynolds number, nominal diameter:** the solver's per-pipe
+  record, unchanged. The diameter is the nominal DN value, the same basis as
+  the solver (see the Schedule 40/80 follow-up, which may change it).
+- **Temperature:** the set fluid temperature. No heat exchange is modelled along
+  a pipe, so it is the same everywhere on the pipe. Labelled in the readout.
+- **Pressure:** the system pressure input (absolute). It is NOT a local
+  pressure: the solver does not yet give a pressure at each point along a pipe
+  (Stage P2). Labelled in the readout.
+- **Fluid properties (density, dynamic viscosity, specific heat):** from
+  `PID_FLUIDS.properties` at the set temperature and system pressure, with the
+  solver's glycol concentration for glycol fluids. Refusals are shown verbatim.
+- **Not saved:** probes live in the editor session; they are not written to the
+  diagram file yet.
+- **Live sim must be on** for values to show; otherwise the readout says so.
+
+## A55. Pipe ID basis — nominal default, schedule options (2027-01-04)
+
+- **Default is nominal DN.** Existing results are unchanged until the user
+  picks Schedule 40 or 80.
+- **Source.** Schedule 40 and 80 outside diameters and wall thicknesses are
+  from ASME B36.10M (inches), transcribed into `js/pipe-schedule.js`. These are
+  standard published values, not measurements of a specific pipe. Verify against
+  the pipe specification before design use.
+- **Pipe-wall and roughness.** Roughness is the same for all bases. Only the
+  flow area and the Δp scaling change.
+- **Coverage.** DN15 to DN300 only. Other sizes, and untagged pipes, fall back
+  to the nominal DN, and the app says which pipes fell back.
+- **Cross-check.** Friction and velocity in the solver use the chosen diameter
+  exactly as they use the nominal one. Nothing else in the model changes.
+

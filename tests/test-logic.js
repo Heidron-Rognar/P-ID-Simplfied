@@ -3045,11 +3045,11 @@ function registerIn37(text, letter) {
   return found;
 }
 var fReg37 = registerIn37(formula37, 'F'), aReg37 = registerIn37(assump37, 'A');
-var fComplete37 = Object.keys(fReg37).length === 24 && /* F22 added QA20 (nodal solver); F23 Stage D1; F24 Stage D2a */
+var fComplete37 = Object.keys(fReg37).length === 25 && /* F22 added QA20 (nodal solver); F23 Stage D1; F24 Stage D2a; F25 pipe ID basis */
   Object.keys(fReg37).every(function (k) { return fReg37[k]; }) &&
-  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24].every(function (n) { return fReg37[n]; });
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25].every(function (n) { return fReg37[n]; });
 var aComplete37 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
-  21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53]
+  21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55]
   .every(function (n) { return aReg37[n]; });
 var jsFiles37 = fs37.readdirSync(path37.join(__dirname, '..', 'js'))
   .filter(function (f) { return f.endsWith('.js'); });
@@ -3061,7 +3061,7 @@ var citationsOk37 = jsFiles37.every(function (f) {
   return okAll;
 });
 ok(fComplete37 && aComplete37 && citationsOk37,
-  'Formula F1-F24 and Assumptions A1-A53 registers complete; every js/ citation resolves (R24 lock, F22 per QA20)');
+  'Formula F1-F25 and Assumptions A1-A55 registers complete; every js/ citation resolves (R24 lock, F22 per QA20)');
 
 /* §38 Phase 3 scheduler: registered calculations execute in
  * dependency order with mandatory provenance, freshness re-check,
@@ -4779,9 +4779,9 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v44/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270104-f25-v1/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v3/.test(idx70) &&
-  /js\/sim\.js\?v=20270101-p5-v44/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v9/.test(idx70) &&
+  /js\/sim\.js\?v=20270104-f25-v1/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v9/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
   !/parseFloat\(row\.querySelector/.test(appSrc70),
@@ -5560,7 +5560,7 @@ ok(/window\.PID_FLUIDS\.elevationFromPressurePa\(kpa \* 1000\)/.test(appSrc82) &
   /reflectPressureMirror\('pressureKpa'/.test(appSrc82) &&
   /function strictInputVal\(el\)/.test(appSrc82),
   'listeners keep Pressure <-> Elevation mirrors consistent via ISA helpers; strict parse (P7-09 lock)');
-ok(/js\/app\.js\?v=20270101-p5-v44/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
+ok(/js\/app\.js\?v=20270104-f25-v1/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
   idx82.indexOf('101.325 kPa by default') >= 0,
   'app cache tag bumped for the new widgets; readout documents the sea-level default (P7-10 lock)');
 
@@ -5768,8 +5768,8 @@ ok(/constraints: \{ min: 10, max: 2000 \}/.test(appSrc85) &&
   idx85.indexOf('id="sim-pressure" min="10" max="2000"') >= 0 &&
   FLUIDS.elevationFromPressurePa(2000000).ok === false,
   'loop-pressure cap is 2000 kPa (widget, registry, ranges); pressurized loops have no ISA elevation mirror (P10-05)');
-ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v44') >= 0 &&
-  idx85.indexOf('js/sim.js?v=20270101-p5-v44') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
+ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270104-f25-v1') >= 0 &&
+  idx85.indexOf('js/sim.js?v=20270104-f25-v1') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
   idx85.indexOf('js/fluids.js?v=20270101-p5-v8') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v9') === -1 &&
   idx85.indexOf('js/sim.js?v=20270101-p5-v4"') === -1 && /* quoted: the v40 tag must not trip the v4 guard by prefix */ idx85.indexOf('js/sim.js?v=20270101-p5-v2"') === -1 && /* quoted: the v20 tag must not trip the v2 guard by prefix */ idx85.indexOf('js/sim.js?v=20270101-p5-v1"') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
   'cache tags follow content for fluids/app/sim/psychrolib (P10-04)');
@@ -5862,8 +5862,8 @@ var dead86 = FLUIDS.properties('water', { temperatureC: 212, pressurePa: 2000000
 ok(dead86.ok === false && /0\.5 K from 212 °C/.test(dead86.error) &&
   FLUIDS.properties('water', { temperatureC: 150 }).ok === false,
   'above-table-range error explains the saturation deadband when pressure is stated (P11-06)');
-ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v44') >= 0 &&
-  idx86.indexOf('js/sim.js?v=20270101-p5-v44') >= 0,
+ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270104-f25-v1') >= 0 &&
+  idx86.indexOf('js/sim.js?v=20270104-f25-v1') >= 0,
   'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
 
@@ -5966,7 +5966,7 @@ ok(appSrc88.indexOf("'r134a'") >= 0 && appSrc88.indexOf("'r507a'") >= 0 &&
   idx88.indexOf('value="refrigerant"') === -1 &&
   (fluidsSrc88.match(/fluid\.coolpropName/g) || []).length >= 4,
   'UI offers the registered refrigerants grouped; generic refrigerant option retired (P13-06)');
-ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx88.indexOf('js/app.js?v=20270101-p5-v44') >= 0,
+ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx88.indexOf('js/app.js?v=20270104-f25-v1') >= 0,
   'cache tags bumped for slice-4 fluids/app (P13-06)');
 
 /* §89 QA5 audit fixes on PR #48 (2027-01-01): the saturation guard
@@ -6114,7 +6114,7 @@ var idx90 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var css90 = fs70.readFileSync(__dirname + '/../css/style.css', 'utf8');
 ok(idx90.indexOf('id="sim-fluid-note"') >= 0 && appSrc90.indexOf('refreshFluidNote') >= 0 &&
   appSrc90.indexOf('f.warning') >= 0 && css90.indexOf('#sim-fluid-note') >= 0 &&
-  idx90.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx90.indexOf('js/app.js?v=20270101-p5-v44') >= 0 &&
+  idx90.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx90.indexOf('js/app.js?v=20270104-f25-v1') >= 0 &&
   idx90.indexOf('css/style.css?v=20270101-p4-v5') >= 0,
   'warning line wired in UI (note element + refreshFluidNote + CSS); cache tags bumped (P15-06)');
 
@@ -6278,7 +6278,7 @@ ok(graph95m.components.length === 1 && graph95m.graph.edges.length === 5 &&
 var scope95 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx95 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(scope95.indexOf('8831.57') >= 0 && scope95.indexOf('10.6132') >= 0 && scope95.indexOf('CONFIRMED') >= 0 &&
-  idx95.indexOf('js/sim.js?v=20270101-p5-v44') >= 0,
+  idx95.indexOf('js/sim.js?v=20270104-f25-v1') >= 0,
   'mesh golden recorded pre-implementation; decisions D1-D5 confirmed; sim tag bumped (P20-02)');
 
 /* §96 QA9 stress follow-ups (2027-01-01): Appendix A golden was
@@ -6298,7 +6298,7 @@ ok(simSrc96.indexOf('focusEdgeCount') >= 0 && simSrc96.indexOf('pathEdgeSet') >=
   simSrc96.indexOf('pathEdges.length > compEdges()') === -1 && simSrc96.indexOf('pathEdges.indexOf') === -1,
   'walkFrom hoisted: edge count once + Set membership, no per-step rescans (P21-02)');
 var idx96 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx96.indexOf('js/sim.js?v=20270101-p5-v44') >= 0,
+ok(idx96.indexOf('js/sim.js?v=20270104-f25-v1') >= 0,
   'sim cache tag bumped for QA9-01 (P21-03)');
 
 
@@ -6401,7 +6401,7 @@ ok(guard97.ok && near97(q97(guard97, 'm1'), 10.6102) &&
 
 var idx97 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var scope97 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
-ok(idx97.indexOf('js/sim.js?v=20270101-p5-v44') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
+ok(idx97.indexOf('js/sim.js?v=20270104-f25-v1') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
   scope97.indexOf('Appendix B') >= 0,
   'sim cache tag p5-v3; segment/uneven goldens recorded in scope Appendix B (P22-08)');
 
@@ -6541,7 +6541,7 @@ ok(rev98.ok && (rev98.warnings || []).join(' ').indexOf('opposite the pump disch
 
 var scope98 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx98 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx98.indexOf('js/sim.js?v=20270101-p5-v44') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
+ok(idx98.indexOf('js/sim.js?v=20270104-f25-v1') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
   scope98.indexOf('fixed-flow') >= 0 && scope98.indexOf('QA10') >= 0,
   'sim cache tag p5-v4; scope §7 records PD/netPa/QA10 rules (P23-13)');
 
@@ -6605,7 +6605,7 @@ ok(simSrc99.indexOf('central difference cancelled at a fold') === -1 &&
 var bugs99 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/bugs.md', 'utf8');
 var wf99 = fs70.readFileSync(__dirname + '/../.github/workflows/pr-verification-protocol.yml', 'utf8');
 var idx99 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx99.indexOf('js/sim.js?v=20270101-p5-v44') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
+ok(idx99.indexOf('js/sim.js?v=20270104-f25-v1') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
   bugs99.indexOf('QA11-04') >= 0 && wf99.indexOf('intentional') >= 0,
   'sim tag p5-v6; QA11 registry entries; workflow opened-only trigger documented intentional (QA11-07) (P24-06)');
 
@@ -6737,7 +6737,7 @@ ok(idx100.indexOf('id="sim-glycol" min="0" max="57"') >= 0 &&
   idx100.indexOf('id="sim-temp" min="-50" max="100"') >= 0 &&
   asm100.indexOf('Water only today') === -1 && asm100.indexOf('EG/PG glycol') >= 0 && asm100.indexOf('Water and EG/PG glycol') >= 0 /* QA23 heading */ &&
   fml100.indexOf('contribute constant head') === -1 && fml100.indexOf('contribute NO head') >= 0 &&
-  idx100.indexOf('js/sim.js?v=20270101-p5-v44') >= 0,
+  idx100.indexOf('js/sim.js?v=20270104-f25-v1') >= 0,
   'glycol slider capped at the correlation-safe 57 vol%; temp slider -50..100; A6/A23/A14/A27 + F16 drift corrected; sim tag p5-v6 (QA12) (P25-10)');
 
 var regS100 = reg58();
@@ -6794,7 +6794,7 @@ var smoke102 = fs70.readFileSync(__dirname + '/smoke-wasm.mjs', 'utf8');
 var research102 = fs70.readFileSync(__dirname + '/../Research.md', 'utf8');
 var idx102 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(appSrc102.indexOf("fmtTrimVal(toDisplayValue(10, 'mm'))") >= 0 &&
-  idx102.indexOf('js/app.js?v=20270101-p5-v44') >= 0,
+  idx102.indexOf('js/app.js?v=20270104-f25-v1') >= 0,
   'route-length default display uses the 3dp trim (no unrounded 0.393701 in/unit); app tag p5-v9 (QA13-01) (P27-01)');
 ok(smoke102.indexOf("await import('../js/coolprop.js')") >= 0 &&
   smoke102.indexOf('MODULE_TYPELESS_PACKAGE_JSON') >= 0 &&
@@ -9087,6 +9087,72 @@ ok(['th-room-t', 'th-room-out', 'th-coil-out', 'th-water-fp', 'thermal-panel'].e
   'index.html: thermal panel ids present and thermal-ui.js loads after thermal.js (P72-09)');
 var pub147 = require('fs').readFileSync(require('path').join(__dirname, '..', 'public-assets', 'index.html'), 'utf8');
 ok(pub147 === html147, 'public-assets/index.html identical to index.html for the D5 panel (P72-10)');
+/* §148 — Stage P1 attachable probes (pure geometry + readout; no new calculation) */
+var PROBES148 = require('../js/probes.js');
+var L148 = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
+var mid148 = PROBES148.pointAt(L148, 0.5), q148 = PROBES148.pointAt(L148, 0.25);
+ok(mid148.x === 100 && mid148.y === 0 && q148.x === 50 && q148.y === 0,
+  'probe position: fraction of route length lands on the corner (t=0.5) and mid first leg (t=0.25) (P73-01)');
+var nr148 = PROBES148.nearest(L148, { x: 120, y: 50 });
+ok(Math.abs(nr148.t - 0.75) < 1e-12 && Math.abs(nr148.dist - 20) < 1e-12 && nr148.x === 100 && nr148.y === 50,
+  'nearest point on route: projects onto the second leg at t = 0.75, distance 20 (P73-02)');
+var pipe148 = { velocityMps: 0.44, flowM3h: 12.5, reynolds: 70000, diameterMm: 100, pressureDropPa: 4481 };
+var w148 = PROBES148.readout({ pipe: pipe148, fluidId: 'water', temperatureC: 20, pressureKpa: 101.325 });
+var dens148 = w148.rows.filter(function (r) { return r.label === 'Density'; })[0];
+ok(w148.refusal === null && w148.rows[0].value === '0.440' && w148.rows[1].value === '12.50' && dens148 && dens148.value === '998.2',
+  'probe readout: velocity and flow pass through from the solver record; water density 998.2 kg/m³ at 20 °C (P73-03)');
+var noPipe148 = PROBES148.readout({ pipe: null, fluidId: 'water', temperatureC: 20, pressureKpa: 101.325 });
+ok(noPipe148.refusal !== null && noPipe148.rows.length === 0,
+  'probe on a skipped / unsolved pipe: refused with a reason, no values (P73-04)');
+var eg148 = PROBES148.readout({ pipe: pipe148, fluidId: 'ethylene-glycol', concentration: 0.3, temperatureC: 20, pressureKpa: 101.325 });
+var egDens148 = eg148.rows.filter(function (r) { return r.label === 'Density'; })[0];
+ok(eg148.refusal === null && egDens148 && Number(egDens148.value) > 1030 && Number(egDens148.value) < 1050,
+  'glycol probe uses the solver concentration: 30 vol% EG density ≈ 1041 kg/m³, not water (P73-05)');
+var tRow148 = w148.rows.filter(function (r) { return r.label === 'Temperature'; })[0];
+var pRow148 = w148.rows.filter(function (r) { return r.label === 'Pressure'; })[0];
+ok(tRow148 && /no heat exchange/.test(tRow148.note) && pRow148 && /not a local pressure/.test(pRow148.note),
+  'temperature and pressure rows state what they are (set fluid temperature; system pressure, not local) (P73-06)');
+var probeIdx148 = PROBES148.nearest(L148, { x: -500, y: 9000 });
+ok(probeIdx148.t >= 0 && probeIdx148.t <= 1 && PROBES148.pointAt(L148, 2).x === 100 && PROBES148.pointAt(L148, 2).y === 100,
+  'probes clamp to the route: far-away cursor picks a point inside [0,1]; t > 1 clamps to the end (P73-07)');
+var html148 = require('fs').readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8');
+ok(html148.indexOf('id="btn-probe"') >= 0 && html148.indexOf('id="probe-readout"') >= 0 &&
+  html148.indexOf('js/probes.js?v=') > html148.indexOf('js/thermal-ui.js?v='),
+  'index.html: Probe button, readout box, and probes.js loaded after thermal-ui.js (P73-08)');
+/* §149 — F25 pipe inner-diameter basis (nominal default; Schedule 40 / 80 options) */
+var PSCH149 = require('../js/pipe-schedule.js');
+ok(Math.abs(PSCH149.innerDiameterMm(50, 'sch40') - 52.50) < 0.01 && Math.abs(PSCH149.innerDiameterMm(100, 'sch80') - 97.18) < 0.01 &&
+  Math.abs(PSCH149.innerDiameterMm(300, 'sch80') - 288.90) < 0.01 && Math.abs(PSCH149.innerDiameterMm(300, 'sch40') - 303.23) < 0.01,
+  'schedule inner diameters match the independent Python golden (DN50/100/300, Sch 40/80) (P74-01)');
+var tblOk149 = [15, 20, 25, 32, 40, 50, 65, 80, 100, 125, 150, 200, 250, 300].every(function (dn) {
+  var row = PSCH149.TABLE[dn];
+  var id40 = (row[0] - 2 * row[1]) * 25.4, id80 = (row[0] - 2 * row[2]) * 25.4;
+  return Math.abs(PSCH149.innerDiameterMm(dn, 'sch40') - id40) < 1e-9 && Math.abs(PSCH149.innerDiameterMm(dn, 'sch80') - id80) < 1e-9 && id80 < id40;
+});
+ok(tblOk149, 'every table row: ID = (OD − 2·wall)·25.4, and Sch 80 ID is smaller than Sch 40 (P74-02)');
+ok(PSCH149.innerDiameterMm(50, 'nominal') === null && PSCH149.innerDiameterMm('DN400', 'sch40') === null &&
+  PSCH149.innerDiameterMm(50, 'bogus') === null && PSCH149.hasBasis('sch80') && !PSCH149.hasBasis('sch120'),
+  'nominal basis (default) and unknown DN/basis return null, so the nominal DN is kept (P74-03)');
+function pipe149(extra) {
+  var item = { id: 'c1', sizeDN: 'DN50', floating: false, fromEl: 'el1', toEl: 'el2', points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] };
+  Object.assign(item, extra || {});
+  var r = SIM.computeSystem([item], [{ uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P-101' }, { uid: 'el2', symbolId: 'wye-strainer', tag: 'STR-1' }],
+    { fluidId: 'water', temperatureC: 20, flowM3h: 5, roughnessMm: 0.045, minorK: 0, scaleMmPerUnit: 10, defaultDiameterMm: 50 });
+  return ((r.pipe && r.pipe.results) || []).filter(function (x) { return x.id === 'c1'; })[0];
+}
+var pNom149 = pipe149(), p40149 = pipe149({ innerDiameterMm: PSCH149.innerDiameterMm(50, 'sch40') }), p80149 = pipe149({ innerDiameterMm: PSCH149.innerDiameterMm(50, 'sch80') });
+/* Independent check: velocity = Q/A with D from the OD/wall values recomputed here, not from the module */
+function vAnalytic149(idMm) { var Q = 5 / 3600; return Q / (Math.PI / 4 * Math.pow(idMm / 1000, 2)); }
+var id40ind149 = (2.375 - 2 * 0.154) * 25.4, id80ind149 = (2.375 - 2 * 0.218) * 25.4;
+ok(pNom149 && Math.abs(pNom149.velocityMps - vAnalytic149(50)) < 1e-9 && p40149 && Math.abs(p40149.velocityMps - vAnalytic149(id40ind149)) < 1e-9 &&
+  p80149 && Math.abs(p80149.velocityMps - vAnalytic149(id80ind149)) < 1e-9,
+  'solver velocity equals Q/A for nominal, Sch 40 and Sch 80 bore (independent arithmetic) (P74-04)');
+ok(p40149.pressureDropPa < pNom149.pressureDropPa && pNom149.pressureDropPa < p80149.pressureDropPa && p80149.pressureDropPa > 0,
+  'smaller bore gives higher pressure drop: Sch 40 (larger bore) < nominal DN50 < Sch 80 (smallest bore) (P74-05)');
+var idx149 = require('fs').readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8');
+ok(idx149.indexOf('id="sim-schedule"') >= 0 && idx149.indexOf('value="sch40"') >= 0 && idx149.indexOf('value="sch80"') >= 0 &&
+  idx149.indexOf('value="nominal" selected') >= 0 && idx149.indexOf('js/pipe-schedule.js?v=') > idx149.indexOf('js/probes.js?v='),
+  'index.html: Pipe ID basis selector offers nominal (default), Sch 40, Sch 80; pipe-schedule.js loaded (P74-06)');
 delete global.psychrolib; /* §145 hygiene */
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

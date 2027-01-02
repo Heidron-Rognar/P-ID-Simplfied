@@ -18,6 +18,7 @@
     <button id="btn-delete" title="Delete selected (Del)" aria-label="Delete">⌫</button>
     <button id="btn-text" title="Add text" aria-label="Add text">T</button>
     <button id="btn-dimension" title="Add horizontal or vertical dimension in mm" aria-label="Dimension tool">↔</button>
+    <button id="btn-probe" title="Attach a probe to a pipe (temperature, pressure, velocity, fluid properties)" aria-label="Probe tool">Probe</button>
     <button id="btn-dn-tag" title="Tag a pipe connection with nominal size (DN)" aria-label="Pipe DN size tag">DN</button>
     <span class="sep"></span>
     <button id="btn-zoom-out" title="Zoom out (-)" aria-label="Zoom out">−</button>
@@ -138,6 +139,7 @@
           </optgroup>
         </select>
       </label>
+      <label>Pipe ID basis <select id="sim-schedule" aria-label="Pipe inner diameter basis"><option value="nominal" selected>Nominal DN (default)</option><option value="sch40">Schedule 40 inner diameter</option><option value="sch80">Schedule 80 inner diameter</option></select></label>
       <span id="sim-fluid-note" role="note"></span>
       <label>Glycol <input type="range" id="sim-glycol" min="0" max="57" step="1" value="30" aria-label="Glycol concentration vol% (EG/PG only; max 57 — above ~57 vol% EG exceeds the 60 mass% correlation limit)"><output id="sim-glycol-out">30 vol%</output></label>
       <label>Temp <input type="range" id="sim-temp" min="-50" max="100" step="1" value="20" aria-label="Fluid temperature °C (-50 to 100; water properties are tabulated 0-100 °C, glycol range depends on concentration freezing point)"><output id="sim-temp-out">20 °C</output></label>
@@ -160,7 +162,8 @@
       </label>
       <span id="sim-readout" role="status">Live sim off. Draw pipes (add DN tags with the DN tool for real diameters), then press ▶ Live sim. Fluid properties come from CoolProp when loaded (Melinder/saturation tables as fallback) at the stated system pressure — sea level 101.325 kPa by default; set Pressure/Elevation for altitude sites. Brine is not yet registered and fails explicitly; registered refrigerants are served by CoolProp HEOS when loaded (no table fallback — they fail explicitly until the WASM lands).</span>
     </div>
-    <footer class="statusbar">
+    <div id="probe-readout" class="probe-readout" aria-live="polite"></div>
+<footer class="statusbar">
       <span id="status-msg">Ready.</span>
       <span class="status-right">
         <span id="status-coords">x 0, y 0</span>
@@ -225,18 +228,20 @@
 <script src="js/equinor-symbols.js?v=20261231-tertiary-v2"></script>
 <script src="js/iso10628-symbols.js?v=20261231-tertiary-v2"></script>
 <script src="js/routing.js?v=20261231-tertiary-v5"></script>
-<script src="js/editor.js?v=20261231-p4-v6"></script>
+<script src="js/editor.js?v=20270104-p1-v1"></script>
 <script src="js/calc.js?v=20261231-qa-v1"></script>
 <script src="js/psychrolib.js?v=20270101-p5-v2"></script>
 <script src="js/fluids.js?v=20270101-p5-v9"></script>
 <script src="js/thermal.js?v=20270103-d2a-v3"></script>
 <script src="js/thermal-ui.js?v=20270104-d5-v1"></script>
+<script src="js/probes.js?v=20270104-p1-v1"></script>
+<script src="js/pipe-schedule.js?v=20270104-f25-v1"></script>
 <script src="js/equipment.js?v=20270101-qa-v9"></script>
-<script src="js/sim.js?v=20270101-p5-v44"></script>
+<script src="js/sim.js?v=20270104-f25-v1"></script>
 <script src="js/deps.js?v=20270101-qa-v3"></script>
 <script src="js/graph.js?v=20261231-graph-v2"></script>
 <script src="js/scheduler.js?v=20270101-qa-v2"></script>
 <script src="js/adapter.js?v=20270101-p4-v10"></script>
-<script src="js/app.js?v=20270101-p5-v44"></script>
+<script src="js/app.js?v=20270104-f25-v1"></script>
 </body>
 </html>

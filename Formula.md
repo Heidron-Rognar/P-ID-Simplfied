@@ -905,3 +905,26 @@ Implementation: `js/thermal.js` (`coilDry`); locks §146 P71-01…21 in `tests/t
 *Update rule: any change to calculation code must add/revise the matching
 F-entry here (and the matching A-entry in `Assumptions.md`) in the same
 commit. See `AGENTS.md` §4.*
+
+---
+
+## F25. Pipe inner-diameter basis (`PID_PIPE_SCHEDULE.innerDiameterMm`, Stage P-schedule) — Implemented
+
+The solver's diameter is the nominal DN number unless a schedule basis is
+selected. Default: nominal DN (unchanged results).
+
+For a selected schedule $s\in\{40, 80\}$ and a DN with a table row:
+
+$$D_i = \left(OD - 2\,t_s\right)\times 25.4\ \text{mm}$$
+
+with $OD$ and $t_s$ in inches from ASME B36.10M (table in `js/pipe-schedule.js`).
+Golden values (independent Python, same arithmetic): DN50 → 52.50 / 49.25 mm;
+DN100 → 102.26 / 97.18 mm; DN300 → 303.23 / 288.90 mm (Sch 40 / 80). Locked in
+§149 P74-01…P74-06.
+
+A DN with no table row, or an untagged pipe, falls back to the nominal basis
+and the app reports which pipes fell back (A55).
+
+Implementation: `js/pipe-schedule.js`; `js/sim.js` uses `innerDiameterMm` when
+present; `js/app.js` passes it from the **Pipe ID basis** selector.
+
