@@ -1178,7 +1178,7 @@
       Object.keys(params).forEach(function (k) { if (k !== 'circuits') out[k] = params[k]; }); /* QA30: per-circuit params carry no circuits table */
       var ov = circOverridesC2[ci] || {};
       ['fluidId', 'temperatureC', 'glycolVolPct', 'pressurePa', 'flowM3h', 'roughnessMm', 'minorK', 'bendK', 'defaultDiameterMm'].forEach(function (k) {
-        if (ov[k] !== undefined) out[k] = ov[k];
+        if (ov[k] != null) out[k] = ov[k]; /* QA35: explicit null inherits the drawing-global value for every key (uniform rule; fluidId null still refuses below) */
       });
       /* QA32 (C2-04): unrecognized override keys warn by name (typos like
        * `tempreatureC` must not silently evaluate the global value);
@@ -2221,12 +2221,12 @@
           branchFlowsM3h: null, flowSignsByConnection: signs1b };
       } else if (injSupplied20) {
         /* QA20-07: stated injections are an explicit network boundary — a failed nodal solve must surface, never silently degrade to legacy pattern flows with misleading totals. */
-        return { ok: false, error: net1b.error || 'network solve failed', pipe: manual.pipe, components: [],
+        return { ok: false, error: net1b.error || 'network solve failed', pipe: usedSanManualC2 ? origManualC2.pipe : manual.pipe, components: [], /* QA35: sanitized placeholder provenance */
           warnings: [(net1b.error || 'network solve failed') + ' — stated injections cannot be satisfied by the network solver; refusing silent fallback to pattern flows.'],
           operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
       } else if (net1b.error && (net1b.paramError === true || /^circuit \d+/.test(net1b.error))) {
         /* C2 review (M2) + QA30: invalid explicitly stated per-circuit params refuse by circuit name in computeSystem too — detected via the structured paramError flag (regex kept as backstop) — legacy fallback is only for solver/topology failures, never for stated-parameter refusals. */
-        return { ok: false, error: net1b.error, pipe: manual.pipe, components: [], warnings: [net1b.error],
+        return { ok: false, error: net1b.error, pipe: usedSanManualC2 ? origManualC2.pipe : manual.pipe, components: [], warnings: [net1b.error], /* QA35: sanitized placeholder provenance */
           operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
       } else if (multiCircuitC2) {
         multiNetWarnC2 = 'multi-circuit nodal solve failed (' + (net1b.error || 'network solve failed') + ') — falling back to legacy single-circuit handling; other circuits are not solved.';

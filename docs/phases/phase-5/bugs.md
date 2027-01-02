@@ -739,6 +739,16 @@ filed here — they are the calculation layer Phase 5 builds on.)
   `pressurePa` inherit the drawing-global values.
 - Test locks: §123 P48-01..03. Commit: this commit.
 
+### QA35 — Bot PASS-WITH-NOTES follow-ups on 521d65c
+- Uniform explicit-null rule: `null` inherits the
+  drawing-global value for every per-circuit override key
+  (copy loop now skips nulls); `fluidId: null` remains the
+  documented exception (refuses by circuit name).
+- Sanitized-placeholder provenance extended to the sibling
+  SYS refusal returns (injections + paramError): they carry
+  the original manual `pipe`, never fabricated defaults.
+- Test locks: §124 P49-01..03. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports
