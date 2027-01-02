@@ -4772,7 +4772,7 @@ var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
 ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v7/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v2/.test(idx70) &&
-  /js\/sim\.js\?v=20270101-p5-v4/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
+  /js\/sim\.js\?v=20270101-p5-v5/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v2/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
   !/parseFloat\(row\.querySelector/.test(appSrc70),
@@ -5760,9 +5760,9 @@ ok(/constraints: \{ min: 10, max: 2000 \}/.test(appSrc85) &&
   FLUIDS.elevationFromPressurePa(2000000).ok === false,
   'loop-pressure cap is 2000 kPa (widget, registry, ranges); pressurized loops have no ISA elevation mirror (P10-05)');
 ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v7') >= 0 &&
-  idx85.indexOf('js/sim.js?v=20270101-p5-v4') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
+  idx85.indexOf('js/sim.js?v=20270101-p5-v5') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
   idx85.indexOf('js/fluids.js?v=20270101-p5-v8') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v6') === -1 &&
-  idx85.indexOf('js/sim.js?v=20270101-p5-v3') === -1 && idx85.indexOf('js/sim.js?v=20270101-p5-v2') === -1 && idx85.indexOf('js/sim.js?v=20270101-p5-v1') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
+  idx85.indexOf('js/sim.js?v=20270101-p5-v4') === -1 && idx85.indexOf('js/sim.js?v=20270101-p5-v2') === -1 && idx85.indexOf('js/sim.js?v=20270101-p5-v1') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
   'cache tags follow content for fluids/app/sim/psychrolib (P10-04)');
 var psychroSrc85 = fs70.readFileSync(__dirname + '/../js/psychrolib.js', 'utf8');
 var notices85 = fs70.readFileSync(__dirname + '/../THIRD_PARTY_NOTICES.md', 'utf8');
@@ -5854,7 +5854,7 @@ ok(dead86.ok === false && /0\.5 K from 212 °C/.test(dead86.error) &&
   FLUIDS.properties('water', { temperatureC: 150 }).ok === false,
   'above-table-range error explains the saturation deadband when pressure is stated (P11-06)');
 ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v7') >= 0 &&
-  idx86.indexOf('js/sim.js?v=20270101-p5-v4') >= 0,
+  idx86.indexOf('js/sim.js?v=20270101-p5-v5') >= 0,
   'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
 
@@ -6269,7 +6269,7 @@ ok(graph95m.components.length === 1 && graph95m.graph.edges.length === 5 &&
 var scope95 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx95 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(scope95.indexOf('8831.57') >= 0 && scope95.indexOf('10.6132') >= 0 && scope95.indexOf('CONFIRMED') >= 0 &&
-  idx95.indexOf('js/sim.js?v=20270101-p5-v4') >= 0,
+  idx95.indexOf('js/sim.js?v=20270101-p5-v5') >= 0,
   'mesh golden recorded pre-implementation; decisions D1-D5 confirmed; sim tag bumped (P20-02)');
 
 /* §96 QA9 stress follow-ups (2027-01-01): Appendix A golden was
@@ -6289,7 +6289,7 @@ ok(simSrc96.indexOf('focusEdgeCount') >= 0 && simSrc96.indexOf('pathEdgeSet') >=
   simSrc96.indexOf('pathEdges.length > compEdges()') === -1 && simSrc96.indexOf('pathEdges.indexOf') === -1,
   'walkFrom hoisted: edge count once + Set membership, no per-step rescans (P21-02)');
 var idx96 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx96.indexOf('js/sim.js?v=20270101-p5-v4') >= 0,
+ok(idx96.indexOf('js/sim.js?v=20270101-p5-v5') >= 0,
   'sim cache tag bumped for QA9-01 (P21-03)');
 
 
@@ -6392,7 +6392,7 @@ ok(guard97.ok && near97(q97(guard97, 'm1'), 10.6102) &&
 
 var idx97 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var scope97 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
-ok(idx97.indexOf('js/sim.js?v=20270101-p5-v4') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
+ok(idx97.indexOf('js/sim.js?v=20270101-p5-v5') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
   scope97.indexOf('Appendix B') >= 0,
   'sim cache tag p5-v3; segment/uneven goldens recorded in scope Appendix B (P22-08)');
 
@@ -6532,9 +6532,70 @@ ok(rev98.ok && (rev98.warnings || []).join(' ').indexOf('opposite the pump disch
 
 var scope98 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx98 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx98.indexOf('js/sim.js?v=20270101-p5-v4') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
+ok(idx98.indexOf('js/sim.js?v=20270101-p5-v5') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
   scope98.indexOf('fixed-flow') >= 0 && scope98.indexOf('QA10') >= 0,
   'sim cache tag p5-v4; scope §7 records PD/netPa/QA10 rules (P23-13)');
+
+
+/* §99 QA11 re-audit fixes (2027-01-01, EVP protocol): single-loop
+ * balance signed by loop flow (headM null off-loop), duplicate-id
+ * zero-flow reporting, PD pressure-zone islands with explicit
+ * balance diagnostic, dead-code removal, lastQ commit hygiene
+ * (P24-01..06). */
+var oppRev99 = SIM.computeNetwork([
+  tEdge('c1', 'P2', 'discharge', 'P1', 'discharge', 5), tEdge('c2', 'CH', 'in', 'P2', 'suction', 5),
+  tEdge('c3', 'P1', 'suction', 'CH', 'out', 5)
+], [ { uid: 'P1', symbolId: 'centrifugal-pump', tag: 'P1',
+    eng: { ratedFlowM3h: 20, ratedHeadM: 50, shutoffRatio: 1.25, efficiency: 0.65 } },
+  { uid: 'P2', symbolId: 'centrifugal-pump', tag: 'P2',
+    eng: { ratedFlowM3h: 20, ratedHeadM: 12, shutoffRatio: 1.25, efficiency: 0.65 } },
+  { uid: 'CH', symbolId: 'chiller', tag: 'CH' } ], Object.assign({}, topoBase, { flowM3h: 5 }));
+ok(oppRev99.ok && q97(oppRev99, 'c1') < 0 &&
+  Math.abs(oppRev99.totals.netPa) < 1e-6 * Math.max(1, oppRev99.totals.pipeDpPa) &&
+  oppRev99.operatingPoint.headM > 0,
+  'reversed-traversal single loop: netPa balances to ~0 signed by loop flow, headM positive (QA11-01) (P24-01)');
+
+var dupZero99 = SIM.computeNetwork([
+  tEdge97('s1', 'S', 'A', 10), tEdge97('s2', 'A', 'T', 10), tEdge97('s3', 'S', 'B', 10),
+  tEdge97('s4', 'B', 'T', 10), tEdge97('DUP', 'A', 'B', 10), tEdge97('DUP', 'T', 'U', 10)
+], [ { uid: 'S' }, { uid: 'A' }, { uid: 'B' }, { uid: 'T' }, { uid: 'U' } ],
+  Object.assign({}, topoBase, { flowM3h: 18, injections: { S: 18, T: -18 } }));
+var dupRows99 = (dupZero99.pipe.results || []).filter(function (r) { return r.id === 'DUP'; });
+ok(dupZero99.ok && dupRows99.length === 2 && dupRows99.every(function (r) {
+  return r.flowM3h === 0 && r.signedFlowM3h === 0 && r.pressureDropPa === 0 && !r.skipped;
+}), 'duplicate-id zero-flow bridge/spur report true zeros (no fabricated fallback flow) (QA11-02) (P24-02)');
+
+ok(mesh97.operatingPoint.headM === null && mesh97.operatingPoint.systemHeadM === null &&
+  ringNet97.operatingPoint.headM > 0 && ringNet97.operatingPoint.systemHeadM > 0,
+  'operatingPoint heads null on branched mesh, finite on single loop (QA11-03) (P24-03)');
+
+var pdZone99Els = [ { uid: 'L1' }, { uid: 'L2' },
+  { uid: 'PD1', symbolId: 'centrifugal-pump', engType: 'pump-pd', tag: 'PD1',
+    eng: { ratedFlowM3h: 10, ratedPressureRiseKpa: 250, efficiency: 0.85 } }, { uid: 'R1' }, { uid: 'R2' } ];
+var pdZone99Items = [ tEdge97('a1', 'L1', 'L2', 10), tEdge97('a2', 'L1', 'L2', 10),
+  tEdge('br', 'L2', 'o', 'PD1', 'i', 5), tEdge('br2', 'PD1', 'o', 'R1', 'i', 5),
+  tEdge97('b1', 'R1', 'R2', 10), tEdge97('b2', 'R1', 'R2', 10) ];
+var zoneOk99 = SIM.computeNetwork(pdZone99Items, pdZone99Els,
+  Object.assign({}, topoBase, { flowM3h: 5, injections: { L1: 10, R2: -10 } }));
+var zoneBad99 = SIM.computeNetwork(pdZone99Items, pdZone99Els,
+  Object.assign({}, topoBase, { flowM3h: 5, injections: { L1: 12, R2: -12 } }));
+var zoneF99 = byId97(zoneOk99);
+ok(zoneOk99.ok && Math.abs(Math.abs(zoneF99.br.signedFlowM3h) - 10) < 1e-9 &&
+  Math.abs(zoneF99.a1.signedFlowM3h + zoneF99.a2.signedFlowM3h - 10) < 1e-9 &&
+  zoneBad99.ok === false && /independent pressure zones/.test(zoneBad99.error || ''),
+  'PD sole bridge: consistent zones solve per-zone; conflicting injections get explicit diagnostic (QA11-04) (P24-04)');
+
+var simSrc99 = fs70.readFileSync(__dirname + '/../js/sim.js', 'utf8');
+ok(simSrc99.indexOf('central difference cancelled at a fold') === -1 &&
+  simSrc99.indexOf('commitHints') >= 0,
+  'dead derivative block removed; lastQ committed only on accepted steps (QA11-05/06) (P24-05)');
+
+var bugs99 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/bugs.md', 'utf8');
+var wf99 = fs70.readFileSync(__dirname + '/../.github/workflows/pr-verification-protocol.yml', 'utf8');
+var idx99 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
+ok(idx99.indexOf('js/sim.js?v=20270101-p5-v5') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
+  bugs99.indexOf('QA11-04') >= 0 && wf99.indexOf('intentional') >= 0,
+  'sim tag p5-v5; QA11 registry entries; workflow opened-only trigger documented intentional (QA11-07) (P24-06)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

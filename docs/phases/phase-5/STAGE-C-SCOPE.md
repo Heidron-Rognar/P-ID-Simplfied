@@ -239,7 +239,13 @@ otherwise, to be locked in C1 tests.
 - **`totals.netPa` is meaningful only for a single unbranched loop**
   of curve pumps (signed rises): branched networks sum every
   pipe once, so rise−loss is not a balance there — report null and
-  use heads/flows. Pump rises are signed vs branch traversal.
+  use heads/flows. Pump rises are signed vs branch traversal, and the
+  single-loop balance is signed by the loop flow direction (QA11-01:
+  a reversed-traversal loop balances to ~0, not −2×losses).
+- **PD pressure zones (QA11-04):** a PD pump as sole bridge splits the
+  circuit into independent pressure zones (one head datum each); zone
+  injection balance vs the PD cut flow is checked explicitly with a
+  named diagnostic, and consistent zones solve independently.
 - **Reverse-flow pump operation** is approximate: the curve is
   evaluated at |Q| and a solution flow opposite the discharge
   direction warns explicitly (QA10 LOW, accepted for C1b).

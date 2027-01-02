@@ -4,6 +4,8 @@ name: PR verification protocol (EVP)
 # every new PR must be verified per ENGINEERING_VERIFICATION_PROTOCOL.md.
 # This job only posts the checklist comment; it never fails a PR.
 
+# Triggering only on "opened" is intentional: the checklist should post
+# once per PR, not on every synchronize/reopened (QA11-07).
 on:
   pull_request:
     types: [opened]

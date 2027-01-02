@@ -260,6 +260,47 @@ filed here — they are the calculation layer Phase 5 builds on.)
 - Test lock: §98 P23-06…P23-12.
 - Commit: this commit.
 
+### QA11-01 — single-loop netPa = −2×losses at Q < 0 (sign)
+- Symptom: reversed-traversal single loop (Q = −37.4 m³/h):
+  pumpRisePa = −140.6 kPa (signed) minus unsigned losses gave
+  netPa = −281.2 kPa instead of ~0.
+- Fix: losses signed by loop-flow sign in the single-loop balance;
+  operatingPoint.headM signed consistently (positive along flow).
+- Test lock: §99 P24-01. Commit: this commit.
+
+### QA11-02 — duplicate pipe id zero-flow rows fabricated flow
+- Symptom: zero-flow bridge/spur sharing a duplicate id reported
+  flowM3h = 18 (the reporting fallback) with ΔP = 6849.8 Pa beside
+  signedFlowM3h = 0 — fabricated data on the duplicate-id path.
+- Fix: zero-flow graph edges emit the zero record directly on both
+  reporting paths (shared `zeroFlowRecord`); no fallback flow.
+- Test lock: §99 P24-02. Commit: this commit.
+
+### QA11-03 — operatingPoint heads summed on branched networks
+- Symptom: headM/systemHeadM summed parallel rises and every
+  branch ΔP once — meaningless off-loop (same defect class as the
+  QA10-03 netPa fix, missed fields).
+- Fix: both null unless single unbranched curve-pump loop (same
+  gate as netPa).
+- Test lock: §99 P24-03. Commit: this commit.
+
+### QA11-04 — PD sole bridge surfaced as singular-matrix error
+- Symptom: PD pump as only bridge between subgraphs failed with
+  "singular junction system" for both consistent and impossible
+  boundary injections.
+- Fix: pressure-zone islands (per-island head datum, PD-excluded
+  spanning structure) + explicit zone balance check vs PD cut flow
+  with a named diagnostic; consistent zones solve independently.
+- Test lock: §99 P24-04. Commit: this commit.
+
+### QA11-05/06/07 — hygiene (Low/Informational)
+- Unreachable secant block in `netBranchDeriv` removed; derivative
+  comment corrected (central finite difference in flow space,
+  inverted for the analytic Jacobian). `b.lastQ` root-preference
+  hints committed only on accepted Newton steps. EVP workflow
+  opened-only trigger documented as intentional.
+- Test lock: §99 P24-05/P24-06 (source-pattern). Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

@@ -1020,8 +1020,9 @@
   }
 
   function netBranchDeriv(branch, Q, ctx) {
-    /* dLaw/dQ at Q (analytic-Jacobian derivative): central difference
-     * in flow space with one-sided fallbacks at domain edges. */
+    /* dLaw/dQ at Q: central finite difference in flow space; the
+     * caller inverts it (1/d) to assemble the analytic Jacobian.
+     * One-sided fallbacks at pump-curve domain edges. */
     if (branch.fixedQ != null) return Infinity; /* dQ/dH = 0 handled by caller */
     var h = Math.max(Math.abs(Q) * 1e-6, 1e-7);
     var lp = netBranchLaw(branch, Q + h, ctx, false);
@@ -1029,12 +1030,6 @@
     if (!lp.invalid && !lm.invalid) return (lp.dropPa - lm.dropPa) / (2 * h);
     var l0 = netBranchLaw(branch, Q, ctx, false);
     if (l0.invalid) return NaN;
-    if (!lp.invalid && !lm.invalid) {
-      /* central difference cancelled at a fold: secant from Q=0 */
-      var lz = netBranchLaw(branch, 0, ctx, false);
-      if (!lz.invalid && Q !== 0) return (l0.dropPa - lz.dropPa) / Q;
-      return NaN;
-    }
     if (!lp.invalid) return (lp.dropPa - l0.dropPa) / h;
     if (!lm.invalid) return (l0.dropPa - lm.dropPa) / h;
     return NaN;
@@ -1295,6 +1290,59 @@
       compHeads[ref] = 0;
       var loopBranches = branches.filter(function (b) { return b.cycle; });
       var normalBranches = branches.filter(function (b) { return !b.cycle; });
+      /* Pressure-zone islands (QA11-04): fixed-flow PD branches carry
+       * no head coupling (dQ/dH = 0), so junctions joined only through
+       * them have independent head datums. Each island gets its own
+       * reference; the island injection balance against the PD cut
+       * flow is checked explicitly instead of surfacing as a singular
+       * Jacobian. */
+      var islandOf = Object.create(null), islandRefs = [], refSet = Object.create(null);
+      (function () {
+        var adjI = Object.create(null);
+        junctions.forEach(function (j) { adjI[j] = []; });
+        normalBranches.forEach(function (b) {
+          if (b.fixedQ != null) return;
+          adjI[b.from].push(b.to); adjI[b.to].push(b.from);
+        });
+        var seenI = Object.create(null), islIdx = 0;
+        junctions.forEach(function (j0) {
+          if (seenI[j0]) return;
+          var isl = [], stackI = [j0];
+          seenI[j0] = true;
+          while (stackI.length) {
+            var cn = stackI.pop();
+            isl.push(cn);
+            (adjI[cn] || []).forEach(function (nx) { if (!seenI[nx]) { seenI[nx] = true; stackI.push(nx); } });
+          }
+          var r0 = isl.slice().sort(function (a, b) {
+            return (elOrder[a] != null ? elOrder[a] : 1e9) - (elOrder[b] != null ? elOrder[b] : 1e9);
+          })[0];
+          islandRefs.push(r0); refSet[r0] = true;
+          isl.forEach(function (j) { islandOf[j] = islIdx; });
+          islIdx++;
+        });
+        if (!junctions.length) { islandRefs = [compNodes[0]]; refSet[compNodes[0]] = true; }
+      })();
+      if (islandRefs.length > 1) {
+        var islNodes = Object.create(null);
+        junctions.forEach(function (j) { (islNodes[islandOf[j]] = islNodes[islandOf[j]] || []).push(j); });
+        for (var ii2 = 0; ii2 < islandRefs.length && !compErr; ii2++) {
+          var bal = 0, pdOut = 0;
+          islNodes[ii2].forEach(function (j) { bal += inj[j] || 0; });
+          normalBranches.forEach(function (b) {
+            if (b.fixedQ == null) return;
+            if (islandOf[b.from] === ii2 && islandOf[b.to] !== ii2) pdOut += b.fixedQ;
+            else if (islandOf[b.to] === ii2 && islandOf[b.from] !== ii2) pdOut -= b.fixedQ;
+          });
+          var balTol = 1e-9 * Math.max(1, scaleHint, Math.abs(pdOut));
+          if (Math.abs(bal - pdOut) > balTol) {
+            compErr = 'circuit (' + compNodes.join(', ') + ') is split by fixed-flow PD pump(s) into independent pressure zones; zone (' +
+              islNodes[ii2].join(', ') + ') injections net ' + bal + ' m³/h but the PD cut flow is fixed at ' + pdOut +
+              ' m³/h — no flow satisfies both (adjust injections or add a bypass path).';
+          }
+        }
+        if (compErr) return;
+      }
       for (var li = 0; li < loopBranches.length && !compErr; li++) {
         var lb = loopBranches[li];
         var lq = netSolveBranchFlow(lb, 0, ctx, scaleHint);
@@ -1307,10 +1355,10 @@
         branchFlows.set(lb, lq);
       }
       if (compErr) return;
-      var unknowns = junctions.filter(function (j) { return j !== ref; });
+      var unknowns = junctions.filter(function (j) { return !refSet[j]; });
       var unkIdx = Object.create(null);
       unknowns.forEach(function (u, ui) { unkIdx[u] = ui; });
-      function residuals(Hmap) {
+      function residuals(Hmap, commitHints) {
         var netr = Object.create(null);
         junctions.forEach(function (j) { netr[j] = -(inj[j] || 0); });
         var bq = [], okR = true;
@@ -1318,7 +1366,7 @@
           var Q = netSolveBranchFlow(b, Hmap[b.from] - Hmap[b.to], ctx, scaleHint);
           bq.push(Q);
           if (Q == null) { okR = false; return; }
-          b.lastQ = Q;
+          if (commitHints) b.lastQ = Q; /* QA11-06: never from rejected trial steps */
           netr[b.from] += Q;
           netr[b.to] -= Q;
         });
@@ -1346,7 +1394,8 @@
         (function () {
           /* Proper DFS spanning tree: a branch is a tree edge only
            * when it first reaches an unseen junction (QA10). */
-          var seenJ = Object.create(null); seenJ[ref] = true; var stack = [ref];
+          var seenJ = Object.create(null); islandRefs.forEach(function (rj) { seenJ[rj] = true; });
+          var stack = islandRefs.slice();
           while (stack.length) {
             var cj = stack.pop();
             (treeAdjB[cj] || []).forEach(function (en) {
@@ -1373,7 +1422,7 @@
         for (;;) {
           var leafJ = null, leafBi = -1;
           junctions.forEach(function (j) {
-            if (leafJ != null || j === ref) return;
+            if (leafJ != null || refSet[j]) return;
             var cand = -1, cnt = 0;
             (treeAdjB[j] || []).forEach(function (en) { if (!assignedB[en.bi]) { cnt++; cand = en.bi; } });
             if (cnt === 1) { leafJ = j; leafBi = cand; }
@@ -1391,9 +1440,9 @@
          * non-tree branch first can land a tree branch at ΔH = 0,
          * where dQ/dH → ∞ for quadratic loss (QA10). */
         (function () {
-          var seenH = Object.create(null); seenH[ref] = true;
+          var seenH = Object.create(null); islandRefs.forEach(function (rj) { seenH[rj] = true; });
           function walkHeads(adjMap, treeOnly) {
-            var stackH = [ref];
+            var stackH = islandRefs.slice();
             while (stackH.length) {
               var ch = stackH.pop();
               (adjMap[ch] || []).forEach(function (en) {
@@ -1411,7 +1460,7 @@
           walkHeads(adjBAll, false);
         })();
         normalBranches.forEach(function (b, bi) { b.lastQ = bq0[bi]; });
-        var cur = residuals(H);
+        var cur = residuals(H, true);
         if (!cur.ok) { compErr = 'branch flow could not be evaluated during the network solve (circuit ' + compNodes.join(', ') + ').'; return; }
         var converged = false, iter = 0;
         for (; iter < 100; iter++) {
@@ -1440,8 +1489,12 @@
             var Hn = Object.create(null);
             junctions.forEach(function (j) { Hn[j] = H[j]; });
             unknowns.forEach(function (u, ui) { Hn[u] = H[u] + lambda * step[ui]; });
-            var rn2 = residuals(Hn);
-            if (rn2.ok && (maxAbs(rn2.r) <= tol || maxAbs(rn2.r) < curMax * (1 - 1e-12))) { H = Hn; cur = rn2; accepted = true; break; }
+            var rn2 = residuals(Hn, false);
+            if (rn2.ok && (maxAbs(rn2.r) <= tol || maxAbs(rn2.r) < curMax * (1 - 1e-12))) {
+              H = Hn; cur = rn2; accepted = true;
+              normalBranches.forEach(function (bb3, bj3) { bb3.lastQ = rn2.bq[bj3]; });
+              break;
+            }
             lambda /= 2;
           }
           if (!accepted) { compErr = 'network solve did not converge in circuit (' + compNodes.join(', ') + ').'; return; }
@@ -1538,6 +1591,16 @@
     var p2 = {};
     Object.keys(pBase).forEach(function (k) { p2[k] = pBase[k]; });
     p2.flowM3h = Number.isFinite(flowM3h) && flowM3h > 0 ? flowM3h : 1;
+    function zeroFlowRecord(item) {
+      /* Solved |Q| = 0: computeConnections requires flow > 0, so a
+       * zero-flow graph edge is reported directly at exactly 0
+       * (QA11-02: never substitute a fallback flow). */
+      var stZ = staticByItem.get(item);
+      return { id: item.id, skipped: false, flowM3h: 0, signedFlowM3h: 0,
+        diameterMm: stZ ? stZ.diameterMm : defDia, estimatedDiameter: stZ ? stZ.estimated : false,
+        lengthM: stZ ? stZ.lengthM : 0, bendWeight: item.points ? bendWeight(item.points) : 0,
+        velocityMps: 0, reynolds: 0, frictionFactor: null, pressureDropPa: 0 };
+    }
     var pipeResults, pipeWarnings = [];
     function collectPipeWarnings(list) {
       (list || []).forEach(function (w) {
@@ -1556,6 +1619,7 @@
       /* Duplicate ids: computeConnections keys flows by id, so report
        * each entry with its own solved flow (index-aligned). */
       pipeResults = items.map(function (item, idx) {
+        if (graphEdgeItemIdx[idx] && absFlowByIndex[idx] === 0) return zeroFlowRecord(item);
         var pp = {};
         Object.keys(pBase).forEach(function (k) { pp[k] = pBase[k]; });
         pp.flowM3h = absFlowByIndex[idx] != null && absFlowByIndex[idx] > 0 ? absFlowByIndex[idx] : p2.flowM3h;
@@ -1594,13 +1658,7 @@
       var item = items[idx];
       if (!item || typeof item !== 'object' || !r.skipped || r.skipReason !== 'invalid pipe flow') return;
       if (!graphEdgeItemIdx[idx] || signedByIndex[idx] !== 0) return;
-      var stZ = staticByItem.get(item);
-      delete r.skipReason;
-      r.skipped = false;
-      r.flowM3h = 0; r.signedFlowM3h = 0;
-      r.diameterMm = stZ ? stZ.diameterMm : defDia; r.estimatedDiameter = stZ ? stZ.estimated : false;
-      r.lengthM = stZ ? stZ.lengthM : 0; r.bendWeight = item.points ? bendWeight(item.points) : 0;
-      r.velocityMps = 0; r.reynolds = 0; r.frictionFactor = null; r.pressureDropPa = 0;
+      pipeResults[idx] = zeroFlowRecord(item);
     });
     var totalDp = 0, computedCount = 0;
     pipeResults.forEach(function (r, idx) {
@@ -1697,7 +1755,13 @@
      * pipe once, so rise−loss is not a balance; PD rises are
      * system-set. Report null otherwise — use heads/power flows. */
     var singleLoop = circuits.length === 1 && circuits[0].branches.length === 1 && circuits[0].branches[0].loop;
-    var netPa = (singleLoop && !hasPD) ? (pumpRiseTotal - totalDp - compDpTotal) : null;
+    var loopFlow = singleLoop ? circuits[0].branches[0].flowM3h : 0;
+    var loopSgn = loopFlow > 0 ? 1 : (loopFlow < 0 ? -1 : 0);
+    /* QA11-01: losses are unsigned magnitudes; sign them by the loop
+     * flow direction so a reversed-traversal loop balances to ~0
+     * instead of −2×losses. */
+    var netPa = (singleLoop && !hasPD) ? (pumpRiseTotal - loopSgn * (totalDp + compDpTotal)) : null;
+    var headMOk = singleLoop && !hasPD; /* QA11-03: summed heads are meaningless off-loop */
     var totals = { pipeDpPa: totalDp, componentDpPa: compDpTotal,
       pumpRisePa: pumpRiseTotal, netPa: netPa };
     var opPumps = pumpUidsW;
@@ -1708,7 +1772,8 @@
       flowM3h: opPumps.length === 1 ? pumpFlowsW[opPumps[0]] : null,
       totalFlowM3h: opPumps.length === 1 ? pumpFlowsW[opPumps[0]] : null,
       branchFlowsM3h: null,
-      headM: pumpRiseTotal / ctx.rhoG, systemHeadM: (totalDp + compDpTotal) / ctx.rhoG,
+      headM: headMOk ? loopSgn * pumpRiseTotal / ctx.rhoG : null,
+      systemHeadM: headMOk ? (totalDp + compDpTotal) / ctx.rhoG : null,
       reason: opPumps.length ? null : 'no pump in the network — flows are set by the stated injections/boundary, there is no pump operating point to solve'
     };
     return { ok: true, pipe: pipe, components: components, warnings: warnings,
