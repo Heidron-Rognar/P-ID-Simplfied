@@ -651,6 +651,7 @@
         eng: el.eng, tag: el.tag, label: el.label };
     });
     remapCircuitOverridesC3(pickerLoopsC3(null, items, simElements)); /* QA39: remap BEFORE the solve so a deletion this turn already carries the surviving circuits' own overrides */
+    var solveRequested45 = scenarioMode($('sim-mode') ? $('sim-mode').value : 'manual') === 'solve'; /* QA45 (#3): a refused operating-point solve must lead the readout, not trail it */
     var system = window.PID_SIM.computeSystem(items, simElements, {
       fluidId: scenarioString('fluidId', $('sim-fluid').value),
       /* Slice 4: the temp/flow sliders are display-valued, so
@@ -662,7 +663,7 @@
       glycolVolPct: scenarioNumber('glycolVolPct', $('sim-glycol') ? +$('sim-glycol').value : 30, 'vol%'),
       flowM3h: scenarioNumber('flowM3h', toCanonicalValue($('sim-flow') ? +$('sim-flow').value : 10, 'm³/h'), 'm³/h'),
       roughnessMm: scenarioNumber('roughnessMm', +$('sim-rough').value, 'mm'), minorK: 0,
-      solveOperatingPoint: scenarioMode($('sim-mode') ? $('sim-mode').value : 'manual') === 'solve',
+      solveOperatingPoint: solveRequested45,
       bendK: scenarioNumber('bendK', $('sim-bendk') ? +$('sim-bendk').value : 0.3),
       pressurePa: effectivePressurePa(),
       circuits: buildCircuitParamsC3(), /* Stage C3: per-circuit overrides (undefined on plain global drawings) */
@@ -681,7 +682,9 @@
       return;
     }
     readout.classList.remove('sim-error');
-    if (system.systemIssues && system.systemIssues.some(function (i) { return i.level === 'error'; })) {
+    var blockingIssues45 = (system.blockingIssues && system.blockingIssues.length) ? system.blockingIssues
+      : (system.systemIssues || []).filter(function (i) { return i.level === 'error'; }); /* QA45 (#5): structured blocking subset, systemIssues fallback */
+    if (blockingIssues45.length) {
       readout.classList.add('sim-error'); /* e.g. chiller without a tower: hydraulics ran, system cannot */
     }
     refreshCircuitPickerC3(system.circuitSummaries, items, simElements); /* Stage C3 + QA38: circuit picker + per-circuit registry groups (component fallback for legacy returns) */
@@ -751,6 +754,24 @@
     }
     var componentWarnings = system.warnings.slice(result.warnings.length);
     if (componentWarnings.length) text += ' · ⚠ ' + componentWarnings.join(' ');
+    /* QA45 (#3/#5): refusals and blocking completeness gaps LEAD the
+     * readout — solved/manual figures must never headline over a
+     * refused solve or a blocking system gap (previously both were
+     * buried at the tail while headline flows read as valid). */
+    var lead45 = '';
+    if (blockingIssues45.length) {
+      lead45 += '⚠ System incomplete (blocking): ' + blockingIssues45.map(function (i) { return i.text; }).join(' ') + ' Hydraulics below are provisional. ';
+    }
+    if (solveRequested45 && system.operatingPoint && !system.operatingPoint.solved) {
+      lead45 += '⚠ Operating point NOT solved: ' + (system.operatingPoint.reason || 'no operating point inside the pump curve ranges') + ' — figures below are the manual stated-flow evaluation, not a solution. ';
+      readout.classList.add('sim-error');
+    }
+    var fbWarn45 = (system.warnings || []).filter(function (w) { return /falling back to legacy/.test(w); })[0];
+    if (fbWarn45) {
+      lead45 += '⚠ ' + fbWarn45 + ' ';
+      readout.classList.add('sim-error');
+    }
+    if (lead45) text = lead45 + text;
     readout.textContent = text;
     /* UI-06: never rebuild the inspector while the user is typing in it —
      * replacing its DOM would drop the focused field (and its text). */

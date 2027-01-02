@@ -910,6 +910,43 @@ filed here — they are the calculation layer Phase 5 builds on.)
   drawn deletion legs (QA42-class) stay covered by source locks.
 - Test locks: DOM-INTEGRATION ALL PASS (18 checks). Commit: this commit.
 
+### QA45 — Solver-refusal honesty, pump-less ring routing, blocking completeness (risks #3/#4/#5)
+- #4 (pump-less injection pair): two defects probed. (a) Nodal law
+  silently dropped non-tee junction-end equipment (chiller/HX at
+  injection nodes skipped with a misleading QA43 tee reason; ring
+  componentDp read 0 against 200 kPa of rated losses). Fixed by
+  generalizing QA43 per-leg branch-end charging to any non-pump
+  junction-end equipment (evaluateComponent at branch flow),
+  reporting the summed law-applied charges; cycle-branch start
+  elements (already interior-charged) are not double-charged.
+  Independent Python golden: ring split 12.2925/12.7075 at
+  25 m³/h, pipeDp 10143.4, compDp 100254.0 — engine exact.
+  (b) Unstated pump-less closed rings took the legacy pattern
+  path and presented uniform circulation with no head element
+  (silent, and different from NET for the same drawing). They now
+  route nodally in both modes (named injection-pair split);
+  pumped rings keep bit-identical legacy series behaviour.
+  Nodal open-chain endpoint losses now match legacy totals.
+- #3 (honest refusals, presentation): solve-mode refusals were
+  structured (`operatingPoint.solved===false` + reason) but the
+  readout headlined the manual stated flow as if it were the
+  answer, with the refusal buried at the tail. The app now leads
+  with `⚠ Operating point NOT solved: <reason>` + sim-error class
+  and labels subsequent figures as the manual stated-flow
+  evaluation; legacy-fallback warnings lead likewise.
+- #5 (water-cooled chiller without tower): completeness errors
+  (missing tower/coils-no-source) stayed advisory by A40 design —
+  presence logic cannot judge partial-scope drawings, so
+  hydraulics still compute — but `ok:true` hid them in the tail.
+  `computeSystem` now returns structured `blockingIssues`
+  (error-level subset) on BOTH ok paths, and the app leads the
+  readout with `⚠ System incomplete (blocking): … Hydraulics
+  below are provisional.` Status-bar blocking count unchanged.
+- Test locks: §133 P58-01..06 (golden + routing + parity +
+  blockingIssues both paths + app-lead source), DOM cases
+  solve-refused/pump-less-ring + blocking-lead execution locks
+  (21 checks). Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

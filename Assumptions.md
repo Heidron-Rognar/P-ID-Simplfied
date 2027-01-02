@@ -1238,3 +1238,13 @@ charges per tee). The legacy pattern solvers' trunk-end exemption
 is a pattern convention, so `computeNetwork` theta answers differ
 from legacy theta goldens by design (independent golden, §132);
 unstated single-circuit legacy results are unaffected.
+
+*Addendum (QA45, risks #3/#4/#5):* branch-end charging generalizes
+to non-pump junction-end equipment per incident branch (the QA43
+per-leg convention); a pump-less closed ring stated flow is the
+named first/last injection pair in BOTH routers (unstated rings
+route nodally — uniform circulation without a head element is
+never presented); a refused pump operating point and blocking
+completeness issues lead the app readout (structured
+`operatingPoint.reason` / `blockingIssues`), with manual figures
+labelled as such — never headlined as solutions.

@@ -194,7 +194,11 @@ registry gains per-circuit parameter groups (see §5 C3).
   golden); legacy trunk exemption retained as pattern convention.
   QA44: jsdom DOM integration runner (`tests/browser-dom.mjs`)
   covers sim-bar interactions end-to-end; true-browser
-  click-through (layout/canvas/WASM) still pending.
+  click-through (layout/canvas/WASM) still pending. QA45 (§133
+  P58): pump-less closed rings route nodally with junction-end
+  equipment charged per-leg (golden-backed); solve refusals and
+  blocking completeness lead the readout via structured
+  `operatingPoint.reason` / `blockingIssues`.
 
 ## 5. Non-goals (explicit)
 

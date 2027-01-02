@@ -952,15 +952,35 @@
         var eUidJ = endSpecC2[eiJ].uid, eSiJ = endSpecC2[eiJ].si;
         if (eUidJ == null || eSiJ < 0 || velByIdx[eSiJ] == null) continue;
         var eResJ = ctx.graph.resolved[eUidJ];
-        if (!eResJ || eResJ.type.id !== 'tee') continue;
+        if (!eResJ || isPumpResolved(eResJ)) continue; /* pumps at junctions: rise not modelled (C1b warning at reporting) */
+        if (branch.evalUids.indexOf(eUidJ) >= 0) continue; /* cycle branch: the start element is already interior-charged (QA45) */
         var eEdgeJ = branch.edges[eSiJ];
         if (!eEdgeJ) continue;
-        var kEndJ = junctionK(eResJ, endpointPort(eEdgeJ.item || eEdgeJ, eUidJ));
-        if (!(kEndJ > 0) || !Number.isFinite(kEndJ)) continue;
         var vEndJ = velByIdx[eSiJ];
-        var lossEndJ = kEndJ * 0.5 * ctx.densityKgM3 * vEndJ * vEndJ;
-        compLoss += lossEndJ;
-        if (detEls) detEls.push({ uid: eUidJ, junctionEnd: true, lossPa: lossEndJ, velSi: eSiJ, vels: [{ si: eSiJ, id: branch.statics[eSiJ].item.id, velocityMps: vEndJ }] });
+        if (eResJ.type.id === 'tee') {
+          var kEndJ = junctionK(eResJ, endpointPort(eEdgeJ.item || eEdgeJ, eUidJ));
+          if (!(kEndJ > 0) || !Number.isFinite(kEndJ)) continue;
+          var lossEndJ = kEndJ * 0.5 * ctx.densityKgM3 * vEndJ * vEndJ;
+          compLoss += lossEndJ;
+          if (detEls) detEls.push({ uid: eUidJ, junctionEnd: true, lossPa: lossEndJ, velSi: eSiJ, vels: [{ si: eSiJ, id: branch.statics[eSiJ].item.id, velocityMps: vEndJ }] });
+        } else {
+          /* QA45 (#4): non-tee equipment at a branch end (injection
+           * nodes, degree!=2 equipment) charges its component loss
+           * per incident branch end at the branch flow — the same
+           * per-leg convention as QA43 tees. Previously such elements
+           * (e.g. the chiller/HX bounding a pump-less ring) vanished
+           * from the law and totals entirely. Bare unresolved
+           * junction nodes charge nothing (no resolved type). */
+          var evEndJ = EQUIP.evaluateComponent(eResJ.type.id, eResJ.values, {
+            flowM3h: aQ, densityKgM3: ctx.densityKgM3, velocityMps: vEndJ });
+          if (evEndJ.skipped) {
+            if (detEls) detEls.push({ uid: eUidJ, junctionEnd: true, skipped: true, skipReason: evEndJ.skipReason, lossPa: 0, velSi: eSiJ, vels: [{ si: eSiJ, id: branch.statics[eSiJ].item.id, velocityMps: vEndJ }] });
+            continue;
+          }
+          var lossEndJ2 = evEndJ.pressureDropPa == null ? 0 : evEndJ.pressureDropPa;
+          compLoss += lossEndJ2;
+          if (detEls) detEls.push({ uid: eUidJ, junctionEnd: true, lossPa: lossEndJ2, velSi: eSiJ, vels: [{ si: eSiJ, id: branch.statics[eSiJ].item.id, velocityMps: vEndJ }] });
+        }
       }
     }
     /* Bot QA L1: an overflowed/non-finite sum must be invalid, never
@@ -1973,27 +1993,36 @@
         label: el.tag || el.label || el.uid };
       var detRec = interiorDetail[el.uid];
       var jEndsRec = junctionEndDetail[el.uid];
-      if (jEndsRec && jEndsRec.length && res.type.id === 'tee') {
-        /* QA43: junction tee reporting = the branch-end charges the law
+      var jChargeable = jEndsRec ? jEndsRec.filter(function (jr) { return !jr.de.skipped; }) : null;
+      if (jEndsRec && jEndsRec.length && jChargeable.length) {
+        /* QA43 tee reporting, generalized by QA45 to any junction-end
+         * equipment: reporting = the branch-end charges the law
          * actually applied (summed over incident branches), so headline
          * totals reconcile with pump rise instead of a re-evaluated
          * single-K component estimate. */
         var jSum = 0;
-        jEndsRec.forEach(function (jr) { jSum += jr.de.lossPa || 0; });
+        jChargeable.forEach(function (jr) { jSum += jr.de.lossPa || 0; });
         entry.pressureDropPa = jSum;
-        entry.flowM3h = Math.abs(jEndsRec[0].Q);
-        entry.velocityMps = jEndsRec[0].de.vels && jEndsRec[0].de.vels.length ? jEndsRec[0].de.vels[0].velocityMps : null;
-        entry.junctionEndLosses = jEndsRec.length;
+        entry.flowM3h = Math.abs(jChargeable[0].Q);
+        entry.velocityMps = jChargeable[0].de.vels && jChargeable[0].de.vels.length ? jChargeable[0].de.vels[0].velocityMps : null;
+        entry.junctionEndLosses = jChargeable.length;
         compDpTotal += jSum;
         addCircC2(compDpByCircuitC2, el.uid, jSum);
         components.push(entry);
+        return;
+      }
+      if (jEndsRec && jEndsRec.length && !jChargeable.length) {
+        entry.skipped = true;
+        entry.skipReason = 'junction element (' + res.type.id + '): ' + (jEndsRec[0].de.skipReason || 'component could not be evaluated at a branch end') + ' — excluded from totals.';
+        components.push(entry);
+        warnings.push(el.uid + ' (' + res.type.id + '): ' + entry.skipReason);
         return;
       }
       if (!detRec && junctionSetAll[el.uid]) {
         entry.skipped = true;
         entry.skipReason = isPumpResolved(res)
           ? 'pump element at a network junction (degree ≠ 2 or carrying a stated injection) — its rise is not modelled by the network solver (C1b)'
-          : 'junction element — tee branch-end losses are charged per incident branch (F17/QA43); this element has no chargeable end at the solution (zero flow or no incident pipe)';
+          : 'junction element — junction-end losses are charged per incident branch (F17/QA43/QA45 for equipment ends); this element has no chargeable end at the solution (zero flow, unevaluable component, or no incident pipe) — excluded from totals';
         components.push(entry);
         if (isPumpResolved(res)) {
           warnings.push(el.uid + ' (' + res.type.id + '): pump element sits at a network junction (degree ≠ 2 or carrying a stated injection) — its rise is not modelled by the network solver (C1b); make it a two-connection run element to include it and state no injection on it.');
@@ -2293,6 +2322,24 @@
       Object.keys(params.injections).some(function (k) { return params.injections[k] !== 0; });
     /* Only components with pipes (≥2 nodes) count as circuits for routing — unpiped spares never trigger phantom loops (A51). */
     var multiCircuitC2 = buildNetworkGraph(items, elements).components.filter(function (c) { return c.length >= 2; }).length > 1;
+    /* QA45 (#4): a single-circuit pump-less CLOSED RING (every node
+     * degree 2, no pump) must not take the legacy pattern path, which
+     * imposes the stated flow uniformly around the ring — a
+     * circulation with no head element to sustain it, silently
+     * differing from the nodal split for the same drawing. Route it
+     * nodally in both modes: the stated flow becomes the documented
+     * first/last-element injection pair (warned by name). Pumped
+     * rings keep the legacy series path bit-identical. */
+    var pumplessRingC2 = false;
+    (function () {
+      var bgR2 = buildNetworkGraph(items, elements);
+      var pipedR2 = bgR2.components.filter(function (c) { return c.length >= 2; });
+      if (pipedR2.length !== 1) return;
+      var compR2 = pipedR2[0];
+      if (!compR2.every(function (n) { return ((bgR2.graph.adjacency[n] || []).length === 2); })) return;
+      if (compR2.some(function (n) { return isPumpResolved(bgR2.graph.resolved[n]); })) return;
+      pumplessRingC2 = true;
+    })();
     var multiNetWarnC2 = null;
     /* QA37 (Stage C3): stated per-circuit overrides now route nodally in
      * BOTH modes on single-circuit drawings too (the QA26 D5-not-applied
@@ -2303,7 +2350,7 @@
      * legacy path handles the drawing (NET warns identically). */
     var circuitsMalformedC2 = (params.circuits != null && typeof params.circuits !== 'object')
       ? 'params.circuits ignored — it must be an array or index-keyed object of per-circuit overrides.' : null;
-    if (injSupplied20 || multiCircuitC2 || circuitsStatedC2 ||
+    if (injSupplied20 || multiCircuitC2 || circuitsStatedC2 || pumplessRingC2 ||
         (!params.solveOperatingPoint && topo.unsupportedReason && topo.hasBranching && !topo.kind &&
           topo.unsupportedReason.indexOf('junction element') !== 0)) {
       var net1b = computeNetwork(items, elements, params);
@@ -2315,7 +2362,8 @@
         });
         return { ok: true, pipe: net1b.pipe, components: net1b.components,
           warnings: net1b.warnings.concat(issues1b.map(function (i) { return i.text; })),
-          systemIssues: issues1b, totals: net1b.totals,
+          systemIssues: issues1b, blockingIssues: issues1b.filter(function (i) { return i.level === 'error'; }), /* QA45 (#5): structured blocking subset — completeness errors never hide inside ok:true */
+          totals: net1b.totals,
           operatingPoint: params.solveOperatingPoint ? net1b.operatingPoint : null,
           circuitSummaries: net1b.circuitSummaries,
           branchFlowsM3h: null, flowSignsByConnection: signs1b };
@@ -2328,8 +2376,10 @@
         /* C2 review (M2) + QA30: invalid explicitly stated per-circuit params refuse by circuit name in computeSystem too — detected via the structured paramError flag (regex kept as backstop) — legacy fallback is only for solver/topology failures, never for stated-parameter refusals. */
         return { ok: false, error: net1b.error, pipe: usedSanManualC2 ? origManualC2.pipe : manual.pipe, components: [], warnings: [net1b.error], /* QA35: sanitized placeholder provenance */
           operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
-      } else if (multiCircuitC2 || circuitsStatedC2) {
-        multiNetWarnC2 = 'multi-circuit nodal solve failed (' + (net1b.error || 'network solve failed') + ') — falling back to legacy single-circuit handling; other circuits are not solved.';
+      } else if (multiCircuitC2 || circuitsStatedC2 || pumplessRingC2) {
+        multiNetWarnC2 = pumplessRingC2 && !multiCircuitC2 && !circuitsStatedC2
+          ? 'pump-less closed-ring nodal solve failed (' + (net1b.error || 'network solve failed') + ') — falling back to legacy pattern handling; the stated flow is imposed uniformly and does not represent an injection-pair split.'
+          : 'multi-circuit nodal solve failed (' + (net1b.error || 'network solve failed') + ') — falling back to legacy single-circuit handling; other circuits are not solved.';
         if (circuitsStatedC2 && !multiCircuitC2) multiNetWarnC2 += ' Stated per-circuit overrides were not applied — drawing-global parameters are used instead.';
         /* QA34: if the manual placeholder only succeeded on SANITIZED
          * defaults, the legacy fallback would report fabricated numbers —
@@ -3025,6 +3075,7 @@
     return { ok: true, pipe: finalRes.pipe, components: finalRes.components,
       warnings: finalRes.warnings.concat(multiNetWarnC2 ? [multiNetWarnC2] : [], circuitsMalformedC2 ? [circuitsMalformedC2] : [], circuitsIgnoredWarnC2, hhWarnsM, completenessIssues.map(function (i) { return i.text; })), /* QA38: inapplicable circuits entries warn on the legacy path too */
       systemIssues: completenessIssues,
+      blockingIssues: completenessIssues.filter(function (i) { return i.level === 'error'; }), /* QA45 (#5): structured blocking subset (both return paths) */
       totals: totalsOut, operatingPoint: operatingPoint, branchFlowsM3h: branchFlowsM3h,
       flowSignsByConnection: flowSignsForTopology(topo, items) };
   }

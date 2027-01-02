@@ -120,6 +120,10 @@ async function caseBootLive() {
     await liveOn(ctx);
     check('live: readout lists both loops', /loops:.*Loop 1.*Loop 2/.test(readout(ctx.d)), readout(ctx.d).slice(0, 120));
     check('live: picker lists global + Loop 1 + Loop 2', JSON.stringify(pickerVals(ctx.d)) === '["global","0","1"]', JSON.stringify(pickerVals(ctx.d)));
+    check('blocking lead (#5): readout opens with the system-incomplete notice, sim-error class set, provisional hydraulics still shown',
+      readout(ctx.d).indexOf('⚠ System incomplete (blocking):') === 0 &&
+      /no cooling tower/i.test(readout(ctx.d)) && /provisional/i.test(readout(ctx.d)) &&
+      ctx.d.getElementById('sim-readout').classList.contains('sim-error'), readout(ctx.d).slice(0, 160));
     check('boot-live: zero console/page errors', ctx.errors.length === 0, ctx.errors.join('; '));
   } finally { ctx.w.close(); ctx.server.close(); }
 }
@@ -212,7 +216,35 @@ async function caseClearReset() {
   } finally { ctx.w.close(); ctx.server.close(); }
 }
 
-const cases = [caseBootLive, caseProgrammaticWrite, caseGlycolCommit, caseRefusalSnapback, caseUnitsRepaint, caseRefusalPicker, caseClearReset];
+async function caseSolveRefusedAndRing() {
+  const seed = {
+    app: 'P-ID-Simplfied', version: 1, sheetScale: 50, scaleMmPerUnit: null,
+    elements: [
+      { uid: 'CHA', symbolId: 'chiller', x: 100, y: 300, tag: 'CHA', eng: { condenserType: 'air' } },
+      { uid: 'HXA', symbolId: 'heat-exchanger', x: 400, y: 300, tag: 'HXA' }
+    ],
+    connections: [
+      { id: 'r1', fromEl: 'CHA', fromPort: 'out', toEl: 'HXA', toPort: 'in', points: [{ x: 145, y: 330 }, { x: 400, y: 330 }] },
+      { id: 'r2', fromEl: 'HXA', fromPort: 'out', toEl: 'CHA', toPort: 'in', points: [{ x: 445, y: 360 }, { x: 145, y: 360 }] }
+    ],
+    texts: [], dimensions: []
+  };
+  const ctx = await boot(seed);
+  try {
+    const mode = ctx.d.getElementById('sim-mode');
+    mode.value = 'solve'; fire(ctx.w, mode, 'change');
+    ctx.d.getElementById('btn-sim-toggle').click();
+    await waitFor('solve-refused lead', () => readout(ctx.d).indexOf('⚠ Operating point NOT solved:') === 0);
+    check('solve-refused (#3+#4): readout LEADS with the refused operating point, sim-error set, stated-flow figures labelled manual',
+      ctx.d.getElementById('sim-readout').classList.contains('sim-error') &&
+      /not a solution/i.test(readout(ctx.d)));
+    check('pump-less ring (#4): injection-pair boundary named in the readout (first/last elements), not silent uniform circulation',
+      /injected at CHA and extracted at HXA/.test(readout(ctx.d)), readout(ctx.d).slice(0, 300));
+    check('solve-refused: zero console/page errors', ctx.errors.length === 0, ctx.errors.join('; '));
+  } finally { ctx.w.close(); ctx.server.close(); }
+}
+
+const cases = [caseBootLive, caseProgrammaticWrite, caseGlycolCommit, caseRefusalSnapback, caseUnitsRepaint, caseRefusalPicker, caseClearReset, caseSolveRefusedAndRing];
 for (const c of cases) {
   try { await c(); } catch (e) { failures++; console.log('FAIL  ' + c.name + ' threw: ' + (e && e.message)); }
 }

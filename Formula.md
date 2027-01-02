@@ -486,7 +486,12 @@ connection (fromEl/toEl). No flows, duties, or capacities are
 computed here.
 
 Implementation: `js/equipment.js` (`systemIssues`), merged into
-`PID_SIM.computeSystem` warnings (js/sim.js).
+`PID_SIM.computeSystem` warnings (js/sim.js). QA45: `computeSystem`
+also returns `blockingIssues` (the error-level subset) on both ok
+return paths, and the app readout leads with a blocking notice +
+provisional-hydraulics label — completeness stays advisory for
+validity (presence logic cannot judge a partial-scope drawing),
+but it can no longer trail solved-looking figures (§133 P58-05).
 
 
 
@@ -674,7 +679,13 @@ independent Python golden (§132); the legacy pattern solvers'
 trunk-end exemption (F17/A33) remains a pattern convention, so
 nodal theta (38.39 m³/h) deliberately differs from legacy theta
 (39.07 m³/h) while unstated single-circuit results stay
-bit-identical.
+bit-identical. QA45: the per-leg branch-end convention generalizes
+from tees to any non-pump junction-end equipment (component loss
+at the branch flow per incident end, reporting sums the applied
+charges — injection-node chiller/HX no longer vanish from the
+law); an unstated pump-less closed ring routes nodally (named
+injection-pair split, Python golden §133) instead of legacy
+uniform circulation with no head element.
 Reported pump rises/powers in
 `computeNetwork` use each circuit's own density (QA26).
 `circuitSummaries` carry per-circuit totals (`pipeDpPa`,
