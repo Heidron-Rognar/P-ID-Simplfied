@@ -790,12 +790,20 @@ $$\dot m_{da} = \frac{Q_{s,int}}{c_{p,h,r}\,(T_r - T_{supply})},\qquad
 (room-state basis, Research §1; see A52 for the supply-state difference).
 Defined only for $T_r > T_{supply}$ and $Q_{s,int} > 0$; otherwise null with a named reason.
 
+**Over-ventilation check (QA59).** The outdoor-air dry-air mass flow must
+not exceed the supply dry-air mass flow, $\dot m_{da,o} \le \dot m_{da}$
+(otherwise the return-air flow $\dot m_{da,ret} = \dot m_{da} - \dot m_{da,o}$
+is negative). This is a separate infeasibility flag; the enthalpy identity
+alone does not catch it.
+
 **Supply feasibility (QA58).** The supply state is set by an enthalpy
 balance over the space, $h_s = h_r - (Q_{s,int}+Q_{l,int})/\dot m_{da}$,
 and the implied supply humidity ratio at $T_{supply}$ is
 $W_s = (h_s/1000 - 1.006\,T_{supply})/(2501 + 1.86\,T_{supply})$ [kg/kg].
-The case is **infeasible** (flag + named warning) if $W_s < 0$ or
-$W_s > W_{sat}(T_{supply}, P)$. Infeasible results keep their numbers
+The case is **infeasible** (flag + named warning) if $W_s < 0$,
+$W_s > W_{sat}(T_{supply}, P)$, or the over-ventilation check above fails.
+If the supply state cannot be evaluated at all, the feasibility check is
+not run and a named warning says so. Infeasible results keep their numbers
 with `feasible: false`; they are never presented as deliverable.
 
 **Goldens (independent, Python from the published ASHRAE 2017 Ch.1

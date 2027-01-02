@@ -3028,7 +3028,7 @@ var cvEquip36 = EQUIP.evaluateComponent('valve-control', { cv: 50 },
 ok(Math.abs(cvEquip36.pressureDropPa / 1000 - CALC.orificeDp(20, 50) * 0.9982) < 1e-9,
   'equipment Cv pressure = calc Cv (SG=1) x SG exactly (R23 lock)');
 
-/* §37 Audit round 24 — docs-vs-code drift guard: the Formula (F1-F21,
+/* §37 Audit round 24 — docs-vs-code drift guard: the Formula (F1-F23,
  * F21 added Phase 5 slice 2b) and Assumptions (A1-A40) registers must
  * stay complete and every F/A citation in js/ must resolve
  * (AGENTS §98 same-commit rule). */
@@ -3049,7 +3049,7 @@ var fComplete37 = Object.keys(fReg37).length === 23 && /* F22 added QA20 (nodal 
   Object.keys(fReg37).every(function (k) { return fReg37[k]; }) &&
   [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23].every(function (n) { return fReg37[n]; });
 var aComplete37 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
-  21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+  21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52]
   .every(function (n) { return aReg37[n]; });
 var jsFiles37 = fs37.readdirSync(path37.join(__dirname, '..', 'js'))
   .filter(function (f) { return f.endsWith('.js'); });
@@ -8859,11 +8859,12 @@ ok(nov145.ok && nov145.ventilation.totalW === 0 && nov145.outdoorAir.dryAirMassF
   nov145.warnings.some(function (w) { return /No ventilation/.test(w); }),
   'zero ventilation: zero OA load and named warning (P70-09)');
 /* Feasibility: implied supply humidity vs saturation and vs zero */
-var neg145 = THERMAL145.roomLoads(base145(101325, null, { sensibleW: 1000, latentW: 5000 }));
+var noOa145 = { temperatureC: 35, relativeHumidity: 0.4, airflowM3h: 0 }; /* isolate the psychrometric check from the QA59 over-ventilation check */
+var neg145 = THERMAL145.roomLoads(base145(101325, noOa145, { sensibleW: 1000, latentW: 5000 }));
 ok(neg145.ok && neg145.supply.feasible === false && neg145.supply.humidityRatioKgKg < 0 &&
   /cannot deliver/.test(neg145.supply.feasibilityReason || '') && neg145.warnings.some(function (w) { return /cannot deliver/.test(w); }),
   'latent load beyond what 13 °C supply can absorb: infeasible, negative implied W, named warning (P70-10)');
-var sat145 = THERMAL145.roomLoads(base145(101325, null, { sensibleW: 1000, latentW: -3000 }));
+var sat145 = THERMAL145.roomLoads(base145(101325, noOa145, { sensibleW: 1000, latentW: -3000 }));
 ok(sat145.ok && sat145.supply.feasible === false && /exceeds saturation/.test(sat145.supply.feasibilityReason || ''),
   'supply humidity above saturation at 13 °C is flagged infeasible (P70-11)');
 /* SHR outside [0,1] is warned, not silently reported */
@@ -8902,6 +8903,20 @@ ok(zero145.ok && zero145.shr === null && /SHR undefined/.test(zero145.shrReason 
 var rep145 = THERMAL145.roomLoads(base145(101325));
 ok(rep145.ok && rep145.coil.totalW === d145a.coil.totalW && rep145.supply.airflowM3h === d145a.supply.airflowM3h,
   'roomLoads is deterministic across repeated calls (P70-21)');
+/* QA59: over-ventilation (OA dry-air flow above supply dry-air flow) is infeasible, not silently passed */
+var ovr145 = THERMAL145.roomLoads(base145(101325, { temperatureC: 35, relativeHumidity: 0.4, airflowM3h: 2000 }));
+ok(ovr145.ok && ovr145.supply.feasible === false && /exceeds the supply dry-air mass flow/.test(ovr145.supply.feasibilityReason || '') &&
+  ovr145.warnings.some(function (w) { return /return-air flow would be negative/.test(w); }),
+  'over-ventilation: OA dry-air mass flow above supply is infeasible with a named warning (QA59) (P70-22)');
+/* QA59: a failed supply-state evaluation is always warned, even when airflow is undefined */
+var hotS145 = THERMAL145.roomLoads(Object.assign(base145(101325), { supply: { temperatureC: 200 } }));
+ok(hotS145.ok && hotS145.supply.maxHumidityRatioKgKg === null &&
+  hotS145.warnings.some(function (w) { return /Supply feasibility not checked/.test(w); }),
+  'supply state unavailable (200 °C) is warned, never silently null (QA59) (P70-23)');
+/* QA59: undefined coil SHR carries a named reason, like space SHR */
+var zc145 = THERMAL145.roomLoads(base145(101325, { temperatureC: 24, relativeHumidity: 0.5, airflowM3h: 0 }, { sensibleW: 0, latentW: 0 }));
+ok(zc145.ok && zc145.coilShr === null && /Coil SHR undefined/.test(zc145.coilShrReason || ''),
+  'zero coil load: coil SHR null with a named reason (QA59) (P70-24)');
 
 
 delete global.psychrolib; /* §145 hygiene */

@@ -1306,6 +1306,10 @@ required supply airflow (F23).
   an enthalpy balance over the space. It is flagged infeasible if it is
   negative or exceeds saturation at the supply temperature. At the G1
   case it is 8.41 g/kg against a saturation limit of 9.33 g/kg (feasible).
+- **Over-ventilation (QA59).** The outdoor-air dry-air mass flow must not
+  exceed the supply dry-air mass flow; otherwise the return-air flow would
+  be negative and the case is infeasible, even though the enthalpy balance
+  closes algebraically.
 - **Sign convention.** Heat into the space is positive. Colder or drier
   outdoor air reduces the load (signed negative) and is never clipped.
 - **Honesty.** SHR and supply airflow are null with a named reason when

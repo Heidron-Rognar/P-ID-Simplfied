@@ -26,6 +26,7 @@
   var CP_DA = 1006;     // J/(kg_da·K), dry-air specific heat (ASHRAE humid form)
   var CP_V = 1860;      // J/(kg_v·K), vapour specific heat (ASHRAE humid form)
   var DEFAULT_P = 101325;
+  var H_V0 = 2501;      // kJ/kg, vapour enthalpy offset (ASHRAE humid form, same basis as airProperties)
 
   function finite(v) { return typeof v === 'number' && Number.isFinite(v); }
 
@@ -114,11 +115,14 @@
     var shr = spaceTot > 0 ? spaceSens / spaceTot : null;
     var shrReason = spaceTot > 0 ? null : 'SHR undefined: space total load is not positive (' + Math.round(spaceTot) + ' W).';
     var coilShr = coilTot > 0 ? coilSens / coilTot : null;
+    var coilShrReason = coilTot > 0 ? null : 'Coil SHR undefined: coil total load is not positive (' + Math.round(coilTot) + ' W).';
     if (shr !== null && (shr < 0 || shr > 1)) warnings.push('Space SHR ' + shr.toFixed(3) + ' is outside [0, 1]: the gains have mixed signs, so SHR is not a coil-selection ratio.');
     if (coilShr !== null && (coilShr < 0 || coilShr > 1)) warnings.push('Coil SHR ' + coilShr.toFixed(3) + ' is outside [0, 1] (outdoor-air dominated or mixed-sign loads): do not use it for coil selection without review.');
 
     var dT = R.temperatureC - sup.temperatureC;
     var supplyFlow = null, supplyReason = null, massFlow = null, impliedW = null, feasible = null, feasReason = null;
+    var Wsat = S.ok ? S.humidityRatioKgKg : null;
+    if (!S.ok) warnings.push('Supply feasibility not checked: ' + S.error);
     if (!(dT > 0)) supplyReason = 'Supply airflow undefined: supply-air temperature must be below room temperature (ΔT = ' + dT.toFixed(2) + ' K).';
     else if (!(spaceSens > 0)) supplyReason = 'Supply airflow undefined: space sensible load is not positive (' + Math.round(spaceSens) + ' W).';
     else {
@@ -126,11 +130,11 @@
       supplyFlow = massFlow * (1 + R.humidityRatioKgKg) / R.densityKgM3 * 3600;   // m³/h at room state (F23)
       /* Implied supply humidity: enthalpy balance over the space. */
       var hS = R.enthalpyJkg - spaceTot / massFlow;                                  // J/kg_da
-      impliedW = (hS / 1000 - 1.006 * sup.temperatureC) / (2501 + 1.86 * sup.temperatureC);
-      var Wsat = S.ok ? S.humidityRatioKgKg : null;
-      if (!S.ok) { feasible = null; feasReason = 'Supply feasibility not checked: ' + S.error; warnings.push(feasReason); }
+      impliedW = (hS / 1000 - (CP_DA / 1000) * sup.temperatureC) / (H_V0 + (CP_V / 1000) * sup.temperatureC);
+      if (!S.ok) { feasible = null; feasReason = 'Supply feasibility not checked: ' + S.error; }
+      else if (mdaOa > massFlow) { feasible = false; feasReason = 'Outdoor-air dry-air mass flow (' + mdaOa.toFixed(4) + ' kg_da/s) exceeds the supply dry-air mass flow (' + massFlow.toFixed(4) + ' kg_da/s): the return-air flow would be negative.'; warnings.push(feasReason); }
       else if (impliedW < 0) { feasible = false; feasReason = 'Supply cannot deliver the space load: implied supply humidity ratio ' + impliedW.toFixed(5) + ' kg/kg is negative (non-physical).'; warnings.push(feasReason); }
-      else if (impliedW > Wsat + 1e-12) { feasible = false; feasReason = 'Supply cannot deliver the space latent load at ' + sup.temperatureC + ' °C: implied supply humidity ratio ' + impliedW.toFixed(5) + ' kg/kg exceeds saturation ' + Wsat.toFixed(5) + ' kg/kg.'; warnings.push(feasReason); }
+      else if (impliedW > Wsat + 1e-12) { feasible = false; feasReason = 'Supply cannot deliver the space latent load (' + Math.round(spaceLat) + ' W) at ' + sup.temperatureC + ' °C: implied supply humidity ratio ' + impliedW.toFixed(5) + ' kg/kg exceeds saturation ' + Wsat.toFixed(5) + ' kg/kg.'; warnings.push(feasReason); }
       else feasible = true;
     }
 
@@ -143,9 +147,9 @@
       space: { sensibleW: spaceSens, latentW: spaceLat, totalW: spaceTot },
       ventilation: { sensibleW: ventSensible, latentW: ventLatent, totalW: ventTotal },
       coil: { sensibleW: coilSens, latentW: coilLat, totalW: coilTot },
-      shr: shr, shrReason: shrReason, coilShr: coilShr,
+      shr: shr, shrReason: shrReason, coilShr: coilShr, coilShrReason: coilShrReason,
       supply: { temperatureC: sup.temperatureC, deltaTK: dT, airflowM3h: supplyFlow, massFlowKgS: massFlow,
-        humidityRatioKgKg: impliedW, maxHumidityRatioKgKg: S.ok ? S.humidityRatioKgKg : null,
+        humidityRatioKgKg: impliedW, maxHumidityRatioKgKg: Wsat,
         feasible: feasible, feasibilityReason: feasReason, reason: supplyReason },
       warnings: warnings
     };
