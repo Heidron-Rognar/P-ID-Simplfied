@@ -192,6 +192,9 @@ registry gains per-circuit parameter groups (see §5 C3).
   shifts after deletions. QA43 (§132 P57): nodal branch-end tee
   K charged per-leg with reconciled reporting (independent
   golden); legacy trunk exemption retained as pattern convention.
+  QA44: jsdom DOM integration runner (`tests/browser-dom.mjs`)
+  covers sim-bar interactions end-to-end; true-browser
+  click-through (layout/canvas/WASM) still pending.
 
 ## 5. Non-goals (explicit)
 

@@ -892,6 +892,24 @@ filed here — they are the calculation layer Phase 5 builds on.)
   reporting reconciliation + golden).
 - Test locks: §132 P57-01..03. Commit: this commit.
 
+### QA44 — DOM integration runner (Stage-B click-through debt, jsdom)
+- New `tests/browser-dom.mjs` (`npm run test:dom`, CI step with
+  ephemeral jsdom@31.3.0 install): boots the real index.html +
+  app over local HTTP, seeds drawings through the app's own
+  localStorage autosave restore, and drives the sim bar with real
+  DOM events + programmatic registry writes. 7 cases / 18 checks:
+  boot+live readout+picker, programmatic circuit write sync
+  (QA39 F1 regression), glycol commit (QA38 F1), refusal snap-back
+  (QA39 F3), units repaint (QA38 F5), refusal-path picker
+  (QA41), clear reset + registry purge (QA38 F4) — plus zero
+  console/page-error assertion per case.
+- Honest limits: jsdom has no layout (canvas drawing itself is
+  seeded, not clicked), no CoolProp WASM (table fallback;
+  refrigerant refusals still surface explicitly). True-browser
+  click-through remains pending a real browser runner; pointer-
+  drawn deletion legs (QA42-class) stay covered by source locks.
+- Test locks: DOM-INTEGRATION ALL PASS (18 checks). Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

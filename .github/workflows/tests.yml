@@ -12,3 +12,7 @@ jobs:
         run: node tests/test-logic.js
       - name: Real-WASM smoke
         run: node tests/smoke-wasm.mjs
+      - name: DOM integration (jsdom)
+        run: |
+          npm install --no-save jsdom@31.3.0
+          npm run test:dom
