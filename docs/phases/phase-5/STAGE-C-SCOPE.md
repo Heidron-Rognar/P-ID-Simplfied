@@ -233,7 +233,11 @@ registry gains per-circuit parameter groups (see §5 C3).
   flow-direction net rise (balance identities hold by
   construction); parallel deadhead refusals name the
   deadheaded/back-driven pump; branch-identity keys are
-  JSON-serialized (separator-hostile ids safe).
+  JSON-serialized (separator-hostile ids safe). QA53 (§141 P66,
+  Ultra QA round 9): deadhead diagnosis restricted to
+  same-directed siblings with runout distinguished from deadhead
+  by imposed-drop position; multi-circuit totals.pumpRisePa
+  equals the sum of per-circuit reported values.
 
 ## 5. Non-goals (explicit)
 

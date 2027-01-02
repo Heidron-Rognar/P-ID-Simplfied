@@ -1107,6 +1107,23 @@ filed here — they are the calculation layer Phase 5 builds on.)
   semantics.
 - Test locks: §140 P65-01..05. Commit: this commit.
 
+### QA53 — Ultra QA round-9 fixes (1 MEDIUM, 1 LOW)
+- MEDIUM: the QA52 deadhead diagnosis grouped pump branches by
+  unordered junction pair without direction, and treated any
+  null root as deadhead — an opposing sibling aiding a pump
+  forward past its curve limit (runout) was falsely blamed as
+  deadheaded. The diagnosis now compares only same-directed
+  siblings and classifies by imposed-drop position: beyond the
+  weak branch's edge drop (rise beyond shutoff) or a reverse-sign
+  root = deadheaded/back-driven; beyond its max-flow drop =
+  runout past the curve range (distinct message).
+- LOW: multi-circuit totals.pumpRisePa switched to the unsigned
+  gross sum while per-circuit summaries report loop nets, so
+  totals no longer reconciled with the summaries beside it.
+  On multi-circuit drawings totals.pumpRisePa is now the sum of
+  the reported per-circuit values.
+- Test locks: §141 P66-01..04. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

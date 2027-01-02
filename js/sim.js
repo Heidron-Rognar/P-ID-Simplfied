@@ -1958,23 +1958,42 @@
               if (law52.invalid || !qEdge52) return;
               var sgnQ52 = qEdge52 > 0 ? 1 : -1;
               var rise52 = -sgnQ52 * law52.dropPa; /* head rise in pump-push direction */
+              var dropHi52 = null; /* QA53: branch drop along pump direction at max forward flow (runout boundary) */
+              if (isFinite(dom52.hi)) {
+                var lawHi52 = netBranchLaw(bb52, clampFlowToDomain48(bb52, ctx, sgnQ52 * dom52.hi), ctx, false);
+                if (!lawHi52.invalid) dropHi52 = sgnQ52 * lawHi52.dropPa;
+              }
               var dirAlong52 = ((bb52.from === AJ52 && qEdge52 > 0) || (bb52.from !== AJ52 && qEdge52 < 0)) ? 1 : -1; /* +1 pushes A->B */
-              (groups52[pair52] = groups52[pair52] || []).push({ b: bb52, uid: pumpUid52, qEdge: qEdge52, rise: rise52, dirAlong: dirAlong52 });
+              (groups52[pair52] = groups52[pair52] || []).push({ b: bb52, uid: pumpUid52, qEdge: qEdge52, rise: rise52, dirAlong: dirAlong52, dropHi: dropHi52 });
             });
+            /* QA53 (Ultra QA MEDIUM): compare only SAME-DIRECTION siblings
+             * (an opposing pump aids a sibling forward past its range —
+             * runout, never deadhead), and classify a null root by where
+             * the imposed drop falls: below the weak branch's edge drop
+             * (imposed rise beyond its shutoff) = deadhead; above its
+             * max-flow drop = runout past the curve range; a reverse-sign
+             * root = back-driven (deadhead family). */
             Object.keys(groups52).forEach(function (pk52) {
               if (diagDead52 || groups52[pk52].length < 2) return;
-              var grp52 = groups52[pk52];
-              var strong52 = grp52[0];
-              grp52.forEach(function (g52) { if (g52.rise > strong52.rise) strong52 = g52; });
               var AJ52 = JSON.parse(pk52)[0];
-              grp52.forEach(function (g52) {
-                if (diagDead52 || g52 === strong52 || !(g52.rise < strong52.rise - 1)) return;
-                /* imposed H_A - H_B from the strongest sibling at its edge flow */
-                var imposed52 = -strong52.dirAlong * strong52.rise;
-                var dH52 = g52.b.from === AJ52 ? imposed52 : -imposed52;
-                var qq52 = netSolveBranchFlow(g52.b, dH52, ctx, scaleHint);
-                var fwd52 = qq52 != null && ((g52.qEdge > 0 && qq52 > 0) || (g52.qEdge < 0 && qq52 < 0) || qq52 === g52.qEdge);
-                if (!fwd52) diagDead52 = 'pump ' + g52.uid + ' appears deadheaded/back-driven: its shutoff head is below the head imposed by parallel pump ' + strong52.uid + ' between the same junctions, so it cannot deliver forward flow there \u2014 resize the parallel pump ratings (or model a check valve)';
+              [1, -1].forEach(function (dir52) {
+                if (diagDead52) return;
+                var sub52 = groups52[pk52].filter(function (g52) { return g52.dirAlong === dir52; });
+                if (sub52.length < 2) return;
+                var strong52 = sub52[0];
+                sub52.forEach(function (g52) { if (g52.rise > strong52.rise) strong52 = g52; });
+                sub52.forEach(function (g52) {
+                  if (diagDead52 || g52 === strong52 || !(g52.rise < strong52.rise - 1)) return;
+                  var imposedAB52 = -strong52.dirAlong * strong52.rise; /* H_A - H_B imposed by strongest */
+                  var imposedAlong52 = -strong52.rise; /* branch drop along the weak pump's own direction (same-dir subgroup) */
+                  var dH52 = g52.b.from === AJ52 ? imposedAB52 : -imposedAB52;
+                  var qq52 = netSolveBranchFlow(g52.b, dH52, ctx, scaleHint);
+                  var rev52 = qq52 != null && g52.qEdge !== 0 && ((qq52 > 0) !== (g52.qEdge > 0));
+                  var dead52 = rev52 || (qq52 == null && imposedAlong52 < -g52.rise - 1);
+                  var runout52 = !dead52 && qq52 == null && g52.dropHi != null && imposedAlong52 > g52.dropHi + 1;
+                  if (dead52) diagDead52 = 'pump ' + g52.uid + ' appears deadheaded/back-driven: its shutoff head is below the head imposed by parallel pump ' + strong52.uid + ' between the same junctions, so it cannot deliver forward flow there \u2014 resize the parallel pump ratings (or model a check valve)';
+                  else if (runout52) diagDead52 = 'pump ' + g52.uid + ' appears driven past its curve range (runout) by parallel pump ' + strong52.uid + ' between the same junctions: the imposed head difference would require flow beyond its depicted/rated range \u2014 resize the parallel pump ratings';
+                });
               });
             });
           }
@@ -2585,6 +2604,8 @@
         systemHeadM: loopOkS ? (pipeDpS + compDpS) / (rhoS * EQUIP.G) : null,
         shaftPowerKw: shaftByCircuitC2[cci] || 0 };
     });
+    /* QA53 LOW: multi-circuit totals.pumpRisePa reconciles with the per-circuit summaries it sits beside (sum of reported per-circuit values — net on loops) instead of switching convention to the unsigned gross. */
+    if (circuits.length > 1) totals.pumpRisePa = circuitSummaries.reduce(function (acc53, cs53) { return acc53 + (cs53.pumpRisePa || 0); }, 0);
     if (circuitSummaries.length === 1 && circuitSummaries[0].flowM3h != null) pipe.flowM3h = circuitSummaries[0].flowM3h; /* QA38 (audit F3): single-circuit headline flow is the solved flow (pump-circulation/stated), never the unused stated slider value */
     return { ok: true, pipe: pipe, components: components, warnings: warnings,
       totals: totals, heads: heads, circuits: circuits, circuitSummaries: circuitSummaries,
