@@ -237,7 +237,12 @@ registry gains per-circuit parameter groups (see §5 C3).
   Ultra QA round 9): deadhead diagnosis restricted to
   same-directed siblings with runout distinguished from deadhead
   by imposed-drop position; multi-circuit totals.pumpRisePa
-  equals the sum of per-circuit reported values.
+  equals the sum of per-circuit reported values. QA54 (§142
+  P67, Ultra QA round 10 CRITICAL fuzz catch): pumpPref root
+  selection is decisive and phantom reverse-flow roots are
+  rejected on pump-circulation circuits — parallel-pump solves
+  are input-order invariant (seeded fuzz locked); injection-
+  imposed reverse flow remains modelled + warned.
 
 ## 5. Non-goals (explicit)
 

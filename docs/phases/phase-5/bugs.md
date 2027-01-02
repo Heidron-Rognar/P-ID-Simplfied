@@ -1124,6 +1124,29 @@ filed here — they are the calculation layer Phase 5 builds on.)
   the reported per-circuit values.
 - Test locks: §141 P66-01..04. Commit: this commit.
 
+### QA54 — Ultra QA round-10 CRITICAL fuzz catch (phantom reverse roots)
+- Randomized parallel-pump fuzzing found order-dependent spurious
+  reverse-flow roots in ~30% of cases (18/60): reversing input
+  order flipped between the true all-forward solution and a
+  phantom solution with a pump flowing ~218% of rated BACKWARD,
+  both ok:true with KCL~0. Root cause: netBranchLaw evaluates
+  H_pump(|Q|) at Q<0 (curve undefined there — a fictitious root
+  exists wherever Q² pipe loss overtakes H(|Q|)), and
+  nearer-to-lastQ root selection locked onto it once an accepted
+  Newton step committed a negative lastQ.
+- Fix (circulation circuits only, ctx.fwdOnlyQ54): pumpPref root
+  selection is DECISIVE whenever the forward root exists, and
+  converged solutions containing pump-branch flow against
+  pumpPref are REJECTED (next candidate / bisect / deadhead
+  diagnosis). Injection-imposed reverse flow (boundaryKind
+  'injections') is untouched: still modelled with its warning
+  (P67-03 guard; P23-12 intact).
+- Test locks: §142 P67-01..03 — audit repro #1 order identity +
+  seeded 12-case near-identical-triple fuzz sweep asserting
+  outcome-class agreement across input reversal (identical
+  all-forward flows, or identical deadhead diagnosis).
+- PR held at DO-NOT-MERGE pending round-11 re-audit per audit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

@@ -1114,18 +1114,27 @@
       return null;
     }
     var rPos = findSide(1);
-    if (rPos != null && branch.pumpPref > 0 && !(Number.isFinite(branch.lastQ) && branch.lastQ < 0)) {
+    /* QA54 (Ultra QA CRITICAL): pumpPref is DECISIVE for pump branches —
+     * a committed negative lastQ (accepted Newton steps through the
+     * wall) must not disable the preference. The reverse root of a
+     * centrifugal pump branch is a phantom of H_pump(|Q|) evaluated at
+     * Q<0 (the curve is undefined there); nearer-to-lastQ selection
+     * locked onto it order-dependently in ~30% of random parallel-pump
+     * fuzz cases (accepted reverse-flow solutions beside the true
+     * all-forward root). Honour pumpPref whenever its root exists;
+     * lastQ tiebreak survives only for pumpPref==0 branches. */
+    if (rPos != null && branch.pumpPref > 0 && (ctx.fwdOnlyQ54 || !(Number.isFinite(branch.lastQ) && branch.lastQ < 0))) {
       return rPos;
     }
     if (ctx.evals > 600000) return null; /* QA20-03: budget spent probing the positive ladder — do not burn more on the negative side */
     var rNeg = findSide(-1);
     if (rPos != null && rNeg != null) {
+      if (ctx.fwdOnlyQ54 && branch.pumpPref > 0) return rPos;
+      if (ctx.fwdOnlyQ54 && branch.pumpPref < 0) return rNeg;
       if (branch.pumpPref < 0 && !(Number.isFinite(branch.lastQ) && branch.lastQ > 0)) return rNeg;
       if (Number.isFinite(branch.lastQ)) {
         return Math.abs(rPos - branch.lastQ) <= Math.abs(rNeg - branch.lastQ) ? rPos : rNeg;
       }
-      if (branch.pumpPref > 0) return rPos;
-      if (branch.pumpPref < 0) return rNeg;
       return Math.abs(rPos) <= Math.abs(rNeg) ? rPos : rNeg;
     }
     return rPos != null ? rPos : rNeg;
@@ -1593,6 +1602,7 @@
       var unkIdx = Object.create(null);
       unknowns.forEach(function (u, ui) { unkIdx[u] = ui; });
       var budgetMsg20 = 'network solve exceeded the 600000 branch-law evaluation budget in circuit (' + compNodes.join(', ') + ') — refusing partial results; simplify the network or reduce pump-curve detail.';
+      ctx.fwdOnlyQ54 = boundaryKindC2 === 'pump-circulation'; /* QA54: forward-root enforcement ONLY where the solver chooses the operating point; injection-imposed reverse flow (P23-12) stays modelled+warned */
       function residuals(Hmap, commitHints) {
         var netr = Object.create(null);
         junctions.forEach(function (j) { netr[j] = -(inj[j] || 0); });
@@ -1889,10 +1899,31 @@
           Object.keys(Hx48).forEach(function (jj48) { if (Math.abs(Hx48[jj48]) > band48) okB48 = false; });
           return okB48;
         }
+        /* QA54 (Ultra QA CRITICAL, defence in depth): never accept a
+         * converged solution in which a centrifugal-pump branch flows
+         * AGAINST its pumpPref — such a root can only come from the
+         * phantom H_pump(|Q|) reverse evaluation (or a genuinely
+         * deadheaded pump, which must refuse + be diagnosed, QA52).
+         * Decisive pumpPref selection (netSolveBranchFlow) already
+         * prevents the lock-in; this validation catches any residue
+         * (e.g. heads where the forward root was absent mid-path). */
+        function pumpReverse54(bq54) {
+          for (var bi54 = 0; bi54 < normalBranches.length; bi54++) {
+            var bb54 = normalBranches[bi54];
+            if (bb54.pumpPref && bb54.fixedQ == null && Number.isFinite(bq54[bi54]) &&
+                bq54[bi54] * Math.sign(bb54.pumpPref) < -1e-9 * Math.max(1, scaleHint)) return true;
+          }
+          return false;
+        }
         for (var ci48 = 0; ci48 < cand48.length && !solved48; ci48++) {
           if (ci48 < cand48.length - 1 && !inBand48(cand48[ci48])) continue;
+          var snapBefore54 = normalBranches.map(function (b54) { return b54.lastQ; });
           var att48 = attemptNewton48(cand48[ci48]);
           if (att48 && att48.budget) { compErr = budgetMsg20; return; }
+          if (att48 && ctx.fwdOnlyQ54 && pumpReverse54(att48.bq)) {
+            normalBranches.forEach(function (b54, bi54) { b54.lastQ = snapBefore54[bi54]; });
+            att48 = null; /* rejected phantom-root solution: try next candidate */
+          }
           if (att48) solved48 = att48;
         }
         /* QA49/QA50 (HIGH-1): bisect scans residuals at many heads —
@@ -1909,6 +1940,7 @@
         if (!solved48 && unknowns.length === 1 && ctx.evals <= 600000) {
           normalBranches.forEach(function (b) { b.lastQ = NaN; });
           solved48 = bisect48();
+          if (solved48 && ctx.fwdOnlyQ54 && pumpReverse54(solved48.bq)) solved48 = null; /* QA54: phantom-root bisection result rejected -> deadhead diagnosis path */
         }
         if (!solved48) {
           if (ctx.evals > 600000) { compErr = budgetMsg20; return; }
