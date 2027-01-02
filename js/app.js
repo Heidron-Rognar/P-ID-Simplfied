@@ -321,6 +321,7 @@
   var registeredCircuitsC3 = Object.create(null);
   var lastSummariesC3 = [];
   var lastCircuitSigsC3 = Object.create(null); /* index -> sorted-node signature, for override remapping when circuits appear/vanish/shift */
+  var circuitSeedingC3 = false; /* QA40: true while ensureCircuitScenariosC3 registers seeds — registration echoes must not fold into overrides */
   var CIRCUIT_EDITABLE_C3 = ['fluidId', 'temperatureC', 'glycolVolPct', 'flowM3h', 'pressureKpa', 'roughnessMm', 'bendK'];
   var reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   var SIM_IDLE_TEXT = $('sim-readout').textContent;
@@ -488,7 +489,7 @@
         { name: pfx + 'bendK', label: 'Loop ' + (+idx + 1) + ' bend loss coefficient', value: seed3('bendK', 0.3), constraints: { gte: 0 } }
       );
     });
-    if (descs.length) { try { adapter.registerScenarios(descs); } catch (e) {} }
+    if (descs.length) { circuitSeedingC3 = true; try { adapter.registerScenarios(descs); } catch (e) {} circuitSeedingC3 = false; } /* QA40: registration emits subscriber events synchronously — suppress folding seed echoes into circuitOverridesC3 */
   }
   function loadScopeWidgetsC3() {
     if (simScopeC2 === 'global') {
@@ -568,8 +569,39 @@
       if (remappedC3[cs.index] != null) return;
       if (lastCircuitSigsC3[cs.index] == null && circuitOverridesC3[cs.index]) remappedC3[cs.index] = circuitOverridesC3[cs.index];
     });
+    var prevSigsC3 = lastCircuitSigsC3;
     circuitOverridesC3 = remappedC3;
     lastCircuitSigsC3 = newSigsC3;
+    syncCircuitRegistryC3(loops, remappedC3, prevSigsC3, newSigsC3); /* QA40: registry mirrors the remapped overrides (no deleted-circuit values linger) */
+  }
+  function syncCircuitRegistryC3(loops, ovMap, prevSigs, newSigs) {
+    /* QA40 (audit F1): after a remap, push active override values into
+     * circuit.<i>.* props, unregister props of vanished circuits, and
+     * drop stale keys at indices whose occupant changed (signature
+     * changed) — a deleted loop's values never survive at its index.
+     * Steady-state indices are untouched apart from value pushes (own
+     * echoes no-op in the subscriber). */
+    if (!adapter || !adapter.unregisterScenario || !adapter.setScenarioValue) return;
+    var liveIdx = Object.create(null);
+    loops.forEach(function (cs) { liveIdx[cs.index] = true; });
+    Object.keys(prevSigs || {}).forEach(function (oi) {
+      if (liveIdx[oi]) return;
+      CIRCUIT_EDITABLE_C3.forEach(function (k) { try { adapter.unregisterScenario('circuit.' + oi + '.' + k); } catch (e) {} });
+      registeredCircuitsC3[oi] = false;
+    });
+    loops.forEach(function (cs) {
+      var ov = ovMap[cs.index] || {};
+      var occupantChanged = !prevSigs || prevSigs[cs.index] !== newSigs[cs.index];
+      CIRCUIT_EDITABLE_C3.forEach(function (k) {
+        var nm = 'circuit.' + cs.index + '.' + k;
+        if (ov[k] !== undefined) { try { adapter.setScenarioValue(nm, ov[k]); } catch (e) {} }
+        else if (occupantChanged) {
+          var st = null;
+          try { st = adapter.getScenarioState ? adapter.getScenarioState(nm) : null; } catch (e) { st = null; }
+          if (st) { try { adapter.unregisterScenario(nm); } catch (e) {} registeredCircuitsC3[cs.index] = false; }
+        }
+      });
+    });
   }
   function refreshCircuitPickerC3(summaries, items, elements) {
     var loops = pickerLoopsC3(summaries, items, elements);
@@ -1048,6 +1080,7 @@
         if (!parsed) return;
         var cmC3 = /^circuit\.(\d+)\.(.+)$/.exec(parsed.name);
         if (cmC3 && CIRCUIT_EDITABLE_C3.indexOf(cmC3[2]) >= 0) {
+          if (circuitSeedingC3) return; /* QA40: seed-registration echo — effective values, not user overrides; never fold */
           /* QA38 (audit F7): programmatic circuit.<i>.<key> writes are
            * first-class — fold them into the override the sim solves
            * with (own-write echoes are no-ops: value already current). */
@@ -1106,7 +1139,7 @@
     refreshLiveSim();
     renderInspector();
   });
-  $('sim-fluid').addEventListener('change', function (e) { syncScenario('fluidId', e.target.value); refreshFluidNote(); refreshLiveSim(); });
+  $('sim-fluid').addEventListener('change', function (e) { syncScenario('fluidId', e.target.value); refreshFluidNote(); if (simScopeC2 !== 'global') loadScopeWidgetsC3(); /* QA40 (audit F2): glycol commit/clear repaints #sim-glycol in circuit scope */ refreshLiveSim(); });
   if ($('sim-circuit')) $('sim-circuit').addEventListener('change', function (e) {
     simScopeC2 = e.target.value;
     loadScopeWidgetsC3();

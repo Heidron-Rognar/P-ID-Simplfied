@@ -184,7 +184,9 @@ registry gains per-circuit parameter groups (see §5 C3).
   trigger, picker component fallback. Re-audit fixes QA39 (§128
   P53): instance parse export revives the subscriber, pre-solve
   signature-first remap, refusal snap-back, sub-zero domains,
-  glycol-badge scoping + adapter circuit-prop purge.
+  glycol-badge scoping + adapter circuit-prop purge. Conditional
+  pass follow-ups QA40 (§129 P54): remap-time registry sync +
+  seed-echo suppression + fluid-handler repaint.
 
 ## 5. Non-goals (explicit)
 

@@ -836,6 +836,19 @@ filed here — they are the calculation layer Phase 5 builds on.)
   resurrect them (drawing-global scenarios still survive, B0-5).
 - Test locks: §128 P53-01..03 (execution-based). Commit: this commit.
 
+### QA40 — Conditional-pass follow-ups on 7e5ae0a
+- F1 MEDIUM: registry now mirrors remapped overrides —
+  `syncCircuitRegistryC3` runs inside the remap: pushes active
+  `circuit.<i>.*` values, unregisters vanished circuits' props,
+  drops stale keys at occupant-changed indices (new adapter
+  instance method `unregisterScenario`). Seed-registration
+  subscriber echoes are suppressed (`circuitSeedingC3`) so
+  effective seeds never fold into phantom explicit overrides.
+- F2 LOW-MEDIUM: `#sim-fluid` change handler repaints circuit
+  widgets — EG→r134a→EG glycol commit/clear is visible in
+  `#sim-glycol` immediately.
+- Test locks: §129 P54-01..02. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

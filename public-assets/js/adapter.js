@@ -1003,6 +1003,24 @@
      * write can never resurrect at the next loadDrawing. An
      * unregistered scenario self-heals by seeding its registration
      * with the value's own type. */
+    /* QA40 (audit F1): delete a scenario registration outright (state +
+     * live property) — the app uses it to prune circuit.<i>.* props
+     * whose circuit vanished or whose index changed occupant, so the
+     * registry never advertises a deleted circuit's values. */
+    function unregisterScenario(name) {
+      if (!usable) return fail('adapter has no usable registry');
+      if (typeof name !== 'string' || !name) return fail('unregisterScenario needs a scenario name');
+      var existed = !!scenarioState[name];
+      delete scenarioState[name];
+      var id = scenarioPropertyId(name);
+      if (id) {
+        try {
+          if ((registry.hasProperty ? registry.hasProperty(id) : registry.getProperty(id))) registry.unregisterProperty(id);
+        } catch (e) { /* registry already clean */ }
+      }
+      return { ok: true, existed: existed };
+    }
+
     function setScenarioValue(name, value) {
       if (!usable) return fail('adapter has no usable registry');
       if (typeof name !== 'string' || !name) return fail('setScenarioValue needs a scenario name');
@@ -1351,6 +1369,7 @@
       getFieldState: getFieldState,
       setFieldValue: setFieldValue,
       registerScenarios: registerScenarios,
+      unregisterScenario: unregisterScenario,
       setScenarioValue: setScenarioValue,
       getScenarioValue: getScenarioValue,
       getScenarioState: getScenarioState,
