@@ -1357,3 +1357,24 @@ Stage D2a (`STAGE-D-SCOPE.md` §4, decision S4 = NTU–effectiveness, confirmed
 - **Honesty.** Invalid geometry, flows and states refuse explicitly. A coil
   with no cooling driving force refuses. The energy balance is reported as a
   residual rather than assumed.
+
+## A54. Stage P1 attachable probes — readout semantics (2027-01-04)
+
+Probes (`js/probes.js`, `editor` probe tool) are readouts attached to a pipe
+connection at a fraction of its route length. They add no calculation.
+
+- **Velocity, flow, Reynolds number, nominal diameter:** the solver's per-pipe
+  record, unchanged. The diameter is the nominal DN value, the same basis as
+  the solver (see the Schedule 40/80 follow-up, which may change it).
+- **Temperature:** the set fluid temperature. No heat exchange is modelled along
+  a pipe, so it is the same everywhere on the pipe. Labelled in the readout.
+- **Pressure:** the system pressure input (absolute). It is NOT a local
+  pressure: the solver does not yet give a pressure at each point along a pipe
+  (Stage P2). Labelled in the readout.
+- **Fluid properties (density, dynamic viscosity, specific heat):** from
+  `PID_FLUIDS.properties` at the set temperature and system pressure, with the
+  solver's glycol concentration for glycol fluids. Refusals are shown verbatim.
+- **Not saved:** probes live in the editor session; they are not written to the
+  diagram file yet.
+- **Live sim must be on** for values to show; otherwise the readout says so.
+

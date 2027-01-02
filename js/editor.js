@@ -173,6 +173,7 @@
     this._dimensionHoverConnId = null;
     this._dimensionValueClickId = null;
     this._dnPlacement = false;
+    this.probes = []; this._probePlacement = false; this._probeUid = 1; this.onProbesChanged = null; /* P1 probes (readout only, not saved) */
     this.selectedId = null;
     this.selectedIds = [];
     this.selectedConnId = null;
@@ -230,6 +231,9 @@
     this.viewport = svg.querySelector('#pid-viewport');
     this.elsG = svg.querySelector('#pid-els');
     this.connsG = svg.querySelector('#pid-conns');
+    this.probesG = svg.ownerDocument.createElementNS(SVGNS, 'g');
+    this.probesG.setAttribute('id', 'pid-probes');
+    this.connsG.parentNode.appendChild(this.probesG);
     this.dimsG = svg.querySelector('#pid-dims');
     this.tempG = svg.querySelector('#pid-temp');
     this.gridRect = svg.querySelector('#pid-gridrect');
@@ -1248,8 +1252,43 @@
   };
 
   /* ---------- rendering ---------- */
+  Editor.prototype.addProbe = function (connId, t) {
+    var id = 'p' + (this._probeUid++);
+    this.probes.push({ id: id, connId: connId, t: t });
+    this.render(); if (this.onProbesChanged) this.onProbesChanged();
+    return id;
+  };
+  Editor.prototype.removeProbe = function (id) {
+    this.probes = this.probes.filter(function (p) { return p.id !== id; });
+    this.render(); if (this.onProbesChanged) this.onProbesChanged();
+  };
+  Editor.prototype._renderProbes = function () {
+    var PR = global.PID_PROBES || (typeof require === 'function' ? require('./probes.js') : null);
+    var g = this.probesG; if (!g || !PR) return;
+    g.innerHTML = '';
+    var self = this;
+    this.probes.forEach(function (probe, idx) {
+      var conn = self.getConnection(probe.connId);
+      if (!conn) return;
+      var pt = PR.pointAt(self.connectionPoints(conn), probe.t);
+      if (!pt) return;
+      var pg = document.createElementNS(SVGNS, 'g');
+      pg.setAttribute('data-probe', probe.id);
+      pg.setAttribute('class', 'pid-probe');
+      var c = document.createElementNS(SVGNS, 'circle');
+      c.setAttribute('cx', pt.x); c.setAttribute('cy', pt.y); c.setAttribute('r', 6);
+      c.setAttribute('fill', '#fff7e0'); c.setAttribute('stroke', '#b03a2e'); c.setAttribute('stroke-width', 2);
+      pg.appendChild(c);
+      var t = document.createElementNS(SVGNS, 'text');
+      t.setAttribute('x', pt.x + 9); t.setAttribute('y', pt.y - 7); t.setAttribute('font-size', 12);
+      t.setAttribute('fill', '#b03a2e'); t.textContent = 'P' + (idx + 1);
+      pg.appendChild(t);
+      g.appendChild(pg);
+    });
+  };
   Editor.prototype.render = function () {
     this._applyView();
+    this._renderProbes();
     var self = this;
     // connections
     this.connsG.innerHTML = '';
@@ -1614,6 +1653,17 @@
     if (this._dimensionPlacement) {
       this._dimensionValueClickId = null;
       e.preventDefault(); this._dimensionClick(w, connEl && connEl.getAttribute('data-conn')); return;
+    }
+    if (this._probePlacement) {
+      e.preventDefault();
+      var PRp = global.PID_PROBES || (typeof require === 'function' ? require('./probes.js') : null);
+      var probeHit = e.target.closest ? e.target.closest('[data-probe]') : null;
+      if (probeHit) { this.removeProbe(probeHit.getAttribute('data-probe')); this.onStatus('Probe removed.'); return; }
+      if (!connEl) { this.onStatus('Probe tool: click a pipe connection to attach a probe (click a probe to remove it, Escape to finish).'); return; }
+      var probeConn = this.getConnection(connEl.getAttribute('data-conn'));
+      var near = probeConn && PRp ? PRp.nearest(this.connectionPoints(probeConn), w) : null;
+      if (near) { this.addProbe(probeConn.id, near.t); this.onStatus('Probe attached. Turn on Live sim to read it. Click more pipes, or Escape to finish.'); }
+      return;
     }
     if (this._dnPlacement) {
       e.preventDefault();

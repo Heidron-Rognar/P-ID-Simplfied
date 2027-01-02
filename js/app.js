@@ -239,6 +239,13 @@
     editor._dimensionHoverConnId = null; editor.render();
     setStatus(editor._dimensionPlacement ? 'Dimension tool: click the first point.' : 'Dimension tool cancelled.');
   };
+  $('btn-probe').onclick = function () {
+    editor._placement = null; clearPalettePlacing(); editor._textPlacement = false; editor._dimensionPlacement = null; editor._dnPlacement = false;
+    editor.render(); editor._probePlacement = !editor._probePlacement;
+    $('btn-probe').classList.toggle('tool-active', !!editor._probePlacement);
+    setStatus(editor._probePlacement ? 'Probe tool: click a pipe connection to attach a probe.' : 'Probe tool finished.');
+  };
+  editor.onProbesChanged = function () { refreshLiveSim(); renderProbeReadout(lastProbeResult); };
   $('btn-dn-tag').onclick = function () {
     editor._placement = null; clearPalettePlacing(); editor._textPlacement = false; editor._dimensionPlacement = null; editor._dimensionHoverConnId = null;
     editor.render(); editor._dnPlacement = !editor._dnPlacement;
@@ -430,6 +437,33 @@
     var pk = scenarioNumber('pressureKpa',
       toCanonicalValue(strictInputVal($('sim-pressure')), 'kPa'), 'kPa');
     return (typeof pk === 'number' && Number.isFinite(pk) && pk > 0) ? pk * 1000 : undefined;
+  }
+  var lastProbeResult = null;
+  function renderProbeReadout(result) {
+    var box = $('probe-readout');
+    if (!box) return;
+    var probes = editor.probes || [];
+    if (!probes.length) { box.innerHTML = '<p class="hint">No probes. Press Probe, then click a pipe. Probes need Live sim on.</p>'; return; }
+    if (!simLive) { box.innerHTML = '<p class="hint">Turn on Live sim to read the probes.</p>'; return; }
+    var PRr = window.PID_PROBES;
+    if (!PRr) { box.innerHTML = '<p class="hint">Probe readout unavailable.</p>'; return; }
+    var byId = {};
+    ((result && result.results) || []).forEach(function (r) { byId[r.id] = r; });
+    var fluidId = $('sim-fluid') ? $('sim-fluid').value : null;
+    var isGlycol = /glycol/.test(fluidId || '');
+    var conc = isGlycol && $('sim-glycol') ? (+$('sim-glycol').value) / 100 : null;
+    var tC = $('sim-temp') ? toCanonicalValue(+$('sim-temp').value, '°C') : null;
+    var pKpa = null;
+    try { pKpa = toCanonicalValue(strictInputVal($('sim-pressure')), 'kPa'); } catch (err) { pKpa = null; }
+    box.innerHTML = probes.map(function (probe, idx) {
+      var conn = editor.getConnection(probe.connId);
+      var ro = PRr.readout({ pipe: byId[probe.connId] || null, fluidId: fluidId, concentration: conc, temperatureC: tC, pressureKpa: pKpa });
+      var head = '<h4>P' + (idx + 1) + (conn ? '' : ' (connection removed)') + '</h4>';
+      if (ro.refusal) return head + '<p class="hint">' + escapeHtml(ro.refusal) + '</p>';
+      return head + '<table class="probe-table">' + ro.rows.map(function (r) {
+        return '<tr><th>' + escapeHtml(r.label) + '</th><td>' + escapeHtml(r.value) + ' ' + escapeHtml(r.unit) + (r.note ? '<br><small>' + escapeHtml(r.note) + '</small>' : '') + '</td></tr>';
+      }).join('') + '</table>';
+    }).join('');
   }
   function refreshLiveSim() {
     if (!simLive || simRefreshQueued) return;
@@ -689,6 +723,7 @@
     }
     refreshCircuitPickerC3(system.circuitSummaries, items, simElements); /* Stage C3 + QA38: circuit picker + per-circuit registry groups (component fallback for legacy returns) */
     simVelocities = window.PID_SIM.velocityByConnection(result);
+    lastProbeResult = result; renderProbeReadout(result); /* P1 probes */
     simFlowSigns = system.flowSignsByConnection || {};
     editor.setSimFlow(true, simVelocities);
     var velocities = result.results.filter(function (r) { return !r.skipped; }).map(function (r) { return r.velocityMps; });
