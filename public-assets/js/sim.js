@@ -999,7 +999,20 @@
      * else the pump-direction side). */
     function findSide(dirSign) {
       var lastQ = 0, lastG = g0, q = B;
+      /* QA20-03 warm start: seed from the last accepted iterate (branch.lastQ is committed only on accepted steps) — the root is usually within a hair of it, so bracket [0, seed] or continue the ladder from |seed| instead of re-climbing from 0 on every Newton evaluation. */
+      var seed20 = branch.lastQ;
+      if (Number.isFinite(seed20) && dirSign * seed20 > 0) {
+        var gs20 = g(seed20);
+        if (gs20 === 0) return seed20;
+        if (Number.isFinite(gs20)) {
+          if ((g0 < 0) !== (gs20 < 0)) {
+            var sr20 = netIllinois(g, Math.min(0, seed20), Math.max(0, seed20));
+            if (Number.isFinite(sr20)) return sr20;
+          } else { lastQ = seed20; lastG = gs20; q = Math.max(B, Math.abs(seed20) * 2); }
+        }
+      }
       for (var k = 0; k < 44; k++) {
+        if (ctx.evals > 600000) return null; /* QA20-03: budget spent — stop probing */
         var qq = dirSign * q, gv = g(qq);
         if (Number.isFinite(gv)) {
           if (gv === 0) return qq;
@@ -1032,6 +1045,7 @@
     if (rPos != null && branch.pumpPref > 0 && !(Number.isFinite(branch.lastQ) && branch.lastQ < 0)) {
       return rPos;
     }
+    if (ctx.evals > 600000) return null; /* QA20-03: budget spent probing the positive ladder — do not burn more on the negative side */
     var rNeg = findSide(-1);
     if (rPos != null && rNeg != null) {
       if (branch.pumpPref < 0 && !(Number.isFinite(branch.lastQ) && branch.lastQ > 0)) return rNeg;
@@ -1389,11 +1403,13 @@
       var unknowns = junctions.filter(function (j) { return !refSet[j]; });
       var unkIdx = Object.create(null);
       unknowns.forEach(function (u, ui) { unkIdx[u] = ui; });
+      var budgetMsg20 = 'network solve exceeded the 600000 branch-law evaluation budget in circuit (' + compNodes.join(', ') + ') — refusing partial results; simplify the network or reduce pump-curve detail.';
       function residuals(Hmap, commitHints) {
         var netr = Object.create(null);
         junctions.forEach(function (j) { netr[j] = -(inj[j] || 0); });
         var bq = [], okR = true;
         normalBranches.forEach(function (b) {
+          if (ctx.evals > 600000) { okR = false; bq.push(null); return; } /* QA20-03: stop burning evaluations once the budget is spent */
           var Q = netSolveBranchFlow(b, Hmap[b.from] - Hmap[b.to], ctx, scaleHint);
           bq.push(Q);
           if (Q == null) { okR = false; return; }
@@ -1492,13 +1508,32 @@
         })();
         normalBranches.forEach(function (b, bi) { b.lastQ = bq0[bi]; });
         var cur = residuals(H, true);
-        if (!cur.ok) { compErr = 'branch flow could not be evaluated during the network solve (circuit ' + compNodes.join(', ') + ').'; return; }
+        if (!cur.ok && ctx.evals <= 600000) {
+          /* QA20-04: spanning-tree warm heads can place a pump branch outside its curve's evaluable domain, failing the very first residual. Retry from flat datum heads before giving up. */
+          var Hz20 = Object.create(null);
+          junctions.forEach(function (j) { Hz20[j] = 0; });
+          var curZ20 = residuals(Hz20, true);
+          if (curZ20.ok) { H = Hz20; cur = curZ20; }
+        }
+        if (!cur.ok) {
+          if (ctx.evals > 600000) { compErr = budgetMsg20; return; }
+          var diag20 = null;
+          for (var db20 = 0; db20 < normalBranches.length && !diag20; db20++) {
+            var bb20 = normalBranches[db20];
+            var lw20 = netBranchLaw(bb20, Number.isFinite(bb20.lastQ) ? bb20.lastQ : 0, ctx, false);
+            if (lw20.invalid) diag20 = 'branch (' + bb20.edges.map(function (e) { return e.id; }).join(', ') + ') could not be evaluated: ' + lw20.invalid;
+          }
+          compErr = diag20 ? 'branch flow could not be evaluated during the network solve (circuit ' + compNodes.join(', ') + '): ' + diag20
+            : 'branch flow could not be evaluated during the network solve (circuit ' + compNodes.join(', ') + ').';
+          return;
+        }
         var converged = false, iter = 0;
         for (; iter < 100; iter++) {
           var curMax = maxAbs(cur.r);
           if (curMax <= tol) { converged = true; break; }
+          if (ctx.evals > 600000) { compErr = budgetMsg20; return; } /* QA20-03: surface the budget, don't swallow it as generic non-convergence */
           /* Analytic Jacobian: J[i][j] from dQ/dH per branch. */
-          var nU = unknowns.length, J = [], jacBad = false;
+          var nU = unknowns.length, J = [];
           for (var ji = 0; ji < nU; ji++) J.push(new Array(nU).fill(0));
           for (var bi2 = 0; bi2 < normalBranches.length; bi2++) {
             var bb2 = normalBranches[bi2];
@@ -1513,7 +1548,7 @@
             if (iu != null) { J[iu][iu] += gp; if (iv != null) J[iu][iv] -= gp; }
             if (iv != null) { J[iv][iv] += gp; if (iu != null) J[iv][iu] -= gp; }
           }
-          var step = jacBad ? null : netSolveLinear(J, cur.r.map(function (v) { return -v; }));
+          var step = netSolveLinear(J, cur.r.map(function (v) { return -v; }));
           if (!step) { compErr = 'network solve failed (singular junction system) in circuit (' + compNodes.join(', ') + ').'; return; }
           var lambda = 1, accepted = false;
           for (var ls = 0; ls <= 30; ls++) {
@@ -1528,20 +1563,29 @@
             }
             lambda /= 2;
           }
-          if (!accepted) { compErr = 'network solve did not converge in circuit (' + compNodes.join(', ') + ').'; return; }
+          if (!accepted) { compErr = ctx.evals > 600000 ? budgetMsg20 : 'network solve did not converge in circuit (' + compNodes.join(', ') + ').'; return; }
         }
         if (!converged && maxAbs(cur.r) > tol) {
-          compErr = 'network solve did not converge in circuit (' + compNodes.join(', ') + ').';
+          compErr = ctx.evals > 600000 ? budgetMsg20 : 'network solve did not converge in circuit (' + compNodes.join(', ') + ').';
           return;
         }
         junctions.forEach(function (j) { compHeads[j] = H[j]; });
         normalBranches.forEach(function (b, bi) { branchFlows.set(b, cur.bq[bi]); });
+      }
+      if (!unknowns.length) {
+        /* QA20-01: every junction is an island datum (two self-contained loops joined only by a sole-bridge PD pump), so Newton never runs — branch flows must still be assigned (fixedQ pin; others from the branch law at flat datum heads). Previously branchFlows stayed empty here and reporting fabricated a fallback flow of 1 m³/h downstream. */
+        var Hflat20 = Object.create(null);
+        junctions.forEach(function (j) { Hflat20[j] = 0; if (compHeads[j] == null) compHeads[j] = 0; });
+        var resFlat20 = residuals(Hflat20, true);
+        if (!resFlat20.ok) { compErr = ctx.evals > 600000 ? budgetMsg20 : 'branch flow could not be evaluated during the network solve (circuit ' + compNodes.join(', ') + ').'; return; }
+        normalBranches.forEach(function (b, bi) { branchFlows.set(b, b.fixedQ != null ? b.fixedQ : resFlat20.bq[bi]); });
       }
       /* Interior heads + detail capture, walking each branch from its
        * (now known) upstream junction head. PD jumps are distributed
        * so the branch endpoints reconcile exactly. */
       branches.forEach(function (b) {
         var Q = branchFlows.get(b);
+        if (Q == null) { Q = b.fixedQ != null ? b.fixedQ : 0; branchFlows.set(b, Q); } /* QA20-01 safety net: never undefined into the branch law */
         var law = netBranchLaw(b, Q, ctx, true);
         if (law.invalid) { compErr = 'branch (' + b.edges.map(function (e) { return e.id; }).join(', ') + ') could not be evaluated at the solution: ' + law.invalid; return; }
         var det = law.detail, sgn2 = Q > 0 ? 1 : (Q < 0 ? -1 : 0);
@@ -1568,7 +1612,8 @@
           var isLast = si2 === b.seq.length - 1;
           if (!isLast) {
             curH = curH - eDrop - (elemDrop[node] || 0);
-            if (compHeads[node] == null) compHeads[node] = curH;
+            /* QA20-05: across a sole-bridge PD branch into another pressure-zone island the datum is independent — interior heads there stay unpopulated (null) instead of mixing two unrelated 0 Pa datums. */
+            if (compHeads[node] == null && !(pdNodes.length && islandOf[b.from] !== islandOf[b.to])) compHeads[node] = curH;
           }
         }
       });
@@ -1662,6 +1707,8 @@
       });
     }
     var overrideIds = Object.create(null);
+    var itemIdCount20 = Object.create(null);
+    items.forEach(function (it20) { if (it20 && typeof it20 === 'object' && it20.id != null) itemIdCount20[it20.id] = (itemIdCount20[it20.id] || 0) + 1; });
     pipeResults.forEach(function (r, idx) {
       var item = items[idx];
       if (!item || typeof item !== 'object' || r.skipped) return;
@@ -1680,7 +1727,7 @@
         delete r.flowM3h; delete r.pressureDropPa;
         warnings.push(item.id + ': connection endpoint element not found — excluded from the network solver.');
       }
-      overrideIds[item.id] = true;
+      if (itemIdCount20[item.id] === 1) overrideIds[item.id] = true; /* QA20-08: an excluded entry sharing a DUPLICATE id must not suppress the valid pipe's warnings */
     });
     /* Zero-flow graph edges: computeConnections needs flow > 0, so a
      * balanced bridge pipe entering as 'invalid pipe flow' is
@@ -1714,6 +1761,7 @@
     var hhAtEl = Object.create(null);
     var portCountAtEl = Object.create(null);
     graph.edges.forEach(function (e) {
+      if (!isHydraulicSystemId(e.item && e.item.system)) return; /* QA20-07: electrical/steam/air lines are not plumbing — they neither count pump ports nor warn head-to-head */
       var pa = endpointPort(e.item, e.from), pb = endpointPort(e.item, e.to);
       if (pa) (portCountAtEl[e.from] = portCountAtEl[e.from] || Object.create(null))[pa] = ((portCountAtEl[e.from] || {})[pa] || 0) + 1;
       if (pb) (portCountAtEl[e.to] = portCountAtEl[e.to] || Object.create(null))[pb] = ((portCountAtEl[e.to] || {})[pb] || 0) + 1;
@@ -1735,11 +1783,11 @@
       if (!detRec && junctionSetAll[el.uid]) {
         entry.skipped = true;
         entry.skipReason = isPumpResolved(res)
-          ? 'pump element at a network junction (degree ≠ 2) — its rise is not modelled by the network solver (C1b)'
+          ? 'pump element at a network junction (degree ≠ 2 or carrying a stated injection) — its rise is not modelled by the network solver (C1b)'
           : 'junction element — port-pair loss is not modelled by the network solver (C1b); interior elements are charged by their through-path ports';
         components.push(entry);
         if (isPumpResolved(res)) {
-          warnings.push(el.uid + ' (' + res.type.id + '): pump element sits at a network junction (degree ≠ 2) — its rise is not modelled by the network solver (C1b); make it a two-connection run element to include it.');
+          warnings.push(el.uid + ' (' + res.type.id + '): pump element sits at a network junction (degree ≠ 2 or carrying a stated injection) — its rise is not modelled by the network solver (C1b); make it a two-connection run element to include it and state no injection on it.');
         }
         return;
       }
@@ -1818,6 +1866,7 @@
      * flow direction so a reversed-traversal loop balances to ~0
      * instead of −2×losses. */
     var netPa = (singleLoop && !hasPD) ? (pumpRiseTotal - loopSgn * (totalDp + compDpTotal)) : null;
+    /* QA20-08 (documentation): totals deliberately mix conventions — pumpRisePa is traversal-signed while pipe/component losses are unsigned magnitudes; loopSgn reconciles them in netPa/headM above. Read pumpRisePa as signed along traversal, losses as magnitudes. */
     var headMOk = singleLoop && !hasPD; /* QA11-03: summed heads are meaningless off-loop */
     /* QA12: a PD pump's required rise is the system loss it works
      * against. On a single loop that is exactly the loop loss total;
@@ -1829,12 +1878,17 @@
       var pdUidsLoop = pumpUidsW.filter(function (u) { var r9 = resolved[u]; return r9 && r9.type.kind === 'pump-pd'; });
       if (pdUidsLoop.length === 1) {
         var pdRatedKpa = +resolved[pdUidsLoop[0]].values.ratedPressureRiseKpa;
-        var pdRequiredPa = totalDp + compDpTotal;
+        /* QA20-02: flow-direction required PD rise = loop losses − signed centrifugal rise (pumpRiseTotal is traversal-signed, losses are unsigned magnitudes opposing loopSgn). Judging losses alone masked real lifts behind opposing pumps and fabricated lifts behind aiding ones. */
+        var pdRequiredPa = loopSgn !== 0 ? Math.abs(loopSgn * (totalDp + compDpTotal) - pumpRiseTotal) : (totalDp + compDpTotal);
         if (Number.isFinite(pdRatedKpa) && pdRatedKpa > 0 && pdRequiredPa > pdRatedKpa * 1000) {
           warnings.push(pdUidsLoop[0] + ' (pump-pd): the system requires ' + (pdRequiredPa / 1000).toFixed(1) +
             ' kPa at the fixed flow, exceeding the rated pressure rise (relief rating) of ' + pdRatedKpa +
             ' kPa — a relief valve would lift; check the system resistance or the pump rating. PD efficiency is not applied in solve mode (shaft power excluded).');
         }
+      } else if (pdUidsLoop.length > 1) {
+        /* QA20-02: several PD pumps share one loop — the combined required rise is known but its split is indeterminate, so judge it jointly instead of silently skipping. */
+        var pdReqMulti20 = loopSgn !== 0 ? Math.abs(loopSgn * (totalDp + compDpTotal) - pumpRiseTotal) : (totalDp + compDpTotal);
+        warnings.push(pdUidsLoop.join(', ') + ' (pump-pd): multiple PD pumps share this loop — their combined required rise is ' + (pdReqMulti20 / 1000).toFixed(1) + ' kPa at the fixed flow, but the split between them is indeterminate, so individual relief ratings are not judged. PD efficiency is not applied in solve mode (shaft power excluded).');
       }
     }
     var totals = { pipeDpPa: totalDp, componentDpPa: compDpTotal,
@@ -1902,9 +1956,12 @@
      * bad-junction failure, and multi-circuit drawings all stay on
      * the legacy paths bit-identical; if the network solver cannot
      * solve, fall through to the legacy handling unchanged. */
-    if (!params.solveOperatingPoint && topo.unsupportedReason && topo.hasBranching && !topo.kind &&
-        topo.unsupportedReason.indexOf('junction element') !== 0 &&
-        buildNetworkGraph(items, elements).components.length === 1) {
+    var injSupplied20 = !params.solveOperatingPoint && params.injections && typeof params.injections === 'object' &&
+      Object.keys(params.injections).some(function (k) { return params.injections[k] !== 0; });
+    if (!params.solveOperatingPoint &&
+        ((topo.unsupportedReason && topo.hasBranching && !topo.kind &&
+          topo.unsupportedReason.indexOf('junction element') !== 0 &&
+          buildNetworkGraph(items, elements).components.length === 1) || injSupplied20)) {
       var net1b = computeNetwork(items, elements, params);
       if (net1b.ok) {
         var issues1b = (EQUIP && EQUIP.systemIssues) ? EQUIP.systemIssues(elements, items) : [];
@@ -1916,6 +1973,11 @@
           warnings: net1b.warnings.concat(issues1b.map(function (i) { return i.text; })),
           systemIssues: issues1b, totals: net1b.totals, operatingPoint: null,
           branchFlowsM3h: null, flowSignsByConnection: signs1b };
+      } else if (injSupplied20) {
+        /* QA20-07: stated injections are an explicit network boundary — a failed nodal solve must surface, never silently degrade to legacy pattern flows with misleading totals. */
+        return { ok: false, error: net1b.error || 'network solve failed', pipe: manual.pipe, components: [],
+          warnings: [(net1b.error || 'network solve failed') + ' — stated injections cannot be satisfied by the network solver; refusing silent fallback to pattern flows.'],
+          operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
       }
     }
     var density = manual.pipe.fluid.densityKgM3;
@@ -2591,6 +2653,7 @@
     var hhWarnsM = [];
     (Array.isArray(items) ? items : []).forEach(function (it) {
       if (!it || typeof it !== 'object') return;
+      if (!isHydraulicSystemId(it.system)) return; /* QA20-07: electrical/steam/air lines are not plumbing */
       var paM = endpointPort(it, it.fromEl), pbM = endpointPort(it, it.toEl);
       if (paM && paM === pbM && (paM === 'discharge' || paM === 'suction')) {
         hhWarnsM.push(it.fromEl + ' ↔ ' + it.toEl + ': ' + paM + '-to-' + paM +

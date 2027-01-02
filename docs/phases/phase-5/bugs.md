@@ -498,6 +498,43 @@ filed here — they are the calculation layer Phase 5 builds on.)
   accepted (standing).
 - Test locks: §108 P33-01..02. Commit: this commit.
 
+### QA20 — deep audit of `cbd7607`: 2 Highs in the nodal solver
+- QA20-01 (High): with every junction an island datum (sole-bridge
+  PD between self-contained loops) Newton never ran and branch
+  flows stayed unassigned — reporting fabricated fallback flow.
+  Flows now assigned at flat datum heads (fixedQ pinned); finish
+  guard prevents undefined entering the branch law.
+- QA20-02 (High): nodal PD relief judged raw loop losses, ignoring
+  signed centrifugal rise — missed lifts behind opposing pumps,
+  bogus lifts behind aiding ones. Required rise is now
+  |loopSgn·losses − pumpRiseTotal|; multiple PDs on a loop report
+  their combined rise jointly (split indeterminate).
+- QA20-03: branch inversion seeded from the last accepted iterate
+  (10×10 grid now converges, ~0.3 s); budget breach stops probing
+  and surfaces by name instead of generic non-convergence.
+- QA20-04: first-residual failure retries flat datum heads and
+  names the unevaluable branch/reason.
+- QA20-05: interior heads across a sole-bridge PD branch stay
+  unpopulated (independent island datums).
+- QA20-06: Formula.md F22 documents the C1b nodal solver; "theta"
+  defined as the two-junction/three-path topology (not a typo —
+  `topo.kind === 'theta'` retained deliberately).
+- QA20-07: D5 shim surfaces computeNetwork errors when nonzero
+  injections are stated; head-to-head detection (nodal + manual)
+  filters by the hydraulic allowlist.
+- QA20-08 (Low): deg-2-with-injection junction wording; dead
+  `jacBad` removed; duplicate-id warning suppression guarded;
+  exact runout head=0 evaluates as zero rise in equipment.js
+  (matching netBranchLaw); reversed-loop totals sign convention
+  documented in code; Cv/SG note already locked (§36-era, F8);
+  origin/main merged (`.env.example` + gemini workflow; runner
+  identical) so the PR base is current.
+- Bot round 6 (on `cbd7607`, PASS WITH NOTES): PR-body sim tag
+  corrected by the v11 bump below; binder historical QA12 count
+  805/0; constructor-uid lock added; AGENTS.md doc-sync/branch
+  rules restored.
+- Test locks: §109 P34-01..12. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

@@ -26,3 +26,8 @@
 - Previously validated calculations stay bit-identical unless the
   change is explicitly scoped with new independent goldens.
 - Governing equations: `Formula.md`; assumptions: `Assumptions.md`.
+- Calculation/solver changes update the matching `Formula.md` F-entry
+  and `Assumptions.md` A-entry (and `Research.md` when sources
+  change) in the SAME commit — doc drift is a review finding.
+- Branch lanes: never push directly to `main` and never force-push
+  shared branches; work stays on the session/PR branch.

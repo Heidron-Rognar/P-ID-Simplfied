@@ -3042,9 +3042,9 @@ function registerIn37(text, letter) {
   return found;
 }
 var fReg37 = registerIn37(formula37, 'F'), aReg37 = registerIn37(assump37, 'A');
-var fComplete37 = Object.keys(fReg37).length === 21 &&
+var fComplete37 = Object.keys(fReg37).length === 22 && /* F22 added QA20 (nodal solver) */
   Object.keys(fReg37).every(function (k) { return fReg37[k]; }) &&
-  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].every(function (n) { return fReg37[n]; });
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].every(function (n) { return fReg37[n]; });
 var aComplete37 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
   21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
   .every(function (n) { return aReg37[n]; });
@@ -3058,7 +3058,7 @@ var citationsOk37 = jsFiles37.every(function (f) {
   return okAll;
 });
 ok(fComplete37 && aComplete37 && citationsOk37,
-  'Formula F1-F21 and Assumptions A1-A40 registers complete; every js/ citation resolves (R24 lock)');
+  'Formula F1-F22 and Assumptions A1-A40 registers complete; every js/ citation resolves (R24 lock, F22 per QA20)');
 
 /* §38 Phase 3 scheduler: registered calculations execute in
  * dependency order with mandatory provenance, freshness re-check,
@@ -4778,7 +4778,7 @@ var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
 ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v11/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v3/.test(idx70) &&
-  /js\/sim\.js\?v=20270101-p5-v10/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v7/.test(idx70) &&
+  /js\/sim\.js\?v=20270101-p5-v11/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v8/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
   !/parseFloat\(row\.querySelector/.test(appSrc70),
@@ -5766,7 +5766,7 @@ ok(/constraints: \{ min: 10, max: 2000 \}/.test(appSrc85) &&
   FLUIDS.elevationFromPressurePa(2000000).ok === false,
   'loop-pressure cap is 2000 kPa (widget, registry, ranges); pressurized loops have no ISA elevation mirror (P10-05)');
 ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v11') >= 0 &&
-  idx85.indexOf('js/sim.js?v=20270101-p5-v10') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
+  idx85.indexOf('js/sim.js?v=20270101-p5-v11') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
   idx85.indexOf('js/fluids.js?v=20270101-p5-v8') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v9') === -1 &&
   idx85.indexOf('js/sim.js?v=20270101-p5-v4') === -1 && idx85.indexOf('js/sim.js?v=20270101-p5-v2') === -1 && idx85.indexOf('js/sim.js?v=20270101-p5-v1"') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
   'cache tags follow content for fluids/app/sim/psychrolib (P10-04)');
@@ -5860,7 +5860,7 @@ ok(dead86.ok === false && /0\.5 K from 212 °C/.test(dead86.error) &&
   FLUIDS.properties('water', { temperatureC: 150 }).ok === false,
   'above-table-range error explains the saturation deadband when pressure is stated (P11-06)');
 ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v11') >= 0 &&
-  idx86.indexOf('js/sim.js?v=20270101-p5-v10') >= 0,
+  idx86.indexOf('js/sim.js?v=20270101-p5-v11') >= 0,
   'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
 
@@ -6275,7 +6275,7 @@ ok(graph95m.components.length === 1 && graph95m.graph.edges.length === 5 &&
 var scope95 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx95 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(scope95.indexOf('8831.57') >= 0 && scope95.indexOf('10.6132') >= 0 && scope95.indexOf('CONFIRMED') >= 0 &&
-  idx95.indexOf('js/sim.js?v=20270101-p5-v10') >= 0,
+  idx95.indexOf('js/sim.js?v=20270101-p5-v11') >= 0,
   'mesh golden recorded pre-implementation; decisions D1-D5 confirmed; sim tag bumped (P20-02)');
 
 /* §96 QA9 stress follow-ups (2027-01-01): Appendix A golden was
@@ -6295,7 +6295,7 @@ ok(simSrc96.indexOf('focusEdgeCount') >= 0 && simSrc96.indexOf('pathEdgeSet') >=
   simSrc96.indexOf('pathEdges.length > compEdges()') === -1 && simSrc96.indexOf('pathEdges.indexOf') === -1,
   'walkFrom hoisted: edge count once + Set membership, no per-step rescans (P21-02)');
 var idx96 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx96.indexOf('js/sim.js?v=20270101-p5-v10') >= 0,
+ok(idx96.indexOf('js/sim.js?v=20270101-p5-v11') >= 0,
   'sim cache tag bumped for QA9-01 (P21-03)');
 
 
@@ -6398,7 +6398,7 @@ ok(guard97.ok && near97(q97(guard97, 'm1'), 10.6102) &&
 
 var idx97 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var scope97 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
-ok(idx97.indexOf('js/sim.js?v=20270101-p5-v10') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
+ok(idx97.indexOf('js/sim.js?v=20270101-p5-v11') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
   scope97.indexOf('Appendix B') >= 0,
   'sim cache tag p5-v3; segment/uneven goldens recorded in scope Appendix B (P22-08)');
 
@@ -6538,7 +6538,7 @@ ok(rev98.ok && (rev98.warnings || []).join(' ').indexOf('opposite the pump disch
 
 var scope98 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx98 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx98.indexOf('js/sim.js?v=20270101-p5-v10') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
+ok(idx98.indexOf('js/sim.js?v=20270101-p5-v11') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
   scope98.indexOf('fixed-flow') >= 0 && scope98.indexOf('QA10') >= 0,
   'sim cache tag p5-v4; scope §7 records PD/netPa/QA10 rules (P23-13)');
 
@@ -6599,7 +6599,7 @@ ok(simSrc99.indexOf('central difference cancelled at a fold') === -1 &&
 var bugs99 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/bugs.md', 'utf8');
 var wf99 = fs70.readFileSync(__dirname + '/../.github/workflows/pr-verification-protocol.yml', 'utf8');
 var idx99 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx99.indexOf('js/sim.js?v=20270101-p5-v10') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
+ok(idx99.indexOf('js/sim.js?v=20270101-p5-v11') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
   bugs99.indexOf('QA11-04') >= 0 && wf99.indexOf('intentional') >= 0,
   'sim tag p5-v6; QA11 registry entries; workflow opened-only trigger documented intentional (QA11-07) (P24-06)');
 
@@ -6731,7 +6731,7 @@ ok(idx100.indexOf('id="sim-glycol" min="0" max="57"') >= 0 &&
   idx100.indexOf('id="sim-temp" min="-50" max="100"') >= 0 &&
   asm100.indexOf('Water only today') === -1 && asm100.indexOf('plus EG/PG glycol') >= 0 &&
   fml100.indexOf('contribute constant head') === -1 && fml100.indexOf('contribute NO head') >= 0 &&
-  idx100.indexOf('js/sim.js?v=20270101-p5-v10') >= 0,
+  idx100.indexOf('js/sim.js?v=20270101-p5-v11') >= 0,
   'glycol slider capped at the correlation-safe 57 vol%; temp slider -50..100; A6/A23/A14/A27 + F16 drift corrected; sim tag p5-v6 (QA12) (P25-10)');
 
 var regS100 = reg58();
@@ -6942,6 +6942,146 @@ var binder108 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/README.md
 ok(binder108.indexOf('QA18 bot round-4 follow-ups (§107 P32)') >= 0 &&
   binder108.indexOf('QA19 bot round-5 follow-ups (§108 P33)') >= 0,
   'phase-5 binder status line current through QA19 (bot R5 L1) (P33-02)');
+
+
+/* §109 QA20 audit of cbd7607 + Gemini bot round 6 (2027-01-01):
+ * empty-unknowns sole-bridge PD islands fabricated branch flows
+ * (QA20-01 High); nodal PD relief judged on losses alone, ignoring
+ * signed centrifugal rise — missed lifts + bogus lifts (QA20-02
+ * High); cold branch inversion + swallowed 600k budget (10x10 grid
+ * fail) (QA20-03); warm-start first-residual failure surfaces
+ * generically (QA20-04); sole-bridge PD interior heads mixed
+ * island datums (QA20-05); Formula.md lacked the nodal solver and
+ * left "theta" undefined (QA20-06); D5 shim silently fell back past
+ * stated injections + hh warnings ignored the hydraulic allowlist
+ * (QA20-07); deg-2-with-injection mislabelled, dead jacBad,
+ * duplicate-id warning suppression, runout head=0 mismatch
+ * (QA20-08); merged origin/main (QA20-08 hygiene); bot R6 L3
+ * constructor-uid seqIdxOf check (P34-01..12). */
+var simSrc109 = fs70.readFileSync(__dirname + '/../js/sim.js', 'utf8');
+var pdIsl20 = SIM.computeNetwork([
+  tEdge('p1', 'J1', 'o', 'A1', 'i', 10), tEdge('p2', 'A1', 'o', 'J1', 'i', 10),
+  tEdge('br1', 'J1', 'o', 'PD1', 'i', 5), tEdge('br2', 'PD1', 'o', 'J2', 'i', 5),
+  tEdge('p3', 'J2', 'o', 'A2', 'i', 10), tEdge('p4', 'A2', 'o', 'J2', 'i', 10)
+], [ { uid: 'J1', symbolId: 'tee', tag: 'J1' }, { uid: 'A1', tag: 'A1' },
+  { uid: 'PD1', symbolId: 'centrifugal-pump', engType: 'pump-pd', tag: 'PD1',
+    eng: { ratedFlowM3h: 10, ratedPressureRiseKpa: 250, efficiency: 0.85 } },
+  { uid: 'J2', symbolId: 'tee', tag: 'J2' }, { uid: 'A2', tag: 'A2' } ],
+  Object.assign({}, topoBase, { injections: { J1: 10, J2: -10 } }));
+var pdIslF20 = byId97(pdIsl20);
+var pdIslComp20 = (pdIsl20.components || []).filter(function (c) { return c.uid === 'PD1'; })[0];
+ok(pdIsl20.ok && pdIslF20.br1 && Math.abs(pdIslF20.br1.signedFlowM3h - 10) < 1e-9 &&
+  pdIslF20.br2 && Math.abs(pdIslF20.br2.signedFlowM3h - 10) < 1e-9 &&
+  pdIslComp20 && !pdIslComp20.skipped && pdIslComp20.ratedFlowM3h === 10 &&
+  pdIsl20.circuits[0].branches.some(function (b) { return Math.abs(b.flowM3h - 10) < 1e-9; }),
+  'sole-bridge PD between single-junction loop islands: PD branch flow assigned at rated flow, component evaluated (no fabricated fallback flow) (QA20-01) (P34-01)');
+function loopPD20(centPorts, kF, ratedKpa) {
+  return SIM.computeNetwork([
+    tEdge('c1', 'CH', 'out', 'PD1', 'i', 10), tEdge('c2', 'PD1', 'o', 'V1', 'in', 5),
+    tEdge('c3', 'V1', 'out', 'PC', centPorts[0], 5), tEdge('c4', 'PC', centPorts[1], 'CH', 'in', 5)
+  ], [ { uid: 'PD1', symbolId: 'centrifugal-pump', engType: 'pump-pd', tag: 'PD1',
+      eng: { ratedFlowM3h: 10, ratedPressureRiseKpa: ratedKpa, efficiency: 0.7 } },
+    { uid: 'PC', symbolId: 'centrifugal-pump', tag: 'PC',
+      eng: { ratedFlowM3h: 20, ratedHeadM: 12, shutoffRatio: 1.25, efficiency: 0.65 } },
+    { uid: 'V1', symbolId: 'globe-valve', tag: 'V1', eng: { kFactor: kF } },
+    { uid: 'CH', symbolId: 'chiller', tag: 'CH' } ], Object.assign({}, topoBase));
+}
+var fnRelief20 = loopPD20(['suction', 'discharge'], 21, 120);
+var fnReq20 = ((fnRelief20.warnings || []).join(' ').match(/requires ([\d.]+) kPa/) || [])[1];
+ok(fnRelief20.ok && fnReq20 && parseFloat(fnReq20) > 120 && parseFloat(fnReq20) < 200,
+  'nodal PD relief: opposing centrifugal rise ADDS to required PD rise (173.7 kPa > 120 rating) — lift warned, not masked (QA20-02) (P34-02)');
+var fpRelief20 = loopPD20(['discharge', 'suction'], 156, 100);
+ok(fpRelief20.ok && !(fpRelief20.warnings || []).some(function (w) { return /exceeding the rated pressure rise/.test(w); }),
+  'nodal PD relief: aiding centrifugal SUBTRACTS from required PD rise (29.5 kPa < 100 rating) — no bogus lift warning (QA20-02) (P34-03)');
+var gN20 = function (i, j) { return 'N' + i + '_' + j; };
+var gItems20 = [], gEls20 = [];
+for (var gi20 = 0; gi20 < 10; gi20++) for (var gj20 = 0; gj20 < 10; gj20++) {
+  gEls20.push({ uid: gN20(gi20, gj20), tag: gN20(gi20, gj20) });
+  if (gi20 < 9) gItems20.push(tEdge97('ge' + gi20 + '_' + gj20 + 'v', gN20(gi20, gj20), gN20(gi20 + 1, gj20), 10));
+  if (gj20 < 9) gItems20.push(tEdge97('ge' + gi20 + '_' + gj20 + 'h', gN20(gi20, gj20), gN20(gi20, gj20 + 1), 10));
+}
+var grid20 = SIM.computeNetwork(gItems20, gEls20,
+  Object.assign({}, topoBase, { flowM3h: 25, injections: { N0_0: 25, N9_9: -25 } }));
+var gBal20 = Object.create(null);
+gItems20.forEach(function (it) {
+  var r20 = byId97(grid20)[it.id];
+  if (!r20 || r20.signedFlowM3h == null) return;
+  gBal20[it.fromEl] = (gBal20[it.fromEl] || 0) + r20.signedFlowM3h;
+  gBal20[it.toEl] = (gBal20[it.toEl] || 0) - r20.signedFlowM3h;
+});
+var gMax20 = 0;
+Object.keys(gBal20).forEach(function (n20) {
+  var want20 = n20 === 'N0_0' ? 25 : (n20 === 'N9_9' ? -25 : 0);
+  gMax20 = Math.max(gMax20, Math.abs(gBal20[n20] - want20));
+});
+ok(grid20.ok && gMax20 < 2.5e-5 &&
+  simSrc109.indexOf('exceeded the 600000 branch-law evaluation budget') >= 0,
+  '10x10 grid converges (warm-seeded branch inversion); nodal KCL residual < 1e-6 relative; budget breach surfaces by name (QA20-03) (P34-04)');
+var r5Els20 = [ { uid: 'A', tag: 'A' }, { uid: 'B', tag: 'B' },
+  { uid: 'PD1', symbolId: 'centrifugal-pump', engType: 'pump-pd', tag: 'PD1',
+    eng: { ratedFlowM3h: 10, ratedPressureRiseKpa: 250, efficiency: 0.85 } },
+  { uid: 'M', tag: 'M' }, { uid: 'C', tag: 'C' }, { uid: 'D', tag: 'D' } ];
+var r5Its20 = [ tEdge97('a1', 'A', 'B', 10), tEdge97('a2', 'A', 'B', 10),
+  tEdge('br1', 'B', 'o', 'PD1', 'i', 5), tEdge('br2', 'PD1', 'o', 'M', 'i', 5),
+  tEdge('br3', 'M', 'o', 'C', 'i', 5), tEdge97('b1', 'C', 'D', 10), tEdge97('b2', 'C', 'D', 10) ];
+var r5Res20 = SIM.computeNetwork(r5Its20, r5Els20,
+  Object.assign({}, topoBase, { injections: { A: 10, D: -10 } }));
+ok(r5Res20.ok && r5Res20.heads.PD1 === undefined && r5Res20.heads.M === undefined &&
+  r5Res20.heads.A === 0 && r5Res20.heads.C === 0 && typeof r5Res20.heads.B === 'number',
+  'sole-bridge PD interior heads unpopulated (island datums never mixed); island junction heads retained (QA20-05) (P34-05)');
+var formula109 = fs70.readFileSync(__dirname + '/../Formula.md', 'utf8');
+ok(formula109.indexOf('## F22') >= 0 && formula109.indexOf('two junctions joined by three') >= 0 &&
+  formula109.indexOf('600000 evaluations') >= 0 && formula109.indexOf('budget') >= 0 &&
+  formula109.indexOf('Illinois') >= 0 && formula109.indexOf('spanning-tree') >= 0,
+  'Formula.md F22 specifies the nodal solver (branch law, Illinois inversion, analytic Jacobian, warm start, PD islands, budget) and defines theta topology (QA20-06) (P34-06)');
+var shimEls20 = [ { uid: 'S', tag: 'S' }, { uid: 'A', tag: 'A' }, { uid: 'B', tag: 'B' }, { uid: 'T', tag: 'T' } ];
+var shim20 = SIM.computeSystem(
+  [ tEdge97('sa', 'S', 'A', 10), tEdge97('at', 'A', 'T', 10), tEdge97('sb', 'S', 'B', 10), tEdge97('bt', 'B', 'T', 10), tEdge97('ab', 'A', 'B', 10) ],
+  shimEls20, Object.assign({}, topoBase, { injections: { A: 10, T: -5 } }));
+ok(shim20.ok === false && /sum to 5/.test(shim20.error || '') &&
+  (shim20.warnings || []).some(function (w) { return /refusing silent fallback/.test(w); }),
+  'D5 shim: stated injections with a failed nodal solve surface the network error explicitly (QA20-07) (P34-07)');
+var cxElec20 = tEdge('cxe', 'P1', 'discharge', 'P2', 'discharge', 5); cxElec20.system = 'electrical';
+var hhItems20 = [ tEdge('c1', 'P1', 'discharge', 'P2', 'suction', 5), cxElec20,
+  tEdge('c2', 'P2', 'discharge', 'CH', 'in', 5), tEdge('c3', 'CH', 'out', 'P1', 'suction', 5) ];
+var hhEls20 = [ { uid: 'P1', symbolId: 'centrifugal-pump', tag: 'P1' },
+  { uid: 'P2', symbolId: 'centrifugal-pump', tag: 'P2' }, { uid: 'CH', symbolId: 'chiller', tag: 'CH' } ];
+var hhNet20 = SIM.computeNetwork(hhItems20, hhEls20, Object.assign({}, topoBase));
+var hhMan20 = SIM.computeSystem(hhItems20, hhEls20, Object.assign({}, topoBase));
+ok(hhNet20.ok && hhMan20.ok &&
+  !(hhNet20.warnings || []).some(function (w) { return /head-to-head/.test(w); }) &&
+  !(hhMan20.warnings || []).some(function (w) { return /head-to-head/.test(w); }),
+  'electrical discharge-to-discharge line warns head-to-head nowhere (nodal + manual filters use the hydraulic allowlist) (QA20-07) (P34-08)');
+var degInj20 = SIM.computeNetwork(
+  [ tEdge('c1', 'P1', 'discharge', 'CH', 'in', 5), tEdge('c2', 'CH', 'out', 'P1', 'suction', 5) ],
+  [ { uid: 'P1', symbolId: 'centrifugal-pump', tag: 'P1' }, { uid: 'CH', symbolId: 'chiller', tag: 'CH' } ],
+  Object.assign({}, topoBase, { injections: { P1: 1, CH: -1 } }));
+var degComp20 = (degInj20.components || []).filter(function (c) { return c.uid === 'P1'; })[0];
+ok(degInj20.ok && degComp20 && /carrying a stated injection/.test(degComp20.skipReason || '') &&
+  (degInj20.warnings || []).some(function (w) { return /carrying a stated injection/.test(w); }),
+  'degree-2 pump carrying an injection is named a junction-with-injection, not degree ≠ 2 (QA20-08) (P34-09)');
+var runVals20 = { ratedFlowM3h: 20, ratedHeadM: 35, shutoffRatio: 1.25, efficiency: 0.65 };
+var evRun20 = EQUIP.evaluateComponent('pump-centrifugal', runVals20,
+  { flowM3h: 20 * Math.sqrt(1.25 / 0.25), densityKgM3: 998.2, velocityMps: 1 });
+ok(evRun20 && !evRun20.skipped && evRun20.headM === 0 && evRun20.pressureRisePa === 0 &&
+  simSrc109.indexOf('itemIdCount20[item.id] === 1') >= 0 && simSrc109.indexOf('jacBad') === -1,
+  'exact runout (head = 0) evaluates as zero rise matching the nodal law; duplicate-id warning suppression guarded; dead jacBad removed (QA20-08) (P34-10)');
+var ctor20 = SIM.computeNetwork(
+  [ tEdge('c1', 'constructor', 'discharge', 'CH', 'in', 5), tEdge('c2', 'CH', 'out', 'constructor', 'suction', 5) ],
+  [ { uid: 'constructor', symbolId: 'centrifugal-pump', tag: 'CP' }, { uid: 'CH', symbolId: 'chiller', tag: 'CH' } ],
+  Object.assign({}, topoBase));
+ok(ctor20.ok && ((ctor20.pipe && ctor20.pipe.results) || []).every(function (r) {
+  return Number.isFinite(r.signedFlowM3h) && Math.abs(r.signedFlowM3h) > 1;
+}), 'element uid "constructor" solves finitely (seqIdxOf is null-prototype precomputed) (bot R6 L3) (P34-11)');
+var multiPD20 = SIM.computeNetwork(
+  [ tEdge('c1', 'CH', 'out', 'PD1', 'i', 5), tEdge('c2', 'PD1', 'o', 'PD2', 'i', 5), tEdge('c3', 'PD2', 'o', 'CH', 'in', 5) ],
+  [ { uid: 'PD1', symbolId: 'centrifugal-pump', engType: 'pump-pd', tag: 'PD1',
+      eng: { ratedFlowM3h: 10, ratedPressureRiseKpa: 50, efficiency: 0.7 } },
+    { uid: 'PD2', symbolId: 'centrifugal-pump', engType: 'pump-pd', tag: 'PD2',
+      eng: { ratedFlowM3h: 10, ratedPressureRiseKpa: 50, efficiency: 0.7 } },
+    { uid: 'CH', symbolId: 'chiller', tag: 'CH' } ], Object.assign({}, topoBase));
+ok(multiPD20.ok && (multiPD20.warnings || []).some(function (w) { return /multiple PD pumps share this loop/.test(w); }),
+  'multiple PD pumps on one loop: combined required rise reported jointly, individual ratings not judged (QA20-02) (P34-12)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

@@ -362,7 +362,9 @@ Supported patterns — everything else fails explicitly with a reason:
 Path loss/pump heads per path are evaluated exactly as F4/F6–F11 at the
 path flow; PD pumps impose their rated flow and contribute NO head
 term — the system sets their pressure (F11/A14; legacy manual-pattern
-theta evaluation excepted, see bugs.md QA12-06; in the nodal solver
+theta-topology evaluation excepted (theta = two junctions joined by
+three internally disjoint paths, F16/F22; see bugs.md QA12-06); in the
+nodal solver
 a PD branch is a fixed-flow boundary). Pump direction is signed by the connection ports at the pump:
 entering `suction` and leaving `discharge` is +, reversed is − (all
 pumps in a group must agree; unnamed ports are assumed along path flow).
@@ -612,6 +614,47 @@ Implementation: `js/fluids.js` (`pressurePaFromElevation`,
 `elevationFromPressurePa`), widgets/listeners/assembly in
 `js/app.js` (`effectivePressurePa`), markup in `index.html`
 (`sim-pressure`, `sim-elevation`). See A49 slice-2b addendum.
+
+---
+
+## F22. Nodal network solver (`computeNetwork`, Stage C1b) — Implemented
+
+Per circuit, unknowns are junction heads $H$ [Pa] (one datum junction
+pinned $H=0$ per pressure-zone island). KCL residuals
+$r_j = \sum_b s_{jb}\,Q_b(H) - inj_j = 0$ [m³/h], where each branch
+flow inverts the signed branch law
+$\mathrm{dropPa}(Q) = \mathrm{sgn}(Q)\,(\mathrm{pipeLoss}(Q) +
+\mathrm{compLoss}(Q)) - \mathrm{pumpRisePa}(Q)$ [Pa]
+(pipe loss: Darcy–Weisbach F3/F4 over precomputed branch statics;
+component loss: F6–F9 at $|Q|$; pump rise: F10/F14 signed by port
+traversal) subject to $\mathrm{dropPa}(Q_b) = H_{from} - H_{to}$.
+Inversion: geometric ladder (×4) seeded from the last accepted
+iterate, Illinois false-position on a finite sign-changing bracket,
+inward domain-edge walk when a pump curve exhausts (a `null` head is
+unevaluable — F14 no-extrapolation). Jacobian: analytic assembly via
+$dQ_b/dH = 1/(d\mathrm{dropPa}/dQ)$ with the derivative by central
+difference in flow space; damped Newton with L∞ backtracking line
+search (≤30 halvings, ≤100 iterations), tolerance
+$\max|r| \le 10^{-10}\,\max(1, \mathrm{scaleHint})$ m³/h.
+Warm start: spanning-tree KCL leaf-elimination flow assignment plus
+tree head walk, with a flat-datum retry if the first residual is
+unevaluable. PD pumps (F11/A14) are fixed-flow branches ($Q$ pinned
+at rated flow, $dQ/dH=0$) splitting the circuit into pressure-zone
+islands with independent datums; the island injection balance against
+the PD cut flow is checked explicitly, and interior heads across a
+sole-bridge PD branch are left unreported (no common datum).
+Terminology: *theta* topology = two junctions joined by three
+internally disjoint paths (the legacy manual pattern solver, F16) —
+a graph term, not a typo. Explicit refusals (`ok:false`, never
+partial numbers): branch-law evaluation budget of 600000 evaluations
+exceeded (named budget error), non-convergence in 100 iterations, or
+an unevaluable branch law (branch and reason named). Heads are Pa
+internally (density from the stated fluid/temperature/concentration
+via F20); flows m³/h; display conversion is UI-only (F18).
+
+Implementation: `js/sim.js` (`computeNetwork`, `netBranchLaw`,
+`netSolveBranchFlow`, `netIllinois`, `netBranchDeriv`); D5 shim
+routing in `computeSystem`; locks §97–§109 in `tests/test-logic.js`.
 
 ---
 
