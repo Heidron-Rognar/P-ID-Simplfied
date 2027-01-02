@@ -642,8 +642,10 @@ difference in flow space; damped Newton with L∞ backtracking line
 search (≤30 halvings, ≤100 iterations), tolerance
 $\max|r| \le 10^{-10}\,\max(1, \mathrm{scaleHint})$ m³/h.
 Warm start: spanning-tree KCL leaf-elimination flow assignment plus
-tree head walk, with a flat-datum retry if the first residual is
-unevaluable. PD pumps (F11/A14) are fixed-flow branches ($Q$ pinned
+tree head walk, with multi-start Newton retries (domain-clamped,
+pump-seeded, flat) and a bracketed bisection-secant fallback for
+single-unknown circuits if the first residual is unevaluable or
+Newton stalls (QA48). PD pumps (F11/A14) are fixed-flow branches ($Q$ pinned
 at rated flow, $dQ/dH=0$) splitting the circuit into pressure-zone
 islands with independent datums; the island injection balance against
 the PD cut flow is checked explicitly, and interior heads across a
@@ -653,6 +655,13 @@ Interior `heads[uid]` is the head at the element's downstream
 discharge face — independent of branch traversal orientation
 (QA47); branch inversion anchors at each branch's evaluable
 pump domain, so depicted curves with minQ > 0 solve nodally.
+The same domain clamping seeds every warm-start walk (QA48) —
+depicted branches solve even when $dH=0$ lies outside their
+evaluable range (short pipes, parallel/series depicted pumps);
+genuinely infeasible curve ranges refuse as non-convergence,
+never as a false no-head-at-zero. In a pump-less-junction pure
+ring the pinned datum element likewise stores its downstream
+face (QA48), so the guarantee is unconditional.
 Terminology: *theta* topology = two junctions joined by three
 internally disjoint paths (the legacy manual pattern solver, F16) —
 a graph term, not a typo. Explicit refusals (`ok:false`, never

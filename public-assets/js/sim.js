@@ -1007,6 +1007,31 @@
     return (lo + hi) / 2;
   }
 
+  /* QA48: evaluable |Q| domain of a branch = intersection of its
+   * curve pumps' ranges (points curves start at minQ>0; parametric
+   * at 0..Infinity-ish). Shared by inversion anchoring and warm-start
+   * flow clamping. */
+  function branchPumpDomain48(branch, ctx) {
+    var lo = 0, hi = Infinity;
+    branch.evalUids.forEach(function (uid48) {
+      var rr48 = ctx.graph.resolved[uid48];
+      if (!rr48 || !isPumpResolved(rr48) || rr48.type.kind !== 'pump-curve') return;
+      var rng48 = EQUIP.pumpCurveRange(rr48.values);
+      if (!rng48) return;
+      if (rng48.minQ > lo) lo = rng48.minQ;
+      if (rng48.maxQ < hi) hi = rng48.maxQ;
+    });
+    return { lo: lo, hi: hi };
+  }
+  function clampFlowToDomain48(branch, ctx, Q) {
+    var dom48 = branchPumpDomain48(branch, ctx);
+    if (!(dom48.lo > 0) && dom48.hi === Infinity) return Q;
+    var a48 = Math.abs(Q), s48 = Q < 0 ? -1 : (branch.pumpPref < 0 ? -1 : 1);
+    if (a48 < dom48.lo) return s48 * dom48.lo;
+    if (a48 > dom48.hi) return s48 * dom48.hi;
+    return Q;
+  }
+
   function netSolveBranchFlow(branch, dH, ctx, scaleHint) {
     /* Invert the branch law: flow Q with law(Q) = dH, by a geometric
      * ladder + false-position. A PD branch (fixedQ) is pinned. The
@@ -1032,15 +1057,8 @@
      * in-domain — a depicted ('points') curve starting at minQ>0
      * has no head at 0, and the old unconditional g(0) aborted
      * every nodal solve on such branches while legacy solved. */
-    var domLo47 = 0, domHi47 = Infinity;
-    branch.evalUids.forEach(function (uid47) {
-      var rr47 = ctx.graph.resolved[uid47];
-      if (!rr47 || !isPumpResolved(rr47) || rr47.type.kind !== 'pump-curve') return;
-      var rng47 = EQUIP.pumpCurveRange(rr47.values);
-      if (!rng47) return;
-      if (rng47.minQ > domLo47) domLo47 = rng47.minQ;
-      if (rng47.maxQ < domHi47) domHi47 = rng47.maxQ;
-    });
+    var dom48 = branchPumpDomain48(branch, ctx);
+    var domLo47 = dom48.lo, domHi47 = dom48.hi;
     if (domLo47 > domHi47) return null; /* pump ranges in this branch do not overlap */
     var B = Math.max(1, Math.abs(scaleHint) || 1);
     /* A branch containing a pump against the traversal can be
@@ -1630,7 +1648,7 @@
         normalBranches.forEach(function (b, bi) {
           var qv = null;
           if (b.fixedQ != null) qv = b.fixedQ;
-          else if (!inTree[bi]) { var qs = netSolveBranchFlow(b, 0, ctx, scaleHint); qv = qs == null ? 0 : qs; }
+          else if (!inTree[bi]) { var qs = netSolveBranchFlow(b, 0, ctx, scaleHint); qv = qs == null ? clampFlowToDomain48(b, ctx, 0) : qs; } /* QA48: no dH=0 root (pump head exceeds loss over the whole depicted range) — seed at the domain edge in pump direction, never at unevaluable 0 */
           if (qv != null) {
             bq0[bi] = qv; assignedB[bi] = true;
             need[b.from] -= qv; need[b.to] += qv;
@@ -1652,6 +1670,11 @@
           if (lb2.from === leafJ) need[lb2.to] += qLeaf; else need[lb2.from] -= qLeaf;
           if (++guardW > normalBranches.length + 2) break;
         }
+        /* QA48: clamp warm-start flows into each branch pump domain —
+         * a tree flow of 0 (or below minQ) makes walkHeads evaluate an
+         * unevaluable law and silently substitute dh=0, poisoning the
+         * initial heads (audit: false 'no head at |Q|=0' aborts). */
+        normalBranches.forEach(function (b, bi) { bq0[bi] = clampFlowToDomain48(b, ctx, bq0[bi]); });
         /* Heads from the SPANNING TREE at bq0 flows (their KCL flows
          * are consistent by assignment); remaining junctions (reached
          * only via PD/non-tree branches) follow afterwards. Walking a
@@ -1678,68 +1701,197 @@
           walkHeads(adjBAll, false);
         })();
         normalBranches.forEach(function (b, bi) { b.lastQ = bq0[bi]; });
-        var cur = residuals(H, true);
-        if (!cur.ok && ctx.evals <= 600000) {
-          /* QA20-04: spanning-tree warm heads can place a pump branch outside its curve's evaluable domain, failing the very first residual. Retry from flat datum heads before giving up. */
-          var Hz20 = Object.create(null);
-          junctions.forEach(function (j) { Hz20[j] = 0; });
-          var curZ20 = residuals(Hz20, true);
-          if (curZ20.ok) { H = Hz20; cur = curZ20; }
+        /* QA48: multi-start Newton. Warm-start heads can land in a
+         * spurious basin (pump branches at ~0 flow near shutoff where
+         * the Jacobian degenerates — audit case e diverged to the
+         * shutoff ceiling with residual stuck at the trunk flow), or
+         * outside sibling branches' evaluable dH ranges entirely
+         * (case f). Attempt Newton from several seeded head sets —
+         * tree-walk clamped, all-branch clamped, mid-domain pump
+         * flows, flat — and, for single-unknown circuits, fall back
+         * to bracketed bisection on the (monotone) KCL residual. */
+        function seedFlow48(bb48) {
+          var hasPump48 = false, rated48 = 0;
+          bb48.evalUids.forEach(function (uid48) {
+            var rr48 = ctx.graph.resolved[uid48];
+            if (rr48 && isPumpResolved(rr48) && rr48.type.kind === 'pump-curve') {
+              hasPump48 = true;
+              if (!(rated48 > 0)) rated48 = +rr48.values.ratedFlowM3h || 0;
+            }
+          });
+          if (!hasPump48) return null;
+          var domS48 = branchPumpDomain48(bb48, ctx), mag48;
+          if (domS48.lo > 0) mag48 = isFinite(domS48.hi) ? Math.sqrt(domS48.lo * domS48.hi) : domS48.lo * 1.5;
+          else if (rated48 > 0) mag48 = rated48;
+          else if (isFinite(domS48.hi)) mag48 = domS48.hi / 2;
+          else mag48 = scaleHint;
+          return (bb48.pumpPref < 0 ? -1 : 1) * mag48;
         }
-        if (!cur.ok) {
+        var cap48 = Math.max(scaleHint, 1);
+        normalBranches.forEach(function (bb48) {
+          var dm48 = branchPumpDomain48(bb48, ctx);
+          if (isFinite(dm48.hi)) cap48 = Math.max(cap48, dm48.hi);
+        });
+        cap48 *= 2;
+        function walkCandidate48(flowFn48) {
+          var Hc48 = Object.create(null);
+          junctions.forEach(function (j) { Hc48[j] = 0; });
+          var seenC48 = Object.create(null);
+          islandRefs.forEach(function (rj) { seenC48[rj] = true; });
+          var stackC48 = islandRefs.slice();
+          while (stackC48.length) {
+            var chC48 = stackC48.pop();
+            (adjBAll[chC48] || []).forEach(function (en) {
+              if (seenC48[en.other]) return;
+              var bbC48 = normalBranches[en.bi];
+              var qW48 = flowFn48(bbC48, en.bi);
+              if (!Number.isFinite(qW48)) qW48 = 0;
+              qW48 = Math.max(-cap48, Math.min(cap48, qW48));
+              var lwC48 = netBranchLaw(bbC48, qW48, ctx, false);
+              var dhC48 = lwC48.invalid ? 0 : lwC48.dropPa;
+              Hc48[en.other] = bbC48.from === chC48 ? Hc48[chC48] - dhC48 : Hc48[chC48] + dhC48;
+              seenC48[en.other] = true; stackC48.push(en.other);
+            });
+          }
+          return Hc48;
+        }
+        var flatH48 = Object.create(null);
+        junctions.forEach(function (j) { flatH48[j] = 0; });
+        var step48Hint48 = 10000;
+        normalBranches.forEach(function (bbh48) {
+          var lwh48 = netBranchLaw(bbh48, clampFlowToDomain48(bbh48, ctx, 0), ctx, false);
+          if (!lwh48.invalid) step48Hint48 = Math.max(step48Hint48, Math.abs(lwh48.dropPa));
+        });
+        var cand48 = [H,
+          walkCandidate48(function (bb48, bi48) { return clampFlowToDomain48(bb48, ctx, bq0[bi48]); }),
+          walkCandidate48(function (bb48, bi48) { var sf48 = seedFlow48(bb48); return sf48 == null ? bq0[bi48] : clampFlowToDomain48(bb48, ctx, sf48); }),
+          flatH48];
+        function attemptNewton48(H0_48) {
+          var HA48 = Object.create(null);
+          junctions.forEach(function (j) { HA48[j] = H0_48[j] || 0; });
+          var curA48 = residuals(HA48, true);
+          if (!curA48.ok) return null;
+          for (var itA48 = 0; itA48 < 100; itA48++) {
+            var curMaxA48 = maxAbs(curA48.r);
+            if (curMaxA48 <= tol) return { H: HA48, bq: curA48.bq };
+            if (ctx.evals > 600000) return { budget: true };
+            var nUA48 = unknowns.length, JA48 = [];
+            for (var jiA48 = 0; jiA48 < nUA48; jiA48++) JA48.push(new Array(nUA48).fill(0));
+            for (var biA48 = 0; biA48 < normalBranches.length; biA48++) {
+              var bbA48 = normalBranches[biA48];
+              var gpA48 = 0;
+              if (bbA48.fixedQ == null) {
+                var dvA48 = netBranchDeriv(bbA48, curA48.bq[biA48], ctx);
+                if (Number.isFinite(dvA48) && dvA48 !== 0) gpA48 = 1 / dvA48;
+                else if (dvA48 === 0) gpA48 = 1e9;
+                if (gpA48 > 1e9) gpA48 = 1e9; else if (gpA48 < -1e9) gpA48 = -1e9;
+              }
+              var iuA48 = unkIdx[bbA48.from], ivA48 = unkIdx[bbA48.to];
+              if (iuA48 != null) { JA48[iuA48][iuA48] += gpA48; if (ivA48 != null) JA48[iuA48][ivA48] -= gpA48; }
+              if (ivA48 != null) { JA48[ivA48][ivA48] += gpA48; if (iuA48 != null) JA48[ivA48][iuA48] -= gpA48; }
+            }
+            var stepA48 = netSolveLinear(JA48, curA48.r.map(function (v) { return -v; }));
+            if (!stepA48) return null;
+            var lambdaA48 = 1, acceptedA48 = false;
+            for (var lsA48 = 0; lsA48 <= 30; lsA48++) {
+              var HnA48 = Object.create(null);
+              junctions.forEach(function (j) { HnA48[j] = HA48[j]; });
+              unknowns.forEach(function (u, ui) { HnA48[u] = HA48[u] + lambdaA48 * stepA48[ui]; });
+              var rnA48 = residuals(HnA48, false);
+              if (rnA48.ok && (maxAbs(rnA48.r) <= tol || maxAbs(rnA48.r) < curMaxA48 * (1 - 1e-12))) {
+                HA48 = HnA48; curA48 = rnA48; acceptedA48 = true;
+                normalBranches.forEach(function (bb3, bj3) { bb3.lastQ = rnA48.bq[bj3]; });
+                break;
+              }
+              lambdaA48 /= 2;
+            }
+            if (!acceptedA48) return null;
+          }
+          return maxAbs(curA48.r) <= tol ? { H: HA48, bq: curA48.bq } : null;
+        }
+        function bisect48() {
+          var u48 = unknowns[0];
+          function rAt48(hv48) {
+            var Ht48 = Object.create(null);
+            junctions.forEach(function (j) { Ht48[j] = flatH48[j]; });
+            Ht48[u48] = hv48;
+            var rr48 = residuals(Ht48, false);
+            return rr48.ok ? rr48.r[0] : NaN;
+          }
+          var center48 = cand48[2][u48] || 0, step48 = 10000;
+          normalBranches.forEach(function (bb48) {
+            var lw48 = netBranchLaw(bb48, clampFlowToDomain48(bb48, ctx, 0), ctx, false);
+            if (!lw48.invalid) step48 = Math.max(step48, Math.abs(lw48.dropPa));
+          });
+          /* QA48: dense-then-expanding scan — feasible dH intervals can
+           * be narrower than the pump head scale (step48), so a purely
+           * geometric scan jumps clean over the evaluable region. */
+          var pts48 = [];
+          [center48, cand48[0][u48] || 0, cand48[1][u48] || 0, flatH48[u48] || 0].forEach(function (cv48) {
+            pts48.push([cv48, rAt48(cv48)]);
+          });
+          var unit48 = step48 / 16;
+          for (var k48 = 1; k48 <= 16 && ctx.evals <= 600000; k48++) {
+            pts48.push([center48 + unit48 * k48, rAt48(center48 + unit48 * k48)]);
+            pts48.push([center48 - unit48 * k48, rAt48(center48 - unit48 * k48)]);
+          }
+          for (var k2_48 = 1; k2_48 <= 24 && ctx.evals <= 600000; k2_48++) {
+            var st48 = step48 * Math.pow(2, k2_48 - 1);
+            pts48.push([center48 + st48, rAt48(center48 + st48)]);
+            pts48.push([center48 - st48, rAt48(center48 - st48)]);
+          }
+          pts48.sort(function (a48, b48) { return a48[0] - b48[0]; });
+          var lo48 = null, hi48 = null, rLo48 = 0;
+          for (var pi48 = 0; pi48 + 1 < pts48.length && lo48 == null; pi48++) {
+            var pa48 = pts48[pi48], pb48 = pts48[pi48 + 1];
+            if (Number.isFinite(pa48[1]) && Number.isFinite(pb48[1]) && pa48[1] * pb48[1] <= 0) { lo48 = pa48[0]; hi48 = pb48[0]; rLo48 = pa48[1]; }
+          }
+          if (lo48 == null) return null;
+          for (var bi48 = 0; bi48 < 200 && ctx.evals <= 600000; bi48++) {
+            var mid48 = (lo48 + hi48) / 2, rm48 = rAt48(mid48);
+            if (rm48 === 0) { lo48 = hi48 = mid48; break; }
+            if (!Number.isFinite(rm48)) { hi48 = mid48; continue; }
+            if (rLo48 * rm48 <= 0) hi48 = mid48; else { lo48 = mid48; rLo48 = rm48; }
+            if (hi48 - lo48 <= 1e-7 * Math.max(1, Math.abs(mid48))) break;
+          }
+          var Hf48 = Object.create(null);
+          junctions.forEach(function (j) { Hf48[j] = flatH48[j]; });
+          Hf48[u48] = (lo48 + hi48) / 2;
+          var fin48 = residuals(Hf48, true);
+          return fin48.ok && maxAbs(fin48.r) <= Math.max(tol, 1e-7 * Math.max(1, scaleHint)) ? { H: Hf48, bq: fin48.bq } : null;
+        }
+        var solved48 = null;
+        /* QA48: hydrostatic-fallback candidates can carry absurd magnitudes
+         * (huge deltaH pathologies); attempts whose heads exceed a generous
+         * band around the pump-head scale are skipped (the flat candidate
+         * is always attempted). */
+        var band48 = 40 * Math.max(step48Hint48 || 0, 0) + 50000;
+        function inBand48(Hx48) {
+          var okB48 = true;
+          Object.keys(Hx48).forEach(function (jj48) { if (Math.abs(Hx48[jj48]) > band48) okB48 = false; });
+          return okB48;
+        }
+        for (var ci48 = 0; ci48 < cand48.length && !solved48; ci48++) {
+          if (ci48 < cand48.length - 1 && !inBand48(cand48[ci48])) continue;
+          var att48 = attemptNewton48(cand48[ci48]);
+          if (att48 && att48.budget) { compErr = budgetMsg20; return; }
+          if (att48) solved48 = att48;
+        }
+        if (!solved48 && unknowns.length === 1 && ctx.evals <= 600000) solved48 = bisect48();
+        if (!solved48) {
           if (ctx.evals > 600000) { compErr = budgetMsg20; return; }
           var diag20 = null;
           for (var db20 = 0; db20 < normalBranches.length && !diag20; db20++) {
             var bb20 = normalBranches[db20];
-            var lw20 = netBranchLaw(bb20, Number.isFinite(bb20.lastQ) ? bb20.lastQ : 0, ctx, false);
+            var lw20 = netBranchLaw(bb20, clampFlowToDomain48(bb20, ctx, Number.isFinite(bb20.lastQ) ? bb20.lastQ : 0), ctx, false);
             if (lw20.invalid) diag20 = 'branch (' + bb20.edges.map(function (e) { return e.id; }).join(', ') + ') could not be evaluated: ' + lw20.invalid;
           }
           compErr = diag20 ? 'branch flow could not be evaluated during the network solve (circuit ' + compNodes.join(', ') + '): ' + diag20
-            : 'branch flow could not be evaluated during the network solve (circuit ' + compNodes.join(', ') + ').';
+            : 'network solve did not converge in circuit (' + compNodes.join(', ') + ').';
           return;
         }
-        var converged = false, iter = 0;
-        for (; iter < 100; iter++) {
-          var curMax = maxAbs(cur.r);
-          if (curMax <= tol) { converged = true; break; }
-          if (ctx.evals > 600000) { compErr = budgetMsg20; return; } /* QA20-03: surface the budget, don't swallow it as generic non-convergence */
-          /* Analytic Jacobian: J[i][j] from dQ/dH per branch. */
-          var nU = unknowns.length, J = [];
-          for (var ji = 0; ji < nU; ji++) J.push(new Array(nU).fill(0));
-          for (var bi2 = 0; bi2 < normalBranches.length; bi2++) {
-            var bb2 = normalBranches[bi2];
-            var gp = 0;
-            if (bb2.fixedQ == null) {
-              var dv = netBranchDeriv(bb2, cur.bq[bi2], ctx);
-              if (Number.isFinite(dv) && dv !== 0) gp = 1 / dv;
-              else if (dv === 0) gp = 1e9;
-              if (gp > 1e9) gp = 1e9; else if (gp < -1e9) gp = -1e9;
-            }
-            var iu = unkIdx[bb2.from], iv = unkIdx[bb2.to];
-            if (iu != null) { J[iu][iu] += gp; if (iv != null) J[iu][iv] -= gp; }
-            if (iv != null) { J[iv][iv] += gp; if (iu != null) J[iv][iu] -= gp; }
-          }
-          var step = netSolveLinear(J, cur.r.map(function (v) { return -v; }));
-          if (!step) { compErr = 'network solve failed (singular junction system) in circuit (' + compNodes.join(', ') + ').'; return; }
-          var lambda = 1, accepted = false;
-          for (var ls = 0; ls <= 30; ls++) {
-            var Hn = Object.create(null);
-            junctions.forEach(function (j) { Hn[j] = H[j]; });
-            unknowns.forEach(function (u, ui) { Hn[u] = H[u] + lambda * step[ui]; });
-            var rn2 = residuals(Hn, false);
-            if (rn2.ok && (maxAbs(rn2.r) <= tol || maxAbs(rn2.r) < curMax * (1 - 1e-12))) {
-              H = Hn; cur = rn2; accepted = true;
-              normalBranches.forEach(function (bb3, bj3) { bb3.lastQ = rn2.bq[bj3]; });
-              break;
-            }
-            lambda /= 2;
-          }
-          if (!accepted) { compErr = ctx.evals > 600000 ? budgetMsg20 : 'network solve did not converge in circuit (' + compNodes.join(', ') + ').'; return; }
-        }
-        if (!converged && maxAbs(cur.r) > tol) {
-          compErr = ctx.evals > 600000 ? budgetMsg20 : 'network solve did not converge in circuit (' + compNodes.join(', ') + ').';
-          return;
-        }
+        H = solved48.H;
+        var cur = { r: unknowns.map(function () { return 0; }), bq: solved48.bq, ok: true };
         junctions.forEach(function (j) { compHeads[j] = H[j]; });
         normalBranches.forEach(function (b, bi) { branchFlows.set(b, cur.bq[bi]); });
       }
@@ -1796,6 +1948,17 @@
         det.elements.forEach(function (de) { if (de.junctionEnd && de.endLeg === 0 && !de.skipped) fromEndDrop46 = recDrop46(de); });
         if (fromEndDrop46) curH -= fromEndDrop46;
         else if (b.cycle) curH -= (elemDrop[b.from] || 0);
+        /* QA48 (Ultra QA MEDIUM): pure-ring datum — the islandRef is an
+         * ELEMENT pinned at 0 Pa on its traversal-entry face, but every
+         * other element stores its downstream (flow-exit) face. Store the
+         * ref element's downstream face too (exit face when Q>0, entry
+         * face when Q<0), so heads[ref] matches the Formula.md F22
+         * guarantee (audit: ring heads.P1 was suction 0 while its
+         * discharge face is +112,488 Pa). Junction datums (branched
+         * circuits) are untouched. */
+        if (b.cycle && b.from === b.to && junctions.indexOf(b.from) < 0) {
+          compHeads[b.from] = sgn2 < 0 ? headFrom : curH;
+        }
         for (var si2 = 1; si2 < b.seq.length; si2++) {
           var node = b.seq[si2];
           var eDrop = sgn2 * (det.pipes[si2 - 1] ? det.pipes[si2 - 1].dropPa : 0);

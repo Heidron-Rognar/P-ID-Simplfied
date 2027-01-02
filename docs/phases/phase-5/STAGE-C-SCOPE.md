@@ -206,6 +206,13 @@ registry gains per-circuit parameter groups (see §5 C3).
   pump-domain-anchored branch inversion (points curves with
   minQ>0 solve nodally); common-flow scalar operating point for
   series pumps; canonical downstream-face interior heads.
+  QA48 (§136 P61, Ultra QA round 4): depicted-curve domains
+  enforced at every nodal entry point (warm-start walks and
+  seeds clamped into the branch pump domain) with multi-start
+  Newton and a bracketed single-unknown fallback — short-pipe,
+  parallel and series depicted networks and parallel-parametric
+  trunks solve nodally; pure-ring datum stores its downstream
+  face; multi-loop headline omits the null-scalar token.
 
 ## 5. Non-goals (explicit)
 

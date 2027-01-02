@@ -262,6 +262,8 @@ async function caseSolveNetworkLabel() {
       /solved network operating point/.test(readout(ctx.d)) && /pump flows P1/.test(readout(ctx.d)) &&
       !/Q=0\.00/.test(readout(ctx.d)) && !/H\(eq\)=0\.0/.test(readout(ctx.d)) &&
       !/solved series operating point/.test(readout(ctx.d)), readout(ctx.d).slice(0, 600));
+    check('solve-network-label: headline does not lead with the manual slider flow when scalar Q is null (QA48 LOW)',
+      !/^\s*\d+(?:\.\d+)? m³\/h/.test(readout(ctx.d)), readout(ctx.d).slice(0, 200));
     check('solve-network-label: zero console/page errors', ctx.errors.length === 0, ctx.errors.join('; '));
   } finally { ctx.w.close(); ctx.server.close(); }
 }

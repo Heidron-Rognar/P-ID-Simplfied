@@ -693,7 +693,13 @@
     editor.setSimFlow(true, simVelocities);
     var velocities = result.results.filter(function (r) { return !r.skipped; }).map(function (r) { return r.velocityMps; });
     var skipped = result.results.filter(function (r) { return r.skipped; }).length;
-    var text = dsp(result.flowM3h, 'm³/h', 1) + ' · ' + result.fluid.fluidId + ' ' +
+    /* QA48 (Ultra QA LOW): in a multi-circuit/network solve with no single
+     * scalar Q, result.flowM3h still carries the manual slider value
+     * (sim.js overwrites it only for single-circuit solves) — leading the
+     * headline with it presented the slider as the solved flow. Omit the
+     * scalar; the ⚙ segment below lists the per-pump solved flows. */
+    var opNullScalar48 = !!(system.operatingPoint && system.operatingPoint.solved && system.operatingPoint.flowM3h == null);
+    var text = (opNullScalar48 ? '' : dsp(result.flowM3h, 'm³/h', 1) + ' · ') + result.fluid.fluidId + ' ' +
       fmtScenarioVal(toDisplayValue(result.fluid.temperatureC, '°C')) + ' ' + dispUnitFor('°C') +
       ' · ΣΔp ' + dsp(result.totalPressureDropPa / 1000, 'kPa', 2) + ' over ' + result.computedCount +
       ' pipe(s)' + (velocities.length ? ' · v ' + simFmt(toDisplayValue(Math.min.apply(null, velocities), 'm/s'), 2) + '–' +

@@ -993,6 +993,34 @@ filed here — they are the calculation layer Phase 5 builds on.)
 - Test locks: §135 P60-01..06, DOM solve-network-label execution
   (25 checks). Commit: this commit.
 
+### QA48 — Ultra QA round-4 fixes (1 HIGH, 1 MEDIUM, 1 LOW)
+- HIGH: depicted ('points') pump curves still failed
+  `computeNetwork` whenever dH=0 lay outside the branch's
+  evaluable head range (short pipes with loss(maxQ) < H(maxQ),
+  parallel depicted, series depicted, classic parallel
+  parametric + HX trunk): tree-branch `walkHeads` substituted
+  dh=0 on unevaluable laws, the flat retry anchored at Hz20=0,
+  and Newton fell into a shutoff-boundary basin (pump flows ->0,
+  steps exploding to ~1.5e6 Pa). Fix: branch pump-domain
+  clamping at every nodal entry point (inversion AND all
+  warm-start walks/seeds) + multi-start Newton (tree-walk
+  clamped / all-branch clamped / mid-domain pump-seeded / flat,
+  band-filtered) + bracketed bisection-secant fallback for
+  single-unknown circuits. Infeasible ranges (no root inside
+  the curves) refuse honestly as non-convergence — the false
+  "pump has no head at |Q|=0" diagnosis is gone.
+- MEDIUM: pure-ring datum element stored its suction face
+  (pinned 0 Pa) while every other element stores its downstream
+  face. The datum now stores its downstream (flow-exit) face —
+  discharge face for Q>0 — making the Formula F22 guarantee
+  unconditional. Junction datums in branched circuits unchanged.
+- LOW: multi-loop solve headline led with the unused manual
+  slider flow (`pipe.flowM3h` is only overwritten for
+  single-circuit solves). The scalar token is omitted when the
+  solved operating point has null scalar Q; per-pump flows in
+  the operating-point segment carry the information.
+- Test locks: §136 P61-01..08, DOM headline check (28 checks).
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports
