@@ -584,6 +584,26 @@ filed here — they are the calculation layer Phase 5 builds on.)
   per-circuit editing UI + scheduler = C3).
 - Test locks: §113 P38-01..08. Commit: this commit.
 
+### QA25 — Gemini bot review of PR #54 (CHANGES REQUESTED) follow-ups
+- M1 (refuted as stated, hardened): multi-circuit heads are null
+  in both fluid orders (`singleLoop` requires exactly one
+  circuit); loop heads now divide by the circuit's recorded rhoG
+  instead of the mutable shared ctx.
+- M2 (fixed): invalid `params.circuits` values hard-refuse by
+  circuit name in `computeSystem` too; legacy fallback is only
+  for solver/topology failures.
+- M3 (refuted as stated, hardened): unpiped spares (valve/pump/
+  self-loop/floating/dangling variants probed) never formed
+  components; routing now counts only ≥2-node components and
+  the readout filters zero-branch summaries.
+- L4/L5/L6 (fixed): negative circuit keys warn; fluidId override
+  clears inherited glycolVolPct; explicit flowM3h/fluidId
+  validated per circuit. L7: internal `_fields` stripped before
+  `computeConnections`; dup-id cross-fluid coverage added.
+  (Global `defDia` is not dead — `zeroFlowRecord` fallback.)
+- Assumptions A51 records C2 multi-circuit semantics.
+- Test locks: §114 P39-01..07. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

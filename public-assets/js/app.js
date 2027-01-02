@@ -517,9 +517,10 @@
     } else if (system.branchFlowsM3h) {
       text += ' · parallel branches: ' + system.branchFlowsM3h.map(function (f) { return dsp(f, 'm³/h', 2); }).join(' / ');
     }
-    if (system.circuitSummaries && system.circuitSummaries.length > 1) {
+    var loopSummariesC2 = (system.circuitSummaries || []).filter(function (cs) { return cs.branchCount > 0; });
+    if (loopSummariesC2.length > 1) {
       /* Stage C2: per-loop readout (no per-circuit editing UI until C3). */
-      text += ' · loops: ' + system.circuitSummaries.map(function (cs, csi) {
+      text += ' · loops: ' + loopSummariesC2.map(function (cs, csi) {
         var fl = cs.pumps && cs.pumps.length ? cs.pumps.map(function (u) {
           return Number.isFinite(cs.pumpFlows[u]) ? u + ' ' + dsp(cs.pumpFlows[u], 'm³/h', 2) : u + ' —';
         }).join(', ') : 'no pump';

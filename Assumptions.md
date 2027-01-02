@@ -1186,3 +1186,14 @@ co-simulation is an explicit stretch goal only if justified by
 use. Breakdown prediction must never be presented as the
 simulator's raw output: predicted life = duty × named life model,
 with the model cited (Formula.md/Assumptions.md same-commit rule).
+
+## A51. Multi-circuit drawings — per-circuit fluids and boundaries (Stage C2)
+
+Each disconnected pipe component is its own circuit (D1) and is
+simulated in the same solve with its own fluid state and boundary
+(`params.circuits` overrides in `computeNetwork`; per-circuit
+editing UI arrives in Stage C3). Geometry scale
+(`scaleMmPerUnit`, hence pipe lengths) remains drawing-global. A
+per-circuit `fluidId` override away from the drawing fluid clears
+any inherited glycol concentration. Unpiped spare elements are not
+circuits and never affect routing or readouts.

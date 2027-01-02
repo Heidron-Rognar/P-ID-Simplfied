@@ -1150,7 +1150,7 @@
       else Object.keys(raw).forEach(function (k) { var nn = parseInt(k, 10); if (Number.isFinite(nn) && String(nn) === k && raw[k] && typeof raw[k] === 'object') circOverridesC2[nn] = raw[k]; });
     })();
     Object.keys(circOverridesC2).forEach(function (k) {
-      if (+k >= bg.components.length) warnings.push('params.circuits[' + k + '] ignored — drawing has ' + bg.components.length + ' circuit(s).');
+      if (+k < 0 || +k >= bg.components.length) warnings.push('params.circuits[' + k + '] ignored — drawing has ' + bg.components.length + ' circuit(s).');
     });
     function circuitParamsOf(ci) {
       var out = {};
@@ -1159,6 +1159,16 @@
       ['fluidId', 'temperatureC', 'glycolVolPct', 'pressurePa', 'flowM3h', 'roughnessMm', 'minorK', 'bendK', 'defaultDiameterMm'].forEach(function (k) {
         if (ov[k] !== undefined) out[k] = ov[k];
       });
+      if (ov.fluidId !== undefined && (typeof ov.fluidId !== 'string' || ov.fluidId.trim() === '')) {
+        return { error: 'circuit ' + (ci + 1) + ': fluidId must be a non-empty string.' };
+      }
+      /* A fluidId override away from the drawing fluid must not inherit its glycol concentration. */
+      if (ov.fluidId !== undefined && ov.glycolVolPct === undefined && ov.fluidId !== params.fluidId) delete out.glycolVolPct;
+      if (ov.flowM3h !== undefined) {
+        var fvC2 = strictNum(ov.flowM3h);
+        if (!Number.isFinite(fvC2) || fvC2 <= 0) return { error: 'circuit ' + (ci + 1) + ': flowM3h must be a finite number > 0.' };
+        out.flowM3h = fvC2;
+      }
       var minorKC = out.minorK == null ? 0 : strictNum(out.minorK);
       if (!Number.isFinite(minorKC) || minorKC < 0) return { error: 'circuit ' + (ci + 1) + ': minorK (stated ΣK) must be a finite number ≥ 0.' };
       var bendKC = out.bendK == null ? 0 : strictNum(out.bendK);
@@ -1765,7 +1775,7 @@
         var ppG = {};
         if (+gk >= 0 && circuitRecords[+gk]) {
           var pcG = circuitRecords[+gk].params;
-          Object.keys(pcG).forEach(function (k) { ppG[k] = pcG[k]; });
+          Object.keys(pcG).forEach(function (k) { if (k.charAt(0) !== '_') ppG[k] = pcG[k]; }); /* internal _minorK/_bendK/_roughness/_defDia never leak */
           ppG.flowM3h = Number.isFinite(safeNum(pcG.flowM3h)) && safeNum(pcG.flowM3h) > 0 ? safeNum(pcG.flowM3h) : p2.flowM3h;
         } else {
           Object.keys(pBase).forEach(function (k) { ppG[k] = pBase[k]; });
@@ -1785,7 +1795,7 @@
         if (graphEdgeItemIdx[idx] && absFlowByIndex[idx] === 0) return zeroFlowRecord(item);
         var pp = {};
         var pcIt = itemCircuitIdx[idx] != null && circuitRecords[itemCircuitIdx[idx]] ? circuitRecords[itemCircuitIdx[idx]].params : pBase;
-        Object.keys(pcIt).forEach(function (k) { pp[k] = pcIt[k]; });
+        Object.keys(pcIt).forEach(function (k) { if (k.charAt(0) !== '_') pp[k] = pcIt[k]; });
         pp.flowM3h = absFlowByIndex[idx] != null && absFlowByIndex[idx] > 0 ? absFlowByIndex[idx]
           : (Number.isFinite(safeNum(pcIt.flowM3h)) && safeNum(pcIt.flowM3h) > 0 ? safeNum(pcIt.flowM3h) : p2.flowM3h);
         pp.flowByConnection = null;
@@ -1992,6 +2002,8 @@
     }
     var totals = { pipeDpPa: totalDp, componentDpPa: compDpTotal,
       pumpRisePa: pumpRiseTotal, netPa: netPa };
+    /* C2 review (M1): loop heads divide by the single circuit's RECORDED rhoG, never the mutable shared ctx — order-independent by construction (multi-circuit heads are null anyway). */
+    var loopRhoG51 = singleLoop && circuitRecords[0] && circuitRecords[0].props ? circuitRecords[0].props.densityKgM3 * EQUIP.G : ctx.rhoG;
     var opPumps = pumpUidsW;
     var operatingPoint = {
       solved: opPumps.length > 0, topology: 'network', case: null,
@@ -2000,8 +2012,8 @@
       flowM3h: opPumps.length === 1 ? pumpFlowsW[opPumps[0]] : null,
       totalFlowM3h: opPumps.length === 1 ? pumpFlowsW[opPumps[0]] : null,
       branchFlowsM3h: null,
-      headM: headMOk ? loopSgn * pumpRiseTotal / ctx.rhoG : null,
-      systemHeadM: headMOk ? (totalDp + compDpTotal) / ctx.rhoG : null,
+      headM: headMOk ? loopSgn * pumpRiseTotal / loopRhoG51 : null,
+      systemHeadM: headMOk ? (totalDp + compDpTotal) / loopRhoG51 : null,
       reason: opPumps.length ? null : 'no pump in the network — flows are set by the stated injections/boundary, there is no pump operating point to solve'
     };
     var circuitSummaries = circuits.map(function (cc, cci) {
@@ -2072,11 +2084,12 @@
      * back with a warning (hard error only when injections stated). */
     var injSupplied20 = !params.solveOperatingPoint && params.injections && typeof params.injections === 'object' &&
       Object.keys(params.injections).some(function (k) { return params.injections[k] !== 0; });
-    var multiCircuitC2 = buildNetworkGraph(items, elements).components.length > 1;
+    /* Only components with pipes (≥2 nodes) count as circuits for routing — unpiped spares never trigger phantom loops (A51). */
+    var multiCircuitC2 = buildNetworkGraph(items, elements).components.filter(function (c) { return c.length >= 2; }).length > 1;
     var multiNetWarnC2 = null;
     if (injSupplied20 || multiCircuitC2 ||
         (!params.solveOperatingPoint && topo.unsupportedReason && topo.hasBranching && !topo.kind &&
-          topo.unsupportedReason.indexOf('junction element') !== 0 && !multiCircuitC2)) {
+          topo.unsupportedReason.indexOf('junction element') !== 0)) {
       var net1b = computeNetwork(items, elements, params);
       if (net1b.ok) {
         var issues1b = (EQUIP && EQUIP.systemIssues) ? EQUIP.systemIssues(elements, items) : [];
@@ -2094,6 +2107,10 @@
         /* QA20-07: stated injections are an explicit network boundary — a failed nodal solve must surface, never silently degrade to legacy pattern flows with misleading totals. */
         return { ok: false, error: net1b.error || 'network solve failed', pipe: manual.pipe, components: [],
           warnings: [(net1b.error || 'network solve failed') + ' — stated injections cannot be satisfied by the network solver; refusing silent fallback to pattern flows.'],
+          operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
+      } else if (net1b.error && /^circuit \d+/.test(net1b.error)) {
+        /* C2 review (M2): invalid explicitly stated per-circuit params refuse by circuit name in computeSystem too — legacy fallback is only for solver/topology failures, never for stated-parameter refusals. */
+        return { ok: false, error: net1b.error, pipe: manual.pipe, components: [], warnings: [net1b.error],
           operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
       } else if (multiCircuitC2) {
         multiNetWarnC2 = 'multi-circuit nodal solve failed (' + (net1b.error || 'network solve failed') + ') — falling back to legacy single-circuit handling; other circuits are not solved.';
