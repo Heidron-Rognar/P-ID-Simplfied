@@ -724,6 +724,21 @@ filed here — they are the calculation layer Phase 5 builds on.)
   absent-valued like sibling overrides.
 - Test locks: §122 P47-01..07. Commit: this commit.
 
+### QA34 — Bot CHANGES REQUESTED on 44d8157 (Mediums + Low)
+- **Medium-1 (fixed):** the QA33 sanitized manual placeholder
+  no longer feeds fabricated defaults into the legacy fallback:
+  provenance is tracked (`usedSanManualC2`) and a non-paramError
+  nodal failure then refuses with the original manual error.
+- **Medium-2 (refuted as stated, hardened):** the stated repro
+  aborts the whole solve ok:false (pump-less no-boundary sets
+  compErr) and unpiped spares are not graph components, so
+  `circuits[0].index !== 0` with ok:true is unreachable today;
+  `pipe.fluid` now keys by `circuits[0].index` anyway (QA28
+  parity), locked on the reachable spare variant.
+- **Low (fixed):** explicit-null per-circuit `flowM3h`/
+  `pressurePa` inherit the drawing-global values.
+- Test locks: §123 P48-01..03. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

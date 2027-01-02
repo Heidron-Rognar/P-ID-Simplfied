@@ -1194,11 +1194,11 @@
       }
       /* A fluidId override away from the drawing fluid must not inherit its glycol concentration. */
       if (ov.fluidId !== undefined && ov.glycolVolPct === undefined && ov.fluidId !== params.fluidId) delete out.glycolVolPct;
-      if (ov.flowM3h !== undefined) {
+      if (ov.flowM3h != null) {
         var fvC2 = strictNum(ov.flowM3h);
         if (!Number.isFinite(fvC2) || fvC2 <= 0) return { error: 'circuit ' + (ci + 1) + ': flowM3h must be a finite number > 0.' };
         out.flowM3h = fvC2;
-      }
+      } else if (ov.flowM3h === null) out.flowM3h = params.flowM3h; /* QA34: explicit null inherits the drawing-global value, like sibling overrides */
       /* QA32 (C2-04): an explicitly stated per-circuit pressurePa must be
        * usable — a non-positive/non-finite value previously fell silently
        * back to the fluids layer's default pressure. */
@@ -1206,7 +1206,7 @@
         var ppC2v = strictNum(ov.pressurePa);
         if (!Number.isFinite(ppC2v) || ppC2v <= 0) return { error: 'circuit ' + (ci + 1) + ': pressurePa must be a finite number > 0.' };
         out.pressurePa = ppC2v;
-      }
+      } else if (ov.pressurePa === null) out.pressurePa = params.pressurePa; /* QA34: explicit null inherits the drawing-global value */
       var minorKC = out.minorK == null ? 0 : strictNum(out.minorK);
       if (!Number.isFinite(minorKC) || minorKC < 0) return { error: 'circuit ' + (ci + 1) + ': minorK (stated ΣK) must be a finite number ≥ 0.' };
       var bendKC = out.bendK == null ? 0 : strictNum(out.bendK);
@@ -1897,8 +1897,9 @@
     });
     var velByIndexR = pipeResults.map(function (r) { return r.skipped ? null : r.velocityMps; });
     var fluidRepC2 = props;
-    if (circuitRecords.length && circuitRecords[0] && circuitRecords[0].props && circuitRecords[0].props.ok &&
-        (circuits.length === 1 || !props.ok)) fluidRepC2 = circuitRecords[0].props; /* QA32 (C2-03): single-circuit pipe.fluid is that circuit's fluid; invalid global defers to the first circuit */
+    var firstSolvedRecC2 = circuits.length ? circuitRecords[circuits[0].index] : null; /* QA34: recorded index, QA28 parity */
+    if (firstSolvedRecC2 && firstSolvedRecC2.props && firstSolvedRecC2.props.ok &&
+        (circuits.length === 1 || !props.ok)) fluidRepC2 = firstSolvedRecC2.props; /* QA32 (C2-03): single-circuit pipe.fluid is that circuit's fluid; invalid global defers to the first solved circuit */
     var pipe = { ok: true, fluid: fluidRepC2, flowM3h: p2.flowM3h, results: pipeResults,
       totalPressureDropPa: totalDp, computedCount: computedCount, warnings: pipeWarningsF };
 
@@ -2153,6 +2154,7 @@
       if (!(manualFlow > 0)) manualFlow = 1;
     }
     var manual = evaluateAtFlow(items, elements, params, manualFlow);
+    var origManualC2 = manual, usedSanManualC2 = false; /* QA34: sanitized placeholder provenance */
     if (!manual.ok && params.circuits && typeof params.circuits === 'object' && Object.keys(params.circuits).length > 0 &&
         buildNetworkGraph(items, elements).components.filter(function (c) { return c.length >= 2; }).length > 1) {
       /* QA33 (C2-03 parity in computeSystem): the legacy manual evaluation
@@ -2171,7 +2173,7 @@
         pressurePa: pSan2.pressurePa != null ? strictNum(pSan2.pressurePa) : undefined });
       if (!propsSan2.ok) { pSan2.fluidId = 'water'; pSan2.temperatureC = 20; delete pSan2.glycolVolPct; delete pSan2.pressurePa; }
       var manualSan2 = evaluateAtFlow(items, elements, pSan2, manualFlow);
-      if (manualSan2.ok) manual = manualSan2;
+      if (manualSan2.ok) { manual = manualSan2; usedSanManualC2 = true; }
     }
     if (!manual.ok) {
       return { ok: false, error: manual.error, pipe: manual.pipe, components: [], warnings: [], operatingPoint: null };
@@ -2228,6 +2230,14 @@
           operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
       } else if (multiCircuitC2) {
         multiNetWarnC2 = 'multi-circuit nodal solve failed (' + (net1b.error || 'network solve failed') + ') — falling back to legacy single-circuit handling; other circuits are not solved.';
+        /* QA34: if the manual placeholder only succeeded on SANITIZED
+         * defaults, the legacy fallback would report fabricated numbers —
+         * refuse with the original manual error instead. */
+        if (usedSanManualC2) {
+          return { ok: false, error: origManualC2.error || 'drawing-global parameters are invalid', pipe: origManualC2.pipe, components: [],
+            warnings: [multiNetWarnC2, origManualC2.error].filter(Boolean),
+            operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
+        }
       }
     }
     var density = manual.pipe.fluid.densityKgM3;
