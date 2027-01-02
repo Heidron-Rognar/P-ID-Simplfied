@@ -1,0 +1,65 @@
+name: Gemini QA Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Open pull request number to review"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: gemini-qa-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qa-review:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run logic test suite
+        id: tests
+        shell: bash
+        run: |
+          set +e
+          node tests/test-logic.js > /tmp/qa-tests.log 2>&1
+          status=$?
+          echo "exit_code=$status" >> "$GITHUB_OUTPUT"
+          cat /tmp/qa-tests.log
+          exit 0
+
+      - name: Install Gemini SDK for QA runner
+        run: npm install --no-save --no-package-lock --prefix /tmp/gemini-qa-deps @google/genai@^2.4.0
+
+      - name: Run Gemini QA review and post PR comment
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          TEST_EXIT_CODE: ${{ steps.tests.outputs.exit_code }}
+          TEST_LOG_PATH: /tmp/qa-tests.log
+          REPO_ROOT: ${{ github.workspace }}
+        run: |
+          cp tools/gemini-qa-review.mjs /tmp/gemini-qa-deps/gemini-qa-review.mjs
+          node /tmp/gemini-qa-deps/gemini-qa-review.mjs
