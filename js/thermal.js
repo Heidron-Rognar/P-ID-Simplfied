@@ -123,6 +123,7 @@
     var supplyFlow = null, supplyReason = null, massFlow = null, impliedW = null, feasible = null, feasReason = null;
     var Wsat = S.ok ? S.humidityRatioKgKg : null;
     if (!S.ok) warnings.push('Supply feasibility not checked: ' + S.error);
+    if (!(dT > 0) && !S.ok) feasReason = 'Supply feasibility not checked: ' + S.error;
     if (!(dT > 0)) supplyReason = 'Supply airflow undefined: supply-air temperature must be below room temperature (ΔT = ' + dT.toFixed(2) + ' K).';
     else if (!(spaceSens > 0)) supplyReason = 'Supply airflow undefined: space sensible load is not positive (' + Math.round(spaceSens) + ' W).';
     else {

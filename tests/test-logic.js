@@ -8913,6 +8913,10 @@ var nsR145 = THERMAL145.roomLoads(base145(101325, { temperatureC: 24, relativeHu
 var nsH145 = THERMAL145.roomLoads(Object.assign(base145(101325, { temperatureC: 24, relativeHumidity: 0.5, airflowM3h: 0 }, { sensibleW: 5000, latentW: 0 }), { supply: { temperatureC: -150 } }));
 ok(nsH145.ok && nsH145.supply.feasible === null && /Supply feasibility not checked/.test(nsH145.supply.feasibilityReason || '') && nsR145.ok,
   'supply state unavailable with no other violation keeps a feasibility reason (QA61) (P70-27)');
+/* QA62: ΔT <= 0 with an unavailable supply state keeps the feasibility reason */
+var dtS145 = THERMAL145.roomLoads(Object.assign(base145(101325), { supply: { temperatureC: 200 } }));
+ok(dtS145.ok && /Supply feasibility not checked/.test(dtS145.supply.feasibilityReason || '') && /below room/.test(dtS145.supply.reason || ''),
+  'ΔT<=0 with unavailable supply state: feasibilityReason and ΔT reason both present (QA62) (P70-28)');
 /* QA60: concurrent infeasibilities are all reported, not masked */
 var multi145 = THERMAL145.roomLoads(base145(101325, { temperatureC: 35, relativeHumidity: 0.4, airflowM3h: 500 }, { sensibleW: 1000, latentW: 5000 }));
 ok(multi145.ok && multi145.supply.feasible === false && multi145.warnings.some(function (w) { return /exceeds the supply dry-air/.test(w); }) &&

@@ -210,6 +210,11 @@ the decision prompt, 2027-01-02).
 - **Hidden air constants.** Violates the PsychroLib pressure-explicit
   rule if ρ/cp are hard-coded; the build must route all air
   properties through `airProperties`.
+- **Cooling-only coil with drier outdoor air (QA61 review note).** If the
+  mixed entering air is drier than the space supply state, a cooling-only
+  coil cannot deliver the space moisture balance without humidification.
+  D1 flags the supply state and reports a negative coil latent load; D2
+  must refuse or flag this explicitly for cooling-only coils.
 - **Latent-load modelling.** Coil latent split depends on the
   surface/dew-point assumption; must be an explicit A-entry with a
   VERIFY note, not a silent constant.

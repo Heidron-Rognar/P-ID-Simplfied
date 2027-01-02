@@ -794,7 +794,9 @@ Defined only for $T_r > T_{supply}$ and $Q_{s,int} > 0$; otherwise null with a n
 not exceed the supply dry-air mass flow, $\dot m_{da,o} \le \dot m_{da}$
 (otherwise the return-air flow $\dot m_{da,ret} = \dot m_{da} - \dot m_{da,o}$
 is negative). This is a separate infeasibility flag; the enthalpy identity
-alone does not catch it.
+alone does not catch it. The comparison carries a relative rounding
+tolerance of 1e-9 (`MASS_TOL`), so the exact 100 %-outdoor-air boundary
+is not flagged.
 
 **Supply feasibility (QA58).** The supply state is set by an enthalpy
 balance over the space, $h_s = h_r - (Q_{s,int}+Q_{l,int})/\dot m_{da}$,
@@ -802,8 +804,10 @@ and the implied supply humidity ratio at $T_{supply}$ is
 $W_s = (h_s/1000 - 1.006\,T_{supply})/(2501 + 1.86\,T_{supply})$ [kg/kg].
 The case is **infeasible** (flag + named warning) if $W_s < 0$,
 $W_s > W_{sat}(T_{supply}, P)$, or the over-ventilation check above fails.
-If the supply state cannot be evaluated at all, the feasibility check is
-not run and a named warning says so. Infeasible results keep their numbers
+If the supply state cannot be evaluated, the saturation check is not run
+and a named warning says so (feasible: null). The over-ventilation and
+negative-W checks still run, since they do not depend on the saturation
+state; any active violation sets feasible: false. Infeasible results keep their numbers
 with `feasible: false`; they are never presented as deliverable.
 
 **Goldens (independent, Python from the published ASHRAE 2017 Ch.1
