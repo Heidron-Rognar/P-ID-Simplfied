@@ -673,6 +673,7 @@
       editor.setSimFlow(true, simVelocities);
       readout.textContent = system.error || (result && result.error) || 'Simulation failed.'; /* QA38 (audit F2): computeSystem refusals carry system.error; pipe may be a sanitized-manual placeholder with no error */
       readout.classList.add('sim-error');
+      refreshCircuitPickerC3(null, items, simElements); /* QA41 (audit): picker/scope/registrations track current topology even when the solve refuses — summaries are absent on failure, components fallback supplies them; a vanished selected index snaps scope back to global so the user can always recover by editing the surviving loop */
       return;
     }
     readout.classList.remove('sim-error');

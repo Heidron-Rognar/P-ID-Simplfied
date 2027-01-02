@@ -849,6 +849,19 @@ filed here — they are the calculation layer Phase 5 builds on.)
   `#sim-glycol` immediately.
 - Test locks: §129 P54-01..02. Commit: this commit.
 
+### QA41 — Refusal-path picker deadlock (conditional pass on c5e021a)
+- On `system.ok === false`, `refreshLiveSimNow` returned before
+  `refreshCircuitPickerC3`, leaving `#sim-circuit` listing a
+  deleted loop and `simScopeC2` trapped on a phantom index —
+  edits then wrote to a nonexistent circuit with no recovery
+  path. The refusal branch now refreshes the picker from piped
+  components (`refreshCircuitPickerC3(null, items, simElements)`)
+  before returning: options track topology, a vanished selected
+  index snaps scope to global, and registrations stay current
+  during error states (also covers Live-Sim-on into an already
+  refusing drawing).
+- Test locks: §130 P55-01. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

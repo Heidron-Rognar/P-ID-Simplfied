@@ -186,7 +186,8 @@ registry gains per-circuit parameter groups (see §5 C3).
   signature-first remap, refusal snap-back, sub-zero domains,
   glycol-badge scoping + adapter circuit-prop purge. Conditional
   pass follow-ups QA40 (§129 P54): remap-time registry sync +
-  seed-echo suppression + fluid-handler repaint.
+  seed-echo suppression + fluid-handler repaint. QA41 (§130 P55):
+  picker refreshes from components on the refusal path too.
 
 ## 5. Non-goals (explicit)
 
