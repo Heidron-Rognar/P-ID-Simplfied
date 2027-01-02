@@ -646,6 +646,15 @@ filed here — they are the calculation layer Phase 5 builds on.)
   position (latent until a component could be skipped).
 - Test locks: §117 P42-01..03. Commit: this commit.
 
+### QA29 — Bot PASS-WITH-NOTES follow-ups on 3476810
+- `loopRhoG51` keys `circuitRecords` by `circuits[0].index`.
+- Single-circuit SYS D5 warning triggers on any stated
+  `params.circuits` key, explicit `undefined` included
+  (parity with computeNetwork awareness).
+- `pBase` strips `circuits` at construction (all reporting
+  copy paths covered).
+- Test locks: §118 P43-01..03. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

@@ -1745,7 +1745,7 @@
       });
     });
     var pBase = {};
-    Object.keys(params).forEach(function (k) { pBase[k] = params[k]; });
+    Object.keys(params).forEach(function (k) { if (k !== 'circuits') pBase[k] = params[k]; }); /* QA29: circuits stripped once at the source for all reporting copies */
     var p2 = {};
     Object.keys(pBase).forEach(function (k) { p2[k] = pBase[k]; });
     p2.flowM3h = Number.isFinite(flowM3h) && flowM3h > 0 ? flowM3h : 1;
@@ -2020,7 +2020,7 @@
     var totals = { pipeDpPa: totalDp, componentDpPa: compDpTotal,
       pumpRisePa: pumpRiseTotal, netPa: netPa };
     /* C2 review (M1): loop heads divide by the single circuit's RECORDED rhoG, never the mutable shared ctx — order-independent by construction (multi-circuit heads are null anyway). */
-    var loopRhoG51 = singleLoop && circuitRecords[0] && circuitRecords[0].props ? circuitRecords[0].props.densityKgM3 * EQUIP.G : ctx.rhoG;
+    var loopRhoG51 = singleLoop && circuits[0] && circuitRecords[circuits[0].index] && circuitRecords[circuits[0].index].props ? circuitRecords[circuits[0].index].props.densityKgM3 * EQUIP.G : ctx.rhoG; /* QA29: recorded index, parity with QA28 */
     var opPumps = pumpUidsW;
     var operatingPoint = {
       solved: opPumps.length > 0, topology: 'network', case: null,
@@ -2111,7 +2111,7 @@
      * apply circuit 0's override and warns on out-of-range keys). */
     var circuitsIgnoredC2 = null;
     if (!multiCircuitC2 && params.circuits && typeof params.circuits === 'object' &&
-        Object.keys(params.circuits).some(function (k) { return params.circuits[k] !== undefined; })) { /* QA27: any stated entry counts, malformed included */
+        Object.keys(params.circuits).length > 0) { /* QA27/QA29: any stated key counts (explicit undefined included), matching computeNetwork's ignored-warning awareness */
       circuitsIgnoredC2 = 'params.circuits overrides are not applied on this single-circuit drawing (D5 legacy scoping) — the drawing-global fluid/boundary parameters are used; use computeNetwork or a multi-circuit drawing for per-circuit overrides (per-circuit editing UI arrives in Stage C3).';
     }
     if (injSupplied20 || multiCircuitC2 ||
