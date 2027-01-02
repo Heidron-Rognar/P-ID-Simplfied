@@ -1063,6 +1063,26 @@ filed here — they are the calculation layer Phase 5 builds on.)
   booster / primary-secondary / mixed topologies report null.
 - Test locks: §138 P63-01..04. Commit: this commit.
 
+### QA51 — Ultra QA round-7 fixes (1 HIGH, 1 MEDIUM/LOW, 1 LOW-doc)
+- HIGH: clean-bank total still misreported on 2-junction
+  trunk-booster (third path all-pump: exact 2x sum) and opposing
+  pumps (fighting magnitudes summed, 82.9x net HX flow) — the
+  QA50 test sorted the junction pair and ignored direction and
+  branch passivity. Fix: clean49 additionally requires all pump
+  branches to carry flow in the same directed sense along the
+  pair (branch-record signed flows) AND at least one non-pump
+  return/load branch joining the pair; otherwise total is null.
+- MEDIUM/LOW: reported totals.pumpRisePa / summary pumpRisePa
+  was the raw traversal-signed sum (269 kPa vs 367.6 kPa losses
+  on the booster fixture; ~0 on opposing pumps) beside unsigned
+  loss sums. Reported pumpRisePa is now the unsigned sum; the
+  signed sum is kept internally for single-loop netPa/headM.
+- LOW (doc): rated-dp Δp scaling does not rescale by rho/SG on
+  fluid change — the water-rated (SG≈1.0) basis is now documented
+  in Formula.md F7, Assumptions.md A13b, and at the
+  equipment.js site (behaviour unchanged, locked).
+- Test locks: §139 P64-01..05. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

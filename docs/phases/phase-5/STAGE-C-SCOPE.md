@@ -223,7 +223,12 @@ registry gains per-circuit parameter groups (see §5 C3).
   decisive, orientation-independent); totalFlowM3h defined only
   for clean parallel banks (per-branch representatives) — booster
   and mixed series-parallel topologies report null instead of a
-  double-counted sum.
+  double-counted sum. QA51 (§139 P64, Ultra QA round 7): the
+  clean-bank total additionally requires same-directed-sense pump
+  branches and a non-pump return path between the pair (trunk
+  booster / opposing-pump banks report null); reported pumpRisePa
+  is the unsigned sum (signed kept for loop balances); rated-dp
+  water-density basis documented (F7/A13b).
 
 ## 5. Non-goals (explicit)
 

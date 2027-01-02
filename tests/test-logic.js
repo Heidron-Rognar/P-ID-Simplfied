@@ -4779,9 +4779,9 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v38/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v39/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v3/.test(idx70) &&
-  /js\/sim\.js\?v=20270101-p5-v38/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v9/.test(idx70) &&
+  /js\/sim\.js\?v=20270101-p5-v39/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v9/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
   !/parseFloat\(row\.querySelector/.test(appSrc70),
@@ -5560,7 +5560,7 @@ ok(/window\.PID_FLUIDS\.elevationFromPressurePa\(kpa \* 1000\)/.test(appSrc82) &
   /reflectPressureMirror\('pressureKpa'/.test(appSrc82) &&
   /function strictInputVal\(el\)/.test(appSrc82),
   'listeners keep Pressure <-> Elevation mirrors consistent via ISA helpers; strict parse (P7-09 lock)');
-ok(/js\/app\.js\?v=20270101-p5-v38/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
+ok(/js\/app\.js\?v=20270101-p5-v39/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
   idx82.indexOf('101.325 kPa by default') >= 0,
   'app cache tag bumped for the new widgets; readout documents the sea-level default (P7-10 lock)');
 
@@ -5768,8 +5768,8 @@ ok(/constraints: \{ min: 10, max: 2000 \}/.test(appSrc85) &&
   idx85.indexOf('id="sim-pressure" min="10" max="2000"') >= 0 &&
   FLUIDS.elevationFromPressurePa(2000000).ok === false,
   'loop-pressure cap is 2000 kPa (widget, registry, ranges); pressurized loops have no ISA elevation mirror (P10-05)');
-ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v38') >= 0 &&
-  idx85.indexOf('js/sim.js?v=20270101-p5-v38') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
+ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v39') >= 0 &&
+  idx85.indexOf('js/sim.js?v=20270101-p5-v39') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
   idx85.indexOf('js/fluids.js?v=20270101-p5-v8') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v9') === -1 &&
   idx85.indexOf('js/sim.js?v=20270101-p5-v4') === -1 && idx85.indexOf('js/sim.js?v=20270101-p5-v2"') === -1 && /* quoted: the v20 tag must not trip the v2 guard by prefix */ idx85.indexOf('js/sim.js?v=20270101-p5-v1"') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
   'cache tags follow content for fluids/app/sim/psychrolib (P10-04)');
@@ -5862,8 +5862,8 @@ var dead86 = FLUIDS.properties('water', { temperatureC: 212, pressurePa: 2000000
 ok(dead86.ok === false && /0\.5 K from 212 °C/.test(dead86.error) &&
   FLUIDS.properties('water', { temperatureC: 150 }).ok === false,
   'above-table-range error explains the saturation deadband when pressure is stated (P11-06)');
-ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v38') >= 0 &&
-  idx86.indexOf('js/sim.js?v=20270101-p5-v38') >= 0,
+ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v39') >= 0 &&
+  idx86.indexOf('js/sim.js?v=20270101-p5-v39') >= 0,
   'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
 
@@ -5966,7 +5966,7 @@ ok(appSrc88.indexOf("'r134a'") >= 0 && appSrc88.indexOf("'r507a'") >= 0 &&
   idx88.indexOf('value="refrigerant"') === -1 &&
   (fluidsSrc88.match(/fluid\.coolpropName/g) || []).length >= 4,
   'UI offers the registered refrigerants grouped; generic refrigerant option retired (P13-06)');
-ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx88.indexOf('js/app.js?v=20270101-p5-v38') >= 0,
+ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx88.indexOf('js/app.js?v=20270101-p5-v39') >= 0,
   'cache tags bumped for slice-4 fluids/app (P13-06)');
 
 /* §89 QA5 audit fixes on PR #48 (2027-01-01): the saturation guard
@@ -6114,7 +6114,7 @@ var idx90 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var css90 = fs70.readFileSync(__dirname + '/../css/style.css', 'utf8');
 ok(idx90.indexOf('id="sim-fluid-note"') >= 0 && appSrc90.indexOf('refreshFluidNote') >= 0 &&
   appSrc90.indexOf('f.warning') >= 0 && css90.indexOf('#sim-fluid-note') >= 0 &&
-  idx90.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx90.indexOf('js/app.js?v=20270101-p5-v38') >= 0 &&
+  idx90.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx90.indexOf('js/app.js?v=20270101-p5-v39') >= 0 &&
   idx90.indexOf('css/style.css?v=20270101-p4-v5') >= 0,
   'warning line wired in UI (note element + refreshFluidNote + CSS); cache tags bumped (P15-06)');
 
@@ -6278,7 +6278,7 @@ ok(graph95m.components.length === 1 && graph95m.graph.edges.length === 5 &&
 var scope95 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx95 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(scope95.indexOf('8831.57') >= 0 && scope95.indexOf('10.6132') >= 0 && scope95.indexOf('CONFIRMED') >= 0 &&
-  idx95.indexOf('js/sim.js?v=20270101-p5-v38') >= 0,
+  idx95.indexOf('js/sim.js?v=20270101-p5-v39') >= 0,
   'mesh golden recorded pre-implementation; decisions D1-D5 confirmed; sim tag bumped (P20-02)');
 
 /* §96 QA9 stress follow-ups (2027-01-01): Appendix A golden was
@@ -6298,7 +6298,7 @@ ok(simSrc96.indexOf('focusEdgeCount') >= 0 && simSrc96.indexOf('pathEdgeSet') >=
   simSrc96.indexOf('pathEdges.length > compEdges()') === -1 && simSrc96.indexOf('pathEdges.indexOf') === -1,
   'walkFrom hoisted: edge count once + Set membership, no per-step rescans (P21-02)');
 var idx96 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx96.indexOf('js/sim.js?v=20270101-p5-v38') >= 0,
+ok(idx96.indexOf('js/sim.js?v=20270101-p5-v39') >= 0,
   'sim cache tag bumped for QA9-01 (P21-03)');
 
 
@@ -6401,7 +6401,7 @@ ok(guard97.ok && near97(q97(guard97, 'm1'), 10.6102) &&
 
 var idx97 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var scope97 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
-ok(idx97.indexOf('js/sim.js?v=20270101-p5-v38') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
+ok(idx97.indexOf('js/sim.js?v=20270101-p5-v39') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
   scope97.indexOf('Appendix B') >= 0,
   'sim cache tag p5-v3; segment/uneven goldens recorded in scope Appendix B (P22-08)');
 
@@ -6541,7 +6541,7 @@ ok(rev98.ok && (rev98.warnings || []).join(' ').indexOf('opposite the pump disch
 
 var scope98 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx98 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx98.indexOf('js/sim.js?v=20270101-p5-v38') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
+ok(idx98.indexOf('js/sim.js?v=20270101-p5-v39') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
   scope98.indexOf('fixed-flow') >= 0 && scope98.indexOf('QA10') >= 0,
   'sim cache tag p5-v4; scope §7 records PD/netPa/QA10 rules (P23-13)');
 
@@ -6602,7 +6602,7 @@ ok(simSrc99.indexOf('central difference cancelled at a fold') === -1 &&
 var bugs99 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/bugs.md', 'utf8');
 var wf99 = fs70.readFileSync(__dirname + '/../.github/workflows/pr-verification-protocol.yml', 'utf8');
 var idx99 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx99.indexOf('js/sim.js?v=20270101-p5-v38') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
+ok(idx99.indexOf('js/sim.js?v=20270101-p5-v39') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
   bugs99.indexOf('QA11-04') >= 0 && wf99.indexOf('intentional') >= 0,
   'sim tag p5-v6; QA11 registry entries; workflow opened-only trigger documented intentional (QA11-07) (P24-06)');
 
@@ -6734,7 +6734,7 @@ ok(idx100.indexOf('id="sim-glycol" min="0" max="57"') >= 0 &&
   idx100.indexOf('id="sim-temp" min="-50" max="100"') >= 0 &&
   asm100.indexOf('Water only today') === -1 && asm100.indexOf('EG/PG glycol') >= 0 && asm100.indexOf('Water and EG/PG glycol') >= 0 /* QA23 heading */ &&
   fml100.indexOf('contribute constant head') === -1 && fml100.indexOf('contribute NO head') >= 0 &&
-  idx100.indexOf('js/sim.js?v=20270101-p5-v38') >= 0,
+  idx100.indexOf('js/sim.js?v=20270101-p5-v39') >= 0,
   'glycol slider capped at the correlation-safe 57 vol%; temp slider -50..100; A6/A23/A14/A27 + F16 drift corrected; sim tag p5-v6 (QA12) (P25-10)');
 
 var regS100 = reg58();
@@ -6791,7 +6791,7 @@ var smoke102 = fs70.readFileSync(__dirname + '/smoke-wasm.mjs', 'utf8');
 var research102 = fs70.readFileSync(__dirname + '/../Research.md', 'utf8');
 var idx102 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(appSrc102.indexOf("fmtTrimVal(toDisplayValue(10, 'mm'))") >= 0 &&
-  idx102.indexOf('js/app.js?v=20270101-p5-v38') >= 0,
+  idx102.indexOf('js/app.js?v=20270101-p5-v39') >= 0,
   'route-length default display uses the 3dp trim (no unrounded 0.393701 in/unit); app tag p5-v9 (QA13-01) (P27-01)');
 ok(smoke102.indexOf("await import('../js/coolprop.js')") >= 0 &&
   smoke102.indexOf('MODULE_TYPELESS_PACKAGE_JSON') >= 0 &&
@@ -8414,6 +8414,72 @@ ok(xxNet138.ok && xxNet138.operatingPoint.flowM3h === null &&
   Math.abs(xxNet138.operatingPoint.totalFlowM3h - 31.5831) < 0.05 &&
   Math.abs(xxNet138.operatingPoint.pumpFlows.P1 - 15.7915) < 0.05,
   '2 parallel branches x 2 series pumps: total = one representative per pump branch = trunk flow (no 2x double-count) (QA50 HIGH-2) (P63-04)');
+/* §139 Clean-bank direction/passivity conditions, unsigned pump-rise
+ * reporting, rated-dp density basis (QA51, Ultra QA round 7 on QA50):
+ * HIGH the QA50 clean-bank test sorted the junction pair and ignored
+ * flow direction and pump-branch passivity — a trunk booster in the
+ * third 2-junction path still double-counted (exact 2x), and opposing
+ * pumps summed fighting magnitudes (82.9x net HX flow). Fix: all pump
+ * branches must carry flow in the same directed sense along the pair
+ * AND at least one branch joining the pair must be a non-pump
+ * return/load path, else totalFlowM3h is null. MEDIUM/LOW
+ * totals.pumpRisePa was the raw traversal-signed sum (269 kPa vs
+ * 367.6 kPa losses on the booster fixture; ~0 on opposing pumps)
+ * while pipe/component losses are unsigned — reported pumpRisePa is
+ * now the unsigned sum (signed sum kept internally for single-loop
+ * netPa/headM). LOW: the rated-dp water-density (SG≈1) basis with no
+ * rho rescaling on fluid change is now documented (F7/A13b). */
+var par139 = { curveSource: 'parametric', ratedFlowM3h: 25, ratedHeadM: 16 };
+var bst2Els139 = [
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: par139 }, { uid: 'P2', symbolId: 'centrifugal-pump', eng: par139 },
+  { uid: 'P3', symbolId: 'centrifugal-pump', eng: par139 }, { uid: 'HX2', symbolId: 'heat-exchanger' },
+  { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' } ];
+var bst2Items139 = [
+  tEdge12('p1a', 'J2', 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('p1b', 'P1', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('p2a', 'J2', 'out', 'P2', 'suction', 2.5, 'DN50'), tEdge12('p2b', 'P2', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('x1', 'J1', 'out', 'HX2', 'in', 2.5, 'DN50'), tEdge12('x2', 'HX2', 'out', 'P3', 'suction', 2.5, 'DN50'),
+  tEdge12('x3', 'P3', 'discharge', 'J2', 'in', 2.5, 'DN50') ];
+var bst2Net139 = SIM.computeNetwork(bst2Items139, bst2Els139, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(bst2Net139.ok && bst2Net139.operatingPoint.flowM3h === null && bst2Net139.operatingPoint.totalFlowM3h === null &&
+  Math.abs(bst2Net139.totals.pumpRisePa - 501119) < 2 &&
+  Math.abs(bst2Net139.circuitSummaries[0].pumpRisePa - 501119) < 2 &&
+  bst2Net139.totals.netPa === null,
+  '2-junction trunk booster (P3 in series with HX2 in third path): totalFlowM3h null (no 2x double-count); pumpRisePa is the unsigned sum beside null net (QA51 HIGH + MED/LOW) (P64-01)');
+var oppEls139 = [
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: par139 }, { uid: 'P2', symbolId: 'centrifugal-pump', eng: par139 },
+  { uid: 'HX2', symbolId: 'heat-exchanger' }, { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' } ];
+var oppItems139 = [
+  tEdge12('p1a', 'J1', 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('p1b', 'P1', 'discharge', 'J2', 'in', 2.5, 'DN50'),
+  tEdge12('p2a', 'J2', 'out', 'P2', 'suction', 2.5, 'DN50'), tEdge12('p2b', 'P2', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('x1', 'J2', 'out', 'HX2', 'in', 2.5, 'DN50'), tEdge12('x2', 'HX2', 'out', 'J1', 'in', 2.5, 'DN50') ];
+var oppNet139 = SIM.computeNetwork(oppItems139, oppEls139, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(oppNet139.ok && oppNet139.operatingPoint.flowM3h === null && oppNet139.operatingPoint.totalFlowM3h === null &&
+  Math.abs(oppNet139.totals.pumpRisePa - 126774) < 2,
+  'opposing pumps between two junctions: totalFlowM3h null (fighting magnitudes never summed); pumpRisePa unsigned (was ~0 signed) (QA51 HIGH + MED/LOW) (P64-02)');
+var thetaAbsRise139 = 0;
+(thetaNet132.components || []).forEach(function (c139) { if (c139.kind === 'pump' || /^pump/.test(c139.typeId || '')) thetaAbsRise139 += Math.abs(c139.pressureRisePa || 0); });
+ok(thetaNet132.ok && thetaAbsRise139 > 0 && Math.abs(thetaNet132.totals.pumpRisePa - thetaAbsRise139) < 1.0 &&
+  Math.abs(eNet136.operatingPoint.totalFlowM3h - 22.8430) < 0.01,
+  'single-loop theta: reported pumpRisePa equals the unsigned component-rise sum (traversal-independent sign); clean parallel bank total unchanged (QA51 MED/LOW guard) (P64-03)');
+var f7Src139 = fs70.readFileSync(__dirname + '/../Formula.md', 'utf8');
+var a13bSrc139 = fs70.readFileSync(__dirname + '/../Assumptions.md', 'utf8');
+var eqSrc139 = fs70.readFileSync(__dirname + '/../js/equipment.js', 'utf8');
+ok(f7Src139.indexOf('Density assumption (QA51)') >= 0 && f7Src139.indexOf('SG ≈ 1.0') >= 0 &&
+  a13bSrc139.indexOf('A13b — Rated-Δp density basis') >= 0 &&
+  eqSrc139.indexOf('does NOT rescale by rho/SG') >= 0,
+  'rated-dp water-density (SG≈1.0) basis with no rho rescaling on fluid change documented in Formula F7, Assumptions A13b and at the equipment.js site (QA51 LOW) (P64-04)');
+var wrDp139 = SIM.computeSystem(
+  [tEdge12('w1', 'CH1', 'out', 'CH2', 'in', 5, 'DN50')],
+  [{ uid: 'CH1', symbolId: 'chiller', eng: { ratedFlowM3h: 50, ratedDpKpa: 50 } }, { uid: 'CH2', symbolId: 'valve' }],
+  Object.assign({}, topoBase12, { flowM3h: 50 }));
+var glyDp139 = SIM.computeSystem(
+  [tEdge12('w1', 'CH1', 'out', 'CH2', 'in', 5, 'DN50')],
+  [{ uid: 'CH1', symbolId: 'chiller', eng: { ratedFlowM3h: 50, ratedDpKpa: 50 } }, { uid: 'CH2', symbolId: 'valve' }],
+  Object.assign({}, topoBase12, { flowM3h: 50, fluidId: 'ethylene-glycol', glycolVolPct: 35 }));
+function compDp139(res) { var c = (res.components || []).filter(function (x) { return x.uid === 'CH1'; })[0]; return c ? c.pressureDropPa : NaN; }
+ok(wrDp139.ok && glyDp139.ok && Math.abs(compDp139(wrDp139) - 50000) < 1 && Math.abs(compDp139(glyDp139) - 50000) < 1,
+  'rated-dp applies the water-rated drop unchanged in glycol (documented SG≈1 basis — behaviour lock for A13b) (QA51 LOW) (P64-05)');
+
 
 
 

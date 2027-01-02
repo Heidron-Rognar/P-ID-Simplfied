@@ -147,6 +147,13 @@ Implemented in `js/equipment.js` (kind `rated-dp`).
 Reference: quadratic (turbulent) pressure-drop scaling used by coil/equipment
 catalogues. Turbulent-regime scaling (see Assumptions.md A20).
 
+**Density assumption (QA51):** Δp_rated is a catalogue value rated on
+water (SG ≈ 1.0) and is applied as-is at any circuit density — the
+(Q/Q_rated)² scaling does **not** rescale by ρ/SG when the fluid
+changes (e.g. 30–40 % glycol, ρ ≈ 1040–1050 kg/m³, would raise a
+density-corrected drop by ~4–5 %; that correction is deliberately not
+made — see Assumptions.md A13b).
+
 ## F8. Control-valve pressure drop from Cv — Implemented
 
 Implemented in `js/equipment.js` (kind `control-valve`).

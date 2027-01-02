@@ -110,6 +110,12 @@ equipment schedule.
   shutoff head = 1.25 × rated head (**VERIFY** ratio per pump), constant
   efficiency η (no efficiency curve). Flows beyond the curve's zero-head
   point are reported as "outside pump curve", never extrapolated silently.
+- **A13b — Rated-Δp density basis.** Catalogue rated pressure drops
+  (kind `rated-dp`, Formula F7) are water-rated values (SG ≈ 1.0) and
+  are applied unchanged in glycol circuits: Δp = Δp_rated·(Q/Q_rated)²
+  with no ρ/SG rescaling (a ~4–5 % effect at 30–40 % glycol is
+  deliberately neglected; re-rate the per-instance Δp_rated if a
+  density-corrected value is available).
 - **A14 — PD pump fixed-flow model.** A positive-displacement pump
   delivers (≈) constant *flow* (its displacement × speed =
   `ratedFlowM3h`); the system sets the pressure. Solve mode therefore

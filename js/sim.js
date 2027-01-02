@@ -2210,8 +2210,8 @@
     });
     var circuitIdxByUidC2 = Object.create(null);
     circuits.forEach(function (cc2) { cc2.nodes.forEach(function (n2) { if (circuitIdxByUidC2[n2] == null) circuitIdxByUidC2[n2] = cc2.index; }); }); /* QA28: key by recorded component index, not push position */
-    var components = [], compDpTotal = 0, pumpRiseTotal = 0, hasPD = false;
-    var compDpByCircuitC2 = [], pumpRiseByCircuitC2 = [], shaftByCircuitC2 = []; /* QA32: per-circuit accumulators (C2-02 summaries, C2b-01 PD judgement) */
+    var components = [], compDpTotal = 0, pumpRiseTotal = 0, pumpRiseAbsTotal = 0, hasPD = false; /* QA51: signed pumpRiseTotal feeds single-loop netPa/headM only; REPORTED pumpRisePa is the unsigned sum (parallel to pipeDpPa/componentDpPa) */
+    var compDpByCircuitC2 = [], pumpRiseByCircuitC2 = [], pumpRiseAbsByCircuitC2 = [], shaftByCircuitC2 = []; /* QA32: per-circuit accumulators (C2-02 summaries, C2b-01 PD judgement) */
     function addCircC2(arr, uid, v) { var cix = circuitIdxByUidC2[uid]; if (cix != null && Number.isFinite(v)) arr[cix] = (arr[cix] || 0) + v; }
     var pumpUidsW = [], pumpFlowsW = Object.create(null);
     els.forEach(function (el) {
@@ -2307,7 +2307,9 @@
           /* Signed rise (QA10/CRITICAL-3): a pump opposing the branch
            * traversal subtracts, exactly as in the branch law. */
           if (de.pump && !de.pd) pumpRiseTotal += de.dir * (ev.pressureRisePa || 0);
+          if (de.pump && !de.pd) pumpRiseAbsTotal += Math.abs(ev.pressureRisePa || 0); /* QA51: unsigned reporting accumulator */
           if (de.pump && !de.pd) addCircC2(pumpRiseByCircuitC2, el.uid, de.dir * (ev.pressureRisePa || 0));
+          if (de.pump && !de.pd) addCircC2(pumpRiseAbsByCircuitC2, el.uid, Math.abs(ev.pressureRisePa || 0)); /* QA51 */
           if (ev.shaftPowerKw != null) addCircC2(shaftByCircuitC2, el.uid, ev.shaftPowerKw);
         } else if (!ev.skipped) { compDpTotal += ev.pressureDropPa || 0; addCircC2(compDpByCircuitC2, el.uid, ev.pressureDropPa || 0); }
         if (de.pump && detRec.Q * de.dir < 0) {
@@ -2393,7 +2395,7 @@
       }
     });
     var totals = { pipeDpPa: totalDp, componentDpPa: compDpTotal,
-      pumpRisePa: pumpRiseTotal, netPa: netPa };
+      pumpRisePa: pumpRiseAbsTotal, netPa: netPa }; /* QA51: unsigned (signed sum kept internal for netPa/headM) */
     /* C2 review (M1): loop heads divide by the single circuit's RECORDED rhoG, never the mutable shared ctx — order-independent by construction (multi-circuit heads are null anyway). */
     var loopRhoG51 = singleLoop && circuits[0] && circuitRecords[circuits[0].index] && circuitRecords[circuits[0].index].props ? circuitRecords[circuits[0].index].props.densityKgM3 * EQUIP.G : ctx.rhoG; /* QA29: recorded index, parity with QA28 */
     var opPumps = pumpUidsW;
@@ -2443,7 +2445,34 @@
         var clean49 = groups49[0].branch.from !== groups49[0].branch.to && groups49.every(function (gg49) {
           return gg49.branch.from !== gg49.branch.to && pair49(gg49.branch) === pair0_49;
         });
-        if (clean49) opTotalFlow49 = groups49.reduce(function (acc49, gg49) { return acc49 + (pumpFlowsW[gg49.rep] || 0); }, 0);
+        if (clean49) {
+          /* QA51 (Ultra QA HIGH): same-pair is not enough — (a) a trunk
+           * booster occupying the third path between the pair makes
+           * every path a pump branch (sum double-counts the booster),
+           * and (b) opposing pumps between the pair sum magnitudes of
+           * fighting flows. Require: all pump branches carry flow in
+           * the SAME directed sense along the pair (branch-record
+           * signed flows normalized to pair order), AND at least one
+           * branch joining the pair is a non-pump return/load path.
+           * Pump-branch identity matched by edge-id key. */
+          var pairAB49 = [groups49[0].branch.from, groups49[0].branch.to].sort();
+          var pumpKey49 = {};
+          groups49.forEach(function (gg49) {
+            var bb49 = gg49.branch;
+            pumpKey49[pair49(bb49) + '|' + (bb49.edges || []).map(function (e49) { return e49.id; }).sort().join(',')] = true;
+          });
+          var sense49 = 0, senseOk49 = true, hasPassive49 = false;
+          (circuits[0].branches || []).forEach(function (rec49) {
+            if (pair49(rec49) !== pair0_49) return;
+            var key49 = pair49(rec49) + '|' + (rec49.edges || []).slice().sort().join(',');
+            var along49 = rec49.from === pairAB49[0] ? (rec49.flowM3h || 0) : -(rec49.flowM3h || 0);
+            if (pumpKey49[key49]) {
+              var s49 = along49 > 1e-12 ? 1 : (along49 < -1e-12 ? -1 : 0);
+              if (s49 === 0 || (sense49 && sense49 !== s49)) senseOk49 = false; else sense49 = s49;
+            } else hasPassive49 = true;
+          });
+          if (senseOk49 && hasPassive49) opTotalFlow49 = groups49.reduce(function (acc49, gg49) { return acc49 + (pumpFlowsW[gg49.rep] || 0); }, 0);
+        }
       }
     }
     var operatingPoint = {
@@ -2468,6 +2497,7 @@
       pipeResults.forEach(function (rS, idxS) { if (!rS.skipped && itemCircuitIdx[idxS] === cci) pipeDpS += rS.pressureDropPa || 0; });
       var compDpS = compDpByCircuitC2[cci] || 0;
       var pumpRiseS = pumpRiseByCircuitC2[cci] || 0;
+      var pumpRiseAbsS = pumpRiseAbsByCircuitC2[cci] || 0; /* QA51: unsigned reporting (netPa/headM below keep signed pumpRiseS) */
       var loopBrS = cc.branches.length === 1 && cc.branches[0].loop ? cc.branches[0] : null;
       var flowS = loopBrS ? (loopBrS.flowM3h || 0) : 0;
       var sgnS = flowS > 0 ? 1 : (flowS < 0 ? -1 : 0);
@@ -2488,7 +2518,7 @@
         temperatureC: rec.params ? rec.params.temperatureC : undefined,
         glycolVolPct: rec.params && rec.params.glycolVolPct != null ? rec.params.glycolVolPct : null,
         densityKgM3: rhoS,
-        pipeDpPa: pipeDpS, componentDpPa: compDpS, pumpRisePa: pumpRiseS,
+        pipeDpPa: pipeDpS, componentDpPa: compDpS, pumpRisePa: pumpRiseAbsS,
         netPa: loopOkS ? (pumpRiseS - sgnS * (pipeDpS + compDpS)) : null,
         headM: loopOkS ? sgnS * pumpRiseS / (rhoS * EQUIP.G) : null,
         systemHeadM: loopOkS ? (pipeDpS + compDpS) / (rhoS * EQUIP.G) : null,
