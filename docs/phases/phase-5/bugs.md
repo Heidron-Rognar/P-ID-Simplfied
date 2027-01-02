@@ -1045,6 +1045,24 @@ filed here — they are the calculation layer Phase 5 builds on.)
   honest pairing, left as-is.
 - Test locks: §137 P62-01..04. Commit: this commit.
 
+### QA50 — Ultra QA round-6 fixes (2 HIGH)
+- HIGH-1: the QA49 bisect reset (clampFlowToDomain48 of bq0)
+  preserved bq0's sign; leaf elimination assigns bq0 opposite
+  pumpPref under t1->P->t2 orientation / branch-order swaps, so
+  bisect48() was still poisoned into the reverse-root jump.
+  Fix: lastQ = NaN before bisect48() — netSolveBranchFlow then
+  always honors pumpPref regardless of ordering (audit
+  counterfactual-verified). Forward, reversed and both-order
+  asymmetric fixtures now solve identically.
+- HIGH-2: opTotalFlow49 blindly summed all pump flows whenever
+  the circuit was not single-branch — double-counting series
+  stages (trunk booster, 2x2 series-parallel: exact 2x totals).
+  Fix: totalFlowM3h is defined only for a clean parallel bank
+  (>=2 distinct pump branches, same junction pair, exactly two
+  circuit junctions) as one representative flow per pump branch;
+  booster / primary-secondary / mixed topologies report null.
+- Test locks: §138 P63-01..04. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

@@ -218,7 +218,12 @@ registry gains per-circuit parameter groups (see §5 C3).
   reset + residual-based bisection stop) — equal parallel
   depicted pumps solve across the minQ sweep; scalar operating
   flow collapses only for same-branch series pumps (parallel
-  totals are pump-flow sums, scalar null).
+  totals are pump-flow sums, scalar null). QA50 (§138 P63,
+  Ultra QA round 6): bisect seeding is NaN-reset (pumpPref always
+  decisive, orientation-independent); totalFlowM3h defined only
+  for clean parallel banks (per-branch representatives) — booster
+  and mixed series-parallel topologies report null instead of a
+  double-counted sum.
 
 ## 5. Non-goals (explicit)
 

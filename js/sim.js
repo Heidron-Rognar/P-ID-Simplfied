@@ -1895,13 +1895,19 @@
           if (att48 && att48.budget) { compErr = budgetMsg20; return; }
           if (att48) solved48 = att48;
         }
-        /* QA49 (HIGH-1): bisect scans residuals at many heads — branch
-         * root preference must stay pumpPref-consistent across the whole
-         * scan (a stale negative lastQ flips selection to the reverse
-         * root mid-scan and the residual jumps discontinuously). Reset
-         * to the domain-clamped warm-start flows first. */
+        /* QA49/QA50 (HIGH-1): bisect scans residuals at many heads —
+         * branch root preference must stay pumpPref-consistent across
+         * the whole scan (a stale opposite-sign lastQ flips selection
+         * to the reverse root mid-scan and the residual jumps
+         * discontinuously). QA49 reset to clampFlowToDomain48(bq0),
+         * but clampFlow preserves bq0's sign — and leaf elimination
+         * can assign bq0 opposite pumpPref depending on spanning-tree
+         * / input ordering (t1->P->t2 orientation), re-poisoning the
+         * scan. QA50: reset to NaN — netSolveBranchFlow then always
+         * honors pumpPref (Number.isFinite(lastQ) false) regardless
+         * of orientation (audit counterfactual-verified). */
         if (!solved48 && unknowns.length === 1 && ctx.evals <= 600000) {
-          normalBranches.forEach(function (b, bi) { b.lastQ = clampFlowToDomain48(b, ctx, bq0[bi]); });
+          normalBranches.forEach(function (b) { b.lastQ = NaN; });
           solved48 = bisect48();
         }
         if (!solved48) {
@@ -2414,7 +2420,31 @@
       var f0_47 = pumpFlowsW[opPumps[0]];
       var eq47 = opPumps.every(function (u47) { return Math.abs((pumpFlowsW[u47] || NaN) - f0_47) <= 1e-9 * Math.max(1, Math.abs(f0_47)); });
       if (eq47 && sameBranch49(opPumps)) opCommonFlow47 = f0_47;
-      opTotalFlow49 = opPumps.reduce(function (acc49, u49) { return acc49 + (pumpFlowsW[u49] || 0); }, 0);
+      /* QA50 (Ultra QA HIGH-2): blind pump-flow summation double-counts
+       * series stages (booster in a common trunk, or 2 series pumps
+       * per parallel branch: audit showed exact 2x totals). The total
+       * is defined ONLY for a clean parallel bank: >=2 distinct pump
+       * branches, every pump interior to one, all joining the same
+       * junction pair, in a circuit with exactly those two junctions.
+       * Total = one representative pump flow per distinct pump branch
+       * (series pumps on a branch share its flow). Anything else
+       * (booster / primary-secondary / mixed) -> null. */
+      var groups49 = [], missing49 = false;
+      opPumps.forEach(function (u49) {
+        var d49 = interiorDetail[u49];
+        if (!d49 || !d49.branch) { missing49 = true; return; }
+        var g49 = null;
+        groups49.forEach(function (gg49) { if (gg49.branch === d49.branch) g49 = gg49; });
+        if (!g49) { g49 = { branch: d49.branch, rep: u49 }; groups49.push(g49); }
+      });
+      if (!missing49 && groups49.length >= 2 && circuits[0] && circuits[0].junctions && circuits[0].junctions.length === 2) {
+        var pair49 = function (bb49) { return [bb49.from, bb49.to].sort().join('|'); };
+        var pair0_49 = pair49(groups49[0].branch);
+        var clean49 = groups49[0].branch.from !== groups49[0].branch.to && groups49.every(function (gg49) {
+          return gg49.branch.from !== gg49.branch.to && pair49(gg49.branch) === pair0_49;
+        });
+        if (clean49) opTotalFlow49 = groups49.reduce(function (acc49, gg49) { return acc49 + (pumpFlowsW[gg49.rep] || 0); }, 0);
+      }
     }
     var operatingPoint = {
       solved: opPumps.length > 0, topology: 'network', case: null,
