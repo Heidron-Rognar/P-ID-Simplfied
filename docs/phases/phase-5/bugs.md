@@ -624,6 +624,18 @@ filed here — they are the calculation layer Phase 5 builds on.)
   single-circuit solves, stated-flow pump-less circuit.
 - Test locks: §115 P40-01..09. Commit: this commit.
 
+### QA27 — Bot PASS-WITH-NOTES follow-ups on 87caddf
+- Array-form `params.circuits` non-object entries warn ignored
+  (null/sparse holes stay silent, preserving P40-04).
+- Single-circuit SYS D5 warning now triggers on any stated
+  `params.circuits` entry, malformed included.
+- `circuits` table stripped from `computeConnections` reporting
+  copies (grouped + dup-id paths).
+- Loops readout: no glycol % on plain water; loop numbers use
+  the true circuit index. Pump-less stated-flow display deferred
+  to C3 (accepted for C2).
+- Test locks: §116 P41-01..04. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

@@ -1146,7 +1146,11 @@
     (function parseCircuitsC2() {
       var raw = params.circuits;
       if (!raw || typeof raw !== 'object') return;
-      if (Array.isArray(raw)) raw.forEach(function (o, i) { if (o && typeof o === 'object') circOverridesC2[i] = o; });
+      if (Array.isArray(raw)) raw.forEach(function (o, i) {
+        if (o == null) return; /* sparse holes/null entries stay silent (P40-04) */
+        if (typeof o === 'object' && !Array.isArray(o)) circOverridesC2[i] = o;
+        else warnings.push('params.circuits[' + i + '] ignored — circuit entries must be override objects (QA27).');
+      });
       else Object.keys(raw).forEach(function (k) {
         var nn = parseInt(k, 10);
         if (Number.isFinite(nn) && String(nn) === k && raw[k] && typeof raw[k] === 'object') circOverridesC2[nn] = raw[k];
@@ -1779,7 +1783,7 @@
         var ppG = {};
         if (+gk >= 0 && circuitRecords[+gk]) {
           var pcG = circuitRecords[+gk].params;
-          Object.keys(pcG).forEach(function (k) { if (k.charAt(0) !== '_') ppG[k] = pcG[k]; }); /* internal _minorK/_bendK/_roughness/_defDia never leak */
+          Object.keys(pcG).forEach(function (k) { if (k.charAt(0) !== '_' && k !== 'circuits') ppG[k] = pcG[k]; }); /* internal _minorK/_bendK/_roughness/_defDia and the circuits table never leak into computeConnections (QA27) */
           ppG.flowM3h = Number.isFinite(safeNum(pcG.flowM3h)) && safeNum(pcG.flowM3h) > 0 ? safeNum(pcG.flowM3h) : p2.flowM3h;
         } else {
           Object.keys(pBase).forEach(function (k) { ppG[k] = pBase[k]; });
@@ -1799,7 +1803,7 @@
         if (graphEdgeItemIdx[idx] && absFlowByIndex[idx] === 0) return zeroFlowRecord(item);
         var pp = {};
         var pcIt = itemCircuitIdx[idx] != null && circuitRecords[itemCircuitIdx[idx]] ? circuitRecords[itemCircuitIdx[idx]].params : pBase;
-        Object.keys(pcIt).forEach(function (k) { if (k.charAt(0) !== '_') pp[k] = pcIt[k]; });
+        Object.keys(pcIt).forEach(function (k) { if (k.charAt(0) !== '_' && k !== 'circuits') pp[k] = pcIt[k]; }); /* QA27: circuits table not forwarded */
         pp.flowM3h = absFlowByIndex[idx] != null && absFlowByIndex[idx] > 0 ? absFlowByIndex[idx]
           : (Number.isFinite(safeNum(pcIt.flowM3h)) && safeNum(pcIt.flowM3h) > 0 ? safeNum(pcIt.flowM3h) : p2.flowM3h);
         pp.flowByConnection = null;
@@ -2106,7 +2110,7 @@
      * apply circuit 0's override and warns on out-of-range keys). */
     var circuitsIgnoredC2 = null;
     if (!multiCircuitC2 && params.circuits && typeof params.circuits === 'object' &&
-        Object.keys(params.circuits).some(function (k) { return params.circuits[k] && typeof params.circuits[k] === 'object'; })) {
+        Object.keys(params.circuits).some(function (k) { return params.circuits[k] !== undefined; })) { /* QA27: any stated entry counts, malformed included */
       circuitsIgnoredC2 = 'params.circuits overrides are not applied on this single-circuit drawing (D5 legacy scoping) — the drawing-global fluid/boundary parameters are used; use computeNetwork or a multi-circuit drawing for per-circuit overrides (per-circuit editing UI arrives in Stage C3).';
     }
     if (injSupplied20 || multiCircuitC2 ||
