@@ -8987,6 +8987,50 @@ ok(THERMAL145.coilDry(coil146({ uaWperK: 0 })).ok === false && THERMAL145.coilDr
 var thr146 = THERMAL145.coilDry({ get air() { throw new Error('boom'); }, water: {} });
 ok(thr146 && thr146.ok === false && /could not be read/.test(thr146.error || ''),
   'throwing input getter refuses with a reason instead of throwing (P71-09)');
+/* QA63 locks (QA findings on aa3416a) */
+var dry146 = THERMAL145.coilDry(coil146({ air: { temperatureC: 26, relativeHumidity: 0, flowM3h: 2000 }, water: { temperatureC: -5, massFlowKgS: 1, cpJkgK: 4190 } }));
+ok(dry146.ok === true && dry146.air.dewPointInC === null && Math.abs(dry146.energyBalanceResidualW) < 1e-6,
+  'dry air RH = 0 with sub-zero water: no dew-point throw, ok, energy balance closes (P71-10)');
+var dry146b = THERMAL145.coilDry(coil146({ air: { temperatureC: 26, relativeHumidity: 0, flowM3h: 2000 }, water: { temperatureC: -0.01, massFlowKgS: 1, cpJkgK: 4190 } }));
+ok(dry146b.ok === true, 'dry air RH = 0 with water at -0.01 °C: ok, no null-coercion to 0 °C (P71-11)');
+var tiny146 = THERMAL145.coilDry(coil146({ air: { temperatureC: 24, relativeHumidity: 1e-9, flowM3h: 2000 }, water: { temperatureC: -5, massFlowKgS: 1, cpJkgK: 4190 } }));
+ok(tiny146 && tiny146.ok === false && /dew point is unavailable/.test(tiny146.error || ''),
+  'RH 1e-9 with null dew point: refused with named reason, no throw (P71-12)');
+var cold146 = THERMAL145.coilDry(coil146({ air: { temperatureC: -100, relativeHumidity: 0.5, flowM3h: 2000 }, water: { temperatureC: -110, massFlowKgS: 1, cpJkgK: 4190 } }));
+ok(cold146 && cold146.ok === false && typeof cold146.error === 'string',
+  '-100 °C RH 0.5 with null dew point: refused explicitly, no throw (P71-13)');
+var abs146 = THERMAL145.coilDry(coil146({ water: { temperatureC: -300, massFlowKgS: 1, cpJkgK: 4190 } }));
+ok(abs146 && abs146.ok === false && /absolute zero/.test(abs146.error || ''),
+  'water at -300 °C refused as non-physical, not only by the dew-point check (P71-14)');
+var ovf146 = THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: 1e305, cpJkgK: 1e10 } }));
+var ovf146b = THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: 1e20, cpJkgK: 1e300 } }));
+ok(ovf146 && ovf146.ok === false && ovf146b && ovf146b.ok === false && /not finite/.test(ovf146.error || ''),
+  'overflowing water capacity (Cw = Infinity) refused, not ok with NaN residual (P71-15)');
+/* Cr -> 1- cancellation (analytic limit NTU/(1+NTU), first order in delta) */
+var crBase146 = THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: 1, cpJkgK: 4190 }, uaWperK: 1500 }));
+var lim146 = crBase146.ntu / (1 + crBase146.ntu);
+var Ca146 = crBase146.Cmin; /* air side is the minimum capacity here */
+var airCap146 = crBase146.air.massFlowKgS * (1006 + 1860 * crBase146.air.humidityRatioKgKg);
+var okCr146 = true, detail146 = [];
+[1e-12, 1e-15, 2.22e-16].forEach(function (d) {
+  var mwD = airCap146 * (1 - d) / 4190;
+  var r = THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: mwD, cpJkgK: 4190 }, uaWperK: 1500 }));
+  var rel = r.ok ? Math.abs(r.effectiveness - crBase146.ntu / (1 + crBase146.ntu)) / (crBase146.ntu / (1 + crBase146.ntu)) : 1;
+  detail146.push(d + ':' + rel);
+  if (!(r.ok && rel < 1e-9)) okCr146 = false;
+});
+ok(okCr146, 'Cr -> 1- (δ = 1e-12, 1e-15, 2.22e-16): ε converges to NTU/(1+NTU) with no cancellation (P71-16) ' + detail146.join(' '));
+var smallNtu146 = THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: 1, cpJkgK: 4190 }, uaWperK: 6.6 }));
+var lim2_146 = smallNtu146.ntu / (1 + smallNtu146.ntu);
+var okSmall146 = true, det2 = [];
+[1e-12, 1e-15, 2.22e-16].forEach(function (d) {
+  var mwD = smallNtu146.Cmin * (1 - d) / 4190;
+  var r = THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: mwD, cpJkgK: 4190 }, uaWperK: 6.6 }));
+  var rel = r.ok ? Math.abs(r.effectiveness - lim2_146) / lim2_146 : 1;
+  det2.push(d + ':' + rel);
+  if (!(r.ok && rel < 1e-9)) okSmall146 = false;
+});
+ok(okSmall146, 'Cr -> 1- at small NTU ≈ 0.01: ε stays at NTU/(1+NTU), no collapse to 0 (P71-17) ' + det2.join(' '));
 delete global.psychrolib; /* §145 hygiene */
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

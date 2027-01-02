@@ -1548,3 +1548,10 @@ before any real design use.
 - Fix: space, ventilation and coil loads reported separately; supply airflow from space sensible only; implied supply humidity from the space enthalpy balance, flagged infeasible against saturation and zero; over-ventilation flagged; input guards, throwing-getter refusal, SHR/coil-SHR warnings and reasons; A52 density corrected; F23/A52 updated.
 - Test lock: §145 P70-01…P70-28 (tests/test-logic.js).
 - Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
+
+### QA63 (PR #59 review) — Stage D2a dry coil: null dew-point crash, ε cancellation, non-finite results returned ok
+- Symptom: (1) `coilDry` threw `TypeError: Cannot read properties of null (reading 'toFixed')` for RH = 0 with water below 0 °C, and for RH = 1e-9 or −100 °C/RH 0.5 with water below 0 °C (null dew point coerced to 0 °C). (2) As Cr → 1⁻, the ε formula cancelled: at δ = 1e-15 and small NTU ε fell to 0 (−100 %), and at NTU ≈ 2.27 it was off by up to 2.9 %. (3) Water Cw = ∞ (massFlow 1e305 × cp 1e10) returned `ok: true` with duty 5927 W and NaN energy residual. Water at −300 °C was refused only by accident.
+- Cause: the dew-point gate compared against a null value; ε used `1 − Cr·e^(−z)` with near-equal terms; derived quantities were not finiteness-checked; no absolute-zero check.
+- Fix: dew-point gate skips RH = 0, refuses RH > 0 with unavailable dew point; water at or below −273.15 °C refused; stable ε = N/(N + ω·e^(−z)) with ω from Cmax − Cmin; finiteness guard on capacity rates, NTU, ε, duty, outlets and residual terms.
+- Test lock: §146 P71-10…P71-17 (tests/test-logic.js).
+- Commit: this commit (QA63). Suite 1029/0.

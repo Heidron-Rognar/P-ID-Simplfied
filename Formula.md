@@ -848,7 +848,9 @@ $C_a = \dot m_a\,c_{p,h}$ (F23 basis). Water side: $C_w = \dot m_w\,c_{p,w}$.
 
 $$C_{min}=\min(C_a,C_w),\quad C_{max}=\max(C_a,C_w),\quad C_r=\frac{C_{min}}{C_{max}},\quad NTU=\frac{UA}{C_{min}}$$
 
-$$\varepsilon = \begin{cases}\dfrac{1-e^{-NTU(1-C_r)}}{1-C_r\,e^{-NTU(1-C_r)}} & C_r<1\\[2ex] \dfrac{NTU}{1+NTU} & C_r=1\end{cases}$$
+$$\varepsilon = \begin{cases}\dfrac{N}{N+\omega\,e^{-z}} & C_r<1\\[2ex] \dfrac{NTU}{1+NTU} & C_r=1\end{cases}$$
+
+with $z = NTU\,\omega$, $\omega = (C_{max}-C_{min})/C_{max} = 1-C_r$ (computed from the capacity rates, not as $1-C_r$) and $N = 1-e^{-z}$. This is algebraically equal to $(1-e^{-z})/(1-C_r e^{-z})$ but has no cancellation as $C_r\to 1^-$ (QA63; locks P71-16/17).
 
 Sensible duty (cooling positive):
 
@@ -861,7 +863,9 @@ The humidity ratio is unchanged (dry coil).
 **Dry-coil validity (A53).** The coil is treated as dry if the water inlet
 temperature is at or above the entering-air dew point. Otherwise it would
 condense and is refused as a wet coil (latent and wet-coil model not in
-D2a). This is an approximation: the coldest surface sits near the water
+D2a). At RH = 0 there is no vapour to condense and the check is skipped.
+If RH > 0 and no dew point is available (null, e.g. extreme cold), the coil is
+refused: the check cannot be confirmed (QA63). This is an approximation: the coldest surface sits near the water
 inlet, so the water-inlet criterion is the governing check.
 
 **Golden (independent, Python, ASHRAE 2017 Ch.1 forms):** entering air 26 °C
@@ -873,8 +877,11 @@ entering-air dew point 14.781 °C (dry). Locked to 1e-7 to 1e-8 relative
 
 **Refusals:** missing air/water; throwing getters; non-positive air flow,
 water flow or water cp; non-finite water temperature; non-positive UA;
-invalid air RH; water inlet not below entering air (no cooling driving force);
-water inlet below the entering-air dew point (wet coil, not modelled in D2a).
+invalid air RH; water inlet at or below −273.15 °C (non-physical); water inlet not below
+entering air (no cooling driving force); water inlet below the entering-air dew
+point (wet coil, not modelled in D2a); dew point unavailable for RH > 0; any
+non-finite capacity rate, NTU, ε, duty, outlet temperature or energy-balance
+term (QA63).
 
 Not in F24 (later slices): wet and latent coil model (D2b, needs a decision),
 cross-flow geometry, glycol water side, coil capacity rating, and room/port UI

@@ -1343,6 +1343,13 @@ Stage D2a (`STAGE-D-SCOPE.md` §4, decision S4 = NTU–effectiveness, confirmed
 - **Humidity.** In a dry coil the humidity ratio passes through unchanged.
   The latent duty is zero by construction, and the sensible duty is the
   total duty.
+- **Dry-air and missing-dew-point gate (QA63).** RH = 0 is dry air, so the
+  wet-coil check is skipped. If RH > 0 and `airProperties` returns no dew
+  point, the coil is refused rather than compared against 0 °C.
+- **Water-side freezing not modelled (VERIFY).** The engine does not check
+  whether the caller's water (or brine) freezes. The caller supplies the fluid
+  properties and is responsible for the inlet temperature being a valid liquid
+  state. Sub-zero water inlets are accepted when the dry-coil test passes.
 - **Honesty.** Invalid geometry, flows and states refuse explicitly. A coil
   with no cooling driving force refuses. The energy balance is reported as a
   residual rather than assumed.

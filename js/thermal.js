@@ -187,21 +187,42 @@
     if (!finite(water.massFlowKgS) || water.massFlowKgS <= 0) return { ok: false, error: 'coil water.massFlowKgS must be a finite number > 0 (kg/s).' };
     if (!finite(water.cpJkgK) || water.cpJkgK <= 0) return { ok: false, error: 'coil water.cpJkgK must be a finite number > 0 (J/(kg·K)).' };
     if (!finite(water.temperatureC)) return { ok: false, error: 'coil water.temperatureC must be a finite number (°C).' };
+    if (water.temperatureC <= -273.15) return { ok: false, error: 'coil water.temperatureC ' + water.temperatureC + ' °C is at or below absolute zero: not physical.' };
     if (!finite(ua) || ua <= 0) return { ok: false, error: 'coil uaWperK must be a finite number > 0 (W/K).' };
     var P = air.pressurePa != null ? air.pressurePa : DEFAULT_P;
     var A = evalAir('coil entering air', { temperatureC: air.temperatureC, relativeHumidity: air.relativeHumidity, pressurePa: P });
     if (!A.ok) return A;
     if (!(water.temperatureC < A.temperatureC)) return { ok: false, error: 'coil has no cooling driving force: water inlet ' + water.temperatureC + ' °C is not below entering air ' + A.temperatureC + ' °C.' };
-    if (water.temperatureC < A.dewPointC) return { ok: false, error: 'wet coil refused (not modelled in D2a): water inlet ' + water.temperatureC + ' °C is below the entering-air dew point ' + A.dewPointC.toFixed(2) + ' °C, so the coil would condense; the latent/wet model is a later slice.' };
+    /* Dew-point gate (QA63). RH = 0 is dry air: no vapour can condense, so the
+     * check is skipped. RH > 0 with no dew point from airProperties (null) means
+     * the validity test cannot be confirmed: refused, never compared against 0. */
+    if (A.dewPointC === null) {
+      if (!(air.relativeHumidity > 0)) { /* dry air: nothing to condense */ }
+      else return { ok: false, error: 'coil entering-air dew point is unavailable for RH > 0 (extreme cold or vapour pressure); the dry-coil validity test cannot be confirmed, so the coil is refused.' };
+    } else if (water.temperatureC < A.dewPointC) {
+      return { ok: false, error: 'wet coil refused (not modelled in D2a): water inlet ' + water.temperatureC + ' °C is below the entering-air dew point ' + A.dewPointC.toFixed(2) + ' °C, so the coil would condense; the latent/wet model is a later slice.' };
+    }
     var ma = air.flowM3h / 3600 * A.densityKgM3 / (1 + A.humidityRatioKgKg);   // kg_da/s
     var Ca = ma * A.cpJkgK;                                                    // W/K, air side
     var Cw = water.massFlowKgS * water.cpJkgK;                                 // W/K, water side
     var Cmin = Math.min(Ca, Cw), Cmax = Math.max(Ca, Cw);
+    if (!finite(Ca) || !finite(Cw) || !(Cmin > 0) || !finite(Cmax)) return { ok: false, error: 'coil capacity rates are not finite (air ' + Ca + ' W/K, water ' + Cw + ' W/K): refused.' };
     var Cr = Cmin / Cmax, NTU = ua / Cmin;
-    var eps = Cr < 1 ? (1 - Math.exp(-NTU * (1 - Cr))) / (1 - Cr * Math.exp(-NTU * (1 - Cr))) : NTU / (1 + NTU);
+    /* QA63: cancellation-free form. With z = NTU(1-Cr), N = 1-e^-z and
+     * omc = 1-Cr (from Cmax-Cmin, not 1-Cr): eps = N / (N + omc·e^-z).
+     * Same algebra as (1-e^-z)/(1-Cr·e^-z), but no cancellation as Cr -> 1. */
+    var omc = (Cmax - Cmin) / Cmax;
+    var eps;
+    if (omc === 0) eps = NTU / (1 + NTU);
+    else {
+      var zq = NTU * omc, Nq = -Math.expm1(-zq);
+      eps = Nq / (Nq + omc * Math.exp(-zq));
+    }
+    if (!finite(NTU) || !finite(eps)) return { ok: false, error: 'coil NTU or effectiveness is not finite: refused.' };
     var Q = eps * Cmin * (A.temperatureC - water.temperatureC);                // W, sensible, cooling positive
     var airOut = A.temperatureC - Q / Ca, waterOut = water.temperatureC + Q / Cw;
     var qAir = ma * A.cpJkgK * (A.temperatureC - airOut), qWater = water.massFlowKgS * water.cpJkgK * (waterOut - water.temperatureC);
+    if (!finite(Q) || !finite(airOut) || !finite(waterOut) || !finite(qAir) || !finite(qWater) || !finite(ma)) return { ok: false, error: 'coil outputs are not finite (duty, outlet temperatures or energy balance): refused.' };
     return { ok: true,
       air: { inletC: A.temperatureC, outletC: airOut, humidityRatioKgKg: A.humidityRatioKgKg, massFlowKgS: ma, dewPointInC: A.dewPointC },
       water: { inletC: water.temperatureC, outletC: waterOut, massFlowKgS: water.massFlowKgS },
