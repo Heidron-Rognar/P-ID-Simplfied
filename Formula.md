@@ -674,7 +674,7 @@ and unrecognized override keys warn (QA32).
 
 Implementation: `js/sim.js` (`computeNetwork`, `netBranchLaw`,
 `netSolveBranchFlow`, `netIllinois`, `netBranchDeriv`); D5 shim
-routing in `computeSystem`; locks §97–§124 in `tests/test-logic.js`.
+routing in `computeSystem`; locks §97–§125 in `tests/test-logic.js`.
 
 ---
 

@@ -1193,12 +1193,12 @@
         return { error: 'circuit ' + (ci + 1) + ': fluidId must be a non-empty string.' };
       }
       /* A fluidId override away from the drawing fluid must not inherit its glycol concentration. */
-      if (ov.fluidId !== undefined && ov.glycolVolPct === undefined && ov.fluidId !== params.fluidId) delete out.glycolVolPct;
+      if (ov.fluidId !== undefined && ov.glycolVolPct == null && ov.fluidId !== params.fluidId) delete out.glycolVolPct; /* QA36: explicit null glycol does not cross-inherit onto a different fluid (A51), uniform-null rule notwithstanding */
       if (ov.flowM3h != null) {
         var fvC2 = strictNum(ov.flowM3h);
         if (!Number.isFinite(fvC2) || fvC2 <= 0) return { error: 'circuit ' + (ci + 1) + ': flowM3h must be a finite number > 0.' };
         out.flowM3h = fvC2;
-      } else if (ov.flowM3h === null) out.flowM3h = params.flowM3h; /* QA34: explicit null inherits the drawing-global value, like sibling overrides */
+      } /* QA36: explicit null flowM3h inherits via the copy loop (QA35) — no restore needed */
       /* QA32 (C2-04): an explicitly stated per-circuit pressurePa must be
        * usable — a non-positive/non-finite value previously fell silently
        * back to the fluids layer's default pressure. */
@@ -1206,7 +1206,7 @@
         var ppC2v = strictNum(ov.pressurePa);
         if (!Number.isFinite(ppC2v) || ppC2v <= 0) return { error: 'circuit ' + (ci + 1) + ': pressurePa must be a finite number > 0.' };
         out.pressurePa = ppC2v;
-      } else if (ov.pressurePa === null) out.pressurePa = params.pressurePa; /* QA34: explicit null inherits the drawing-global value */
+      } /* QA36: explicit null pressurePa inherits via the copy loop (QA35) */
       var minorKC = out.minorK == null ? 0 : strictNum(out.minorK);
       if (!Number.isFinite(minorKC) || minorKC < 0) return { error: 'circuit ' + (ci + 1) + ': minorK (stated ΣK) must be a finite number ≥ 0.' };
       var bendKC = out.bendK == null ? 0 : strictNum(out.bendK);
@@ -1842,6 +1842,11 @@
         var pp = {};
         var pcIt = itemCircuitIdx[idx] != null && circuitRecords[itemCircuitIdx[idx]] ? circuitRecords[itemCircuitIdx[idx]].params : pBase;
         Object.keys(pcIt).forEach(function (k) { if (k.charAt(0) !== '_' && k !== 'circuits') pp[k] = pcIt[k]; }); /* QA27: circuits table not forwarded */
+        /* QA36: same deferred-invalid sanitization as the grouped path for unconnected items (parity). */
+        if (itemCircuitIdx[idx] == null && circuitsPresentC2 && deferredGlobalErrC2) {
+          pp.fluidId = 'water'; pp.temperatureC = 20; delete pp.glycolVolPct; delete pp.pressurePa;
+          pp.minorK = 0; pp.bendK = 0; delete pp.roughnessMm; delete pp.defaultDiameterMm;
+        }
         pp.flowM3h = absFlowByIndex[idx] != null && absFlowByIndex[idx] > 0 ? absFlowByIndex[idx]
           : (Number.isFinite(safeNum(pcIt.flowM3h)) && safeNum(pcIt.flowM3h) > 0 ? safeNum(pcIt.flowM3h) : p2.flowM3h);
         pp.flowByConnection = null;

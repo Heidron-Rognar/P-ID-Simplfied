@@ -749,6 +749,15 @@ filed here — they are the calculation layer Phase 5 builds on.)
   the original manual `pipe`, never fabricated defaults.
 - Test locks: §124 P49-01..03. Commit: this commit.
 
+### QA36 — Bot PASS-WITH-NOTES follow-ups on c397727
+- Explicit-null `glycolVolPct` no longer cross-inherits onto a
+  switched fluid (A51 clearing rule takes precedence over
+  uniform-null inheritance; same-fluid null still inherits).
+- Duplicate-ID reporting path sanitizes unconnected items
+  under deferred invalid globals (parity with grouped path).
+- Redundant explicit-null restore branches removed.
+- Test locks: §125 P50-01..03. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports
