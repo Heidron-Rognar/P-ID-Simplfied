@@ -446,14 +446,15 @@
       var conns = Array.isArray(connections) ? connections : [];
       var connected = Object.create(null);
       conns.forEach(function (c) {
-        /* QA12: an electrical line does not hydraulically connect
-         * its endpoints — a chiller tied only by an electrical
-         * connection must not count as connected. (Other systems
-         * are piped fluids and do count.) Bot QA round 3: a floating
+        /* QA12 + bot round 4: connectivity uses sim.js's hydraulic
+         * allowlist (null/''/process/cooling-water) — electrical,
+         * steam, instrument-air, fuel-gas and drain lines do not
+         * hydraulically connect endpoints here either. A floating
          * connection (either endpoint null) connects nothing. */
-        if (!c || c.system === 'electrical' || c.fromEl == null || c.toEl == null) return;
-        if (c.fromEl != null) connected[c.fromEl] = true;
-        if (c.toEl != null) connected[c.toEl] = true;
+        if (!c || !(c.system == null || c.system === '' || c.system === 'process' || c.system === 'cooling-water') ||
+            c.fromEl == null || c.toEl == null || c.fromEl === c.toEl) return; /* bot R4: self-loops connect nothing */
+        connected[c.fromEl] = true;
+        connected[c.toEl] = true;
       });
       var chillers = [], towers = 0, towerConnected = false, coils = [], hasPump = false;
       els.forEach(function (el) {

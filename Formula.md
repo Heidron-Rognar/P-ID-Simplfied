@@ -361,7 +361,8 @@ Supported patterns — everything else fails explicitly with a reason:
 
 Path loss/pump heads per path are evaluated exactly as F4/F6–F11 at the
 path flow; PD pumps impose their rated flow and contribute NO head
-term — the system sets their pressure (F11/A14; in the nodal solver
+term — the system sets their pressure (F11/A14; legacy manual-pattern
+theta evaluation excepted, see bugs.md QA12-06; in the nodal solver
 a PD branch is a fixed-flow boundary). Pump direction is signed by the connection ports at the pump:
 entering `suction` and leaving `discharge` is +, reversed is − (all
 pumps in a group must agree; unnamed ports are assumed along path flow).

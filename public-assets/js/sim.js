@@ -930,7 +930,7 @@
           if (detEls) detEls.push({ uid: uid, skipped: true, skipReason: ev.skipReason, seqIdx: seqIdx, vels: vels, velSi: bestSi });
           continue;
         }
-        compLoss += ev.pressureDropPa || 0;
+        compLoss += (ev.pressureDropPa == null ? 0 : ev.pressureDropPa); /* bot R4: NaN flows into the finiteness guard, never masked as 0 */
         if (detEls) detEls.push({ uid: uid, ev: ev, lossPa: ev.pressureDropPa || 0,
           velPipeId: bestSi >= 0 ? branch.statics[bestSi].item.id : null, velSi: bestSi,
           vels: vels, seqIdx: seqIdx });

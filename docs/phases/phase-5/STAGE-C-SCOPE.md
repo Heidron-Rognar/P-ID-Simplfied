@@ -221,7 +221,7 @@ otherwise, to be locked in C1 tests.
   never per-step linear scans (stress: 20 000-node chain graph build
   117 ms vs legacy classification 92 s). The C1b nodal solver
   follows the same discipline (Set membership for visited edges,
-  numeric Jacobian over junctions only, 600k branch-law evaluation
+  analytic Jacobian over junctions only, 600k branch-law evaluation
   budget → explicit error instead of a hang).
 - **QA10 stress fixes (PR #53 audit):** per-pipe statics precomputed
   once + direct `calc` calls (fluid props fetched once per solve, not

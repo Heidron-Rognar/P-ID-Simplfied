@@ -1123,7 +1123,7 @@
                 delete el.eng[k]; engDropped++;
               }
             });
-            if (engDropped) warnings.push('element ' + uid + ': ' + engDropped + ' invalid engineering field(s) dropped on load');
+            if (engDropped) warnings.push('element ' + uid + ': ' + engDropped + ' invalid engineering field(s) dropped/altered on load');
           }
         }
       }

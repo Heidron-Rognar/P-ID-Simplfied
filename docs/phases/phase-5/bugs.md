@@ -470,6 +470,24 @@ filed here — they are the calculation layer Phase 5 builds on.)
   restored to muse-instructions.
 - Test locks: §105 P30-01..04. Commit: this commit.
 
+### QA17 — stale-snapshot re-report: systemIssues allowlist alignment
+- The re-report's other items were all verified fixed at head
+  (P25–P30); its systemIssues acceptance asked for sim.js's
+  hydraulic allowlist rather than an electrical-only exclusion.
+- `systemIssues` now connects only via null/''/process/
+  cooling-water (steam, instrument-air, fuel-gas, drain and
+  electrical lines do not count), matching `isHydraulicSystemId`.
+- Test lock: §106 P31-01. Commit: this commit.
+
+### QA18 — Gemini bot review round 4 (PASS WITH NOTES) follow-ups
+- L1: NaN component drops no longer masked as zero loss in
+  `netBranchLaw` (null/undefined only default). L2: self-loop
+  connections do not count as connected in `systemIssues`.
+  L3/L4: scope Jacobian wording + binder QA16 line. F16 legacy
+  exception cross-reference added. netIllinois same-sign-bracket
+  note accepted as informational (no confirmed defect).
+- Test locks: §107 P32-01..03. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports
