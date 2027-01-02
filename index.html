@@ -174,6 +174,52 @@
   </aside>
 </main>
 
+<details class="thermal-panel" id="thermal-panel" open>
+  <summary><strong>Room &amp; coil design readout</strong> (Stage D5, engine readout — not saved to the diagram yet)</summary>
+  <style>
+    .thermal-panel{padding:8px 12px;margin:8px;border:1px solid #c9b98f;border-radius:6px;background:#fbf8ee;font-size:13px}
+    .thermal-panel fieldset{border:1px solid #d8cfb2;border-radius:4px;margin:6px 0;padding:6px 8px}
+    .thermal-panel legend{font-weight:600}
+    .thermal-panel label{display:inline-block;margin:2px 8px 2px 0}
+    .thermal-panel input{width:76px}
+    .th-placeholder{background:#fff3c4}
+    .th-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .th-table{border-collapse:collapse;width:100%}
+    .th-table th{text-align:left;font-weight:500;padding:2px 6px 2px 0}
+    .th-table td{text-align:right;font-variant-numeric:tabular-nums}
+    .th-refusal{color:#8a2a1b;font-weight:600}
+    .th-warn{color:#8a5a00}
+    .th-note{color:#555;font-size:12px}
+  </style>
+  <div class="th-grid">
+    <fieldset>
+      <legend>Room and load (D1)</legend>
+      <label>Room °C <input id="th-room-t" type="number" step="0.1" value="24" class="th-placeholder"></label>
+      <label>Room RH % <input id="th-room-rh" type="number" step="1" value="50" class="th-placeholder"></label>
+      <label>Space sensible W <input id="th-gain-s" type="number" step="10" value="8000"></label>
+      <label>Space latent W <input id="th-gain-l" type="number" step="10" value="1500"></label>
+      <label>OA °C <input id="th-oa-t" type="number" step="0.1" value="32"></label>
+      <label>OA RH % <input id="th-oa-rh" type="number" step="1" value="40"></label>
+      <label>OA m³/h <input id="th-oa-flow" type="number" step="10" value="500"></label>
+      <label>Supply °C <input id="th-sup-t" type="number" step="0.1" value="13"></label>
+      <div class="th-note">Room 24 °C / 50 % are placeholder defaults (S3) — enter your design values.</div>
+      <div id="th-room-out"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Cooling coil check (D2, standalone)</legend>
+      <label>Entering air °C <input id="th-cin-t" type="number" step="0.1" value="26"></label>
+      <label>Entering RH % <input id="th-cin-rh" type="number" step="1" value="50"></label>
+      <label>Air m³/h <input id="th-cin-flow" type="number" step="10" value="2000"></label>
+      <label>Water °C <input id="th-water-t" type="number" step="0.1" value="7"></label>
+      <label>Water kg/s <input id="th-water-m" type="number" step="0.1" value="1"></label>
+      <label>Water cp J/(kg·K) <input id="th-water-cp" type="number" step="10" value="4190"></label>
+      <label>Freeze point °C (blank = 0) <input id="th-water-fp" type="number" step="0.5" value=""></label>
+      <label>UA W/K <input id="th-coil-ua" type="number" step="10" value="1500"></label>
+      <div class="th-note">Standalone: the entering air is entered directly, not yet linked to the room mixing (next slice).</div>
+      <div id="th-coil-out"></div>
+    </fieldset>
+  </div>
+</details>
 <script src="js/symbols.js?v=20261231-tertiary-v2"></script>
 <script src="js/legacy-symbols.js?v=20261231-tertiary-v2"></script>
 <script src="js/equinor-symbols.js?v=20261231-tertiary-v2"></script>
@@ -184,6 +230,7 @@
 <script src="js/psychrolib.js?v=20270101-p5-v2"></script>
 <script src="js/fluids.js?v=20270101-p5-v9"></script>
 <script src="js/thermal.js?v=20270103-d2a-v3"></script>
+<script src="js/thermal-ui.js?v=20270104-d5-v1"></script>
 <script src="js/equipment.js?v=20270101-qa-v9"></script>
 <script src="js/sim.js?v=20270101-p5-v44"></script>
 <script src="js/deps.js?v=20270101-qa-v3"></script>

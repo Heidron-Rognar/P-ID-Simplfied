@@ -9050,6 +9050,43 @@ var okSmall146 = true, det2 = [];
   if (!(r.ok && rel < 1e-9)) okSmall146 = false;
 });
 ok(okSmall146, 'Cr -> 1- at small NTU ≈ 0.01: ε stays at NTU/(1+NTU), no collapse to 0 (P71-17) ' + det2.join(' '));
+/* §147 — Stage D5 room + coil readout panel (UI pure layer; no new calculation) */
+var THERMALUI147 = require('../js/thermal-ui.js');
+var base147 = { roomT: '24', roomRH: '50', gainS: '8000', gainL: '0', oaT: '32', oaRH: '40', oaFlow: '0', supT: '13',
+  cinT: '26', cinRH: '50', cinFlow: '2000', waterT: '7', waterM: '1', waterCp: '4190', waterFP: '', coilUA: '1500' };
+function with147(o) { var v = Object.assign({}, base147, o || {}); return THERMALUI147.evaluate(v); }
+function airflow147(out) { var r = out.room.rows.filter(function (x) { return x.label === 'Required supply airflow'; })[0]; return r ? Number(r.value) : NaN; }
+var b147 = with147();
+/* Golden: supply airflow from space sensible only, moist cp and density at room state (independent Python, 2185.99 m³/h) */
+ok(b147.room.refusal === null && Math.abs(airflow147(b147) - 2185.99) < 0.5,
+  'room readout: required supply airflow 2185.99 m³/h (space sensible only, independent Python) (P72-01)');
+ok(b147.coil.refusal === null && b147.coil.rows.length > 0 && b147.coil.rows[0].value === 'wet (condensing)',
+  'coil readout: 26 °C/50 % air with 7 °C water reports the wet regime from the engine (P72-02)');
+var blank147 = with147({ roomT: '' });
+ok(blank147.room.refusal !== null && /temperature/.test(blank147.room.refusal) && blank147.room.rows.length === 0,
+  'blank room temperature: refused with the engine reason, no rows shown (P72-03)');
+var noDT147 = with147({ supT: '24' });
+ok(noDT147.room.refusal === null && noDT147.room.rows.some(function (r) { return r.label === 'Required supply airflow' && r.value === '—'; }) && noDT147.room.supplyReason !== null,
+  'supply not below room: airflow shown as — with the supply reason (no fabricated flow) (P72-04)');
+var frz147 = with147({ waterT: '-5', waterFP: '' });
+ok(frz147.coil.refusal !== null && /freeze point/.test(frz147.coil.refusal),
+  'coil water at -5 °C with no freeze point: refusal shown verbatim (A53c) (P72-05)');
+var brine147 = with147({ waterT: '-5', waterFP: '-10' });
+ok(brine147.coil.refusal === null && brine147.coil.rows.length > 0,
+  'coil with brine freeze point -10 °C: -5 °C inlet computed (P72-06)');
+var flowUp147 = airflow147(with147({ supT: '13' })), flowHot147 = airflow147(with147({ roomT: '26' }));
+ok(Number.isFinite(flowUp147) && Number.isFinite(flowHot147) && flowHot147 !== flowUp147,
+  'anti-stale: changing room temperature moves the required supply airflow (P72-07)');
+var oaBig147 = with147({ oaFlow: '5000' });
+ok(oaBig147.room.feasibilityReason !== null || oaBig147.room.warnings.length > 0,
+  'outdoor air above supply: over-ventilation/infeasibility shown, not silent (P72-08)');
+/* Page wiring (HTML + script tags) */
+var html147 = require('fs').readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8');
+ok(['th-room-t', 'th-room-out', 'th-coil-out', 'th-water-fp', 'thermal-panel'].every(function (id) { return html147.indexOf('id="' + id + '"') >= 0; }) &&
+  html147.indexOf('js/thermal-ui.js?v=') >= 0 && html147.indexOf('js/thermal.js?v=') < html147.indexOf('js/thermal-ui.js?v='),
+  'index.html: thermal panel ids present and thermal-ui.js loads after thermal.js (P72-09)');
+var pub147 = require('fs').readFileSync(require('path').join(__dirname, '..', 'public-assets', 'index.html'), 'utf8');
+ok(pub147 === html147, 'public-assets/index.html identical to index.html for the D5 panel (P72-10)');
 delete global.psychrolib; /* §145 hygiene */
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
