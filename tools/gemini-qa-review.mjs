@@ -95,6 +95,7 @@ async function main() {
   diffText = truncate(diffText, MAX_DIFF_BYTES);
 
   const agentsMd = readOptional('AGENTS.md');
+  const qaSkill = readOptional('.github/skills/hvac-qa/SKILL.md');
   const qaHandoff = readOptional('docs/phases/phase-3/qa-handoff.md');
   const phase3Bugs = readOptional('docs/phases/phase-3/bugs.md');
 
@@ -107,7 +108,9 @@ async function main() {
     '2. Findings grouped by severity (High / Medium / Low), each citing file/line, concrete repro, acceptance criteria, and suggested test lock. If no genuine defects are found, say so plainly.',
     '3. A short PR hygiene check (script ?v= bumps, public-assets/ parity, bugs.md updates, Formula.md/Assumptions.md sync if calculations changed).',
     'Never invent issues that are not supported by the diff or test log.',
-  ].join('\n');
+    qaSkill ? 'Apply the depth checks in the hvac-qa skill below (HVAC logic, formula cross-check, assumption challenge, math, coding principles).' : '',
+    qaSkill ? '\n## hvac-qa skill\n' + qaSkill : '',
+  ].filter(Boolean).join('\n');
 
   const promptParts = [
     `## PR #${prNumber}: ${pr.title}`,
