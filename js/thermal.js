@@ -131,11 +131,17 @@
       /* Implied supply humidity: enthalpy balance over the space. */
       var hS = R.enthalpyJkg - spaceTot / massFlow;                                  // J/kg_da
       impliedW = (hS / 1000 - (CP_DA / 1000) * sup.temperatureC) / (H_V0 + (CP_V / 1000) * sup.temperatureC);
-      if (!S.ok) { feasible = null; feasReason = 'Supply feasibility not checked: ' + S.error; }
-      else if (mdaOa > massFlow) { feasible = false; feasReason = 'Outdoor-air dry-air mass flow (' + mdaOa.toFixed(4) + ' kg_da/s) exceeds the supply dry-air mass flow (' + massFlow.toFixed(4) + ' kg_da/s): the return-air flow would be negative.'; warnings.push(feasReason); }
-      else if (impliedW < 0) { feasible = false; feasReason = 'Supply cannot deliver the space load: implied supply humidity ratio ' + impliedW.toFixed(5) + ' kg/kg is negative (non-physical).'; warnings.push(feasReason); }
-      else if (impliedW > Wsat + 1e-12) { feasible = false; feasReason = 'Supply cannot deliver the space latent load (' + Math.round(spaceLat) + ' W) at ' + sup.temperatureC + ' °C: implied supply humidity ratio ' + impliedW.toFixed(5) + ' kg/kg exceeds saturation ' + Wsat.toFixed(5) + ' kg/kg.'; warnings.push(feasReason); }
-      else feasible = true;
+      if (!finite(impliedW)) impliedW = null;
+      /* QA60: every hard violation is evaluated independently and all
+       * active ones are reported (no else-if masking). */
+      var viol = [];
+      var MASS_TOL = 1e-9;   // relative tolerance on the dry-air mass-flow comparison (rounding only)
+      if (mdaOa > massFlow * (1 + MASS_TOL)) viol.push('Outdoor-air dry-air mass flow (' + mdaOa.toFixed(4) + ' kg_da/s) exceeds the supply dry-air mass flow (' + massFlow.toFixed(4) + ' kg_da/s): the return-air flow would be negative.');
+      if (impliedW !== null && impliedW < 0) viol.push('Supply cannot deliver the space load: implied supply humidity ratio ' + impliedW.toFixed(5) + ' kg/kg is negative (non-physical).');
+      if (S.ok && impliedW !== null && impliedW > Wsat + 1e-12) viol.push('Supply cannot deliver the space moisture balance (latent load ' + Math.round(spaceLat) + ' W) at ' + sup.temperatureC + ' °C: implied supply humidity ratio ' + impliedW.toFixed(5) + ' kg/kg exceeds saturation ' + Wsat.toFixed(5) + ' kg/kg.');
+      viol.forEach(function (m) { warnings.push(m); });
+      if (viol.length > 0) { feasible = false; feasReason = viol.join(' '); }
+      else feasible = S.ok ? true : null;
     }
 
     return {

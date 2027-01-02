@@ -3029,7 +3029,7 @@ ok(Math.abs(cvEquip36.pressureDropPa / 1000 - CALC.orificeDp(20, 50) * 0.9982) <
   'equipment Cv pressure = calc Cv (SG=1) x SG exactly (R23 lock)');
 
 /* §37 Audit round 24 — docs-vs-code drift guard: the Formula (F1-F23,
- * F21 added Phase 5 slice 2b) and Assumptions (A1-A40) registers must
+ * F21 added Phase 5 slice 2b) and Assumptions (A1-A52) registers must
  * stay complete and every F/A citation in js/ must resolve
  * (AGENTS §98 same-commit rule). */
 var fs37 = require('fs'), path37 = require('path');
@@ -8908,6 +8908,16 @@ var ovr145 = THERMAL145.roomLoads(base145(101325, { temperatureC: 35, relativeHu
 ok(ovr145.ok && ovr145.supply.feasible === false && /exceeds the supply dry-air mass flow/.test(ovr145.supply.feasibilityReason || '') &&
   ovr145.warnings.some(function (w) { return /return-air flow would be negative/.test(w); }),
   'over-ventilation: OA dry-air mass flow above supply is infeasible with a named warning (QA59) (P70-22)');
+/* QA60: concurrent infeasibilities are all reported, not masked */
+var multi145 = THERMAL145.roomLoads(base145(101325, { temperatureC: 35, relativeHumidity: 0.4, airflowM3h: 500 }, { sensibleW: 1000, latentW: 5000 }));
+ok(multi145.ok && multi145.supply.feasible === false && multi145.warnings.some(function (w) { return /exceeds the supply dry-air/.test(w); }) &&
+  multi145.warnings.some(function (w) { return /is negative/.test(w); }) && /exceeds the supply dry-air/.test(multi145.supply.feasibilityReason) && /is negative/.test(multi145.supply.feasibilityReason),
+  'concurrent over-ventilation + negative supply humidity are both reported (QA60) (P70-25)');
+/* exact 100 %-OA boundary: V_oa such that ṁ_oa = ṁ_sup (derived from the G1 baseline, linear in V) */
+var vBound145 = 500 * d145a.supply.massFlowKgS / d145a.outdoorAir.dryAirMassFlowKgS;
+var dm145 = THERMAL145.roomLoads(base145(101325, { temperatureC: 35, relativeHumidity: 0.4, airflowM3h: vBound145 }));
+ok(dm145.ok && !dm145.warnings.some(function (w) { return /exceeds the supply dry-air/.test(w); }),
+  'mass-flow comparison carries a rounding tolerance at the exact 100 %-OA boundary: no self-contradictory over-ventilation flag (QA60) (P70-26)');
 /* QA59: a failed supply-state evaluation is always warned, even when airflow is undefined */
 var hotS145 = THERMAL145.roomLoads(Object.assign(base145(101325), { supply: { temperatureC: 200 } }));
 ok(hotS145.ok && hotS145.supply.maxHumidityRatioKgKg === null &&
