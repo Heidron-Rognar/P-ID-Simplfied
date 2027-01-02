@@ -246,6 +246,12 @@ otherwise, to be locked in C1 tests.
   circuit into independent pressure zones (one head datum each); zone
   injection balance vs the PD cut flow is checked explicitly with a
   named diagnostic, and consistent zones solve independently.
+- **Head-to-head plumbing (QA12):** discharge-to-discharge /
+  suction-to-suction edges reverse the downstream pump (signed
+  rise subtracts) and warn per edge — never silent aiding.
+- **PD relief advisory (QA12):** on a single loop, required rise
+  (loop losses at the fixed flow) above `ratedPressureRiseKpa`
+  warns with magnitudes; PD shaft power stays excluded (A14).
 - **Reverse-flow pump operation** is approximate: the curve is
   evaluated at |Q| and a solution flow opposite the discharge
   direction warns explicitly (QA10 LOW, accepted for C1b).

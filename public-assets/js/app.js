@@ -1059,11 +1059,14 @@
     var engLiveText = '';
     if (engLive) {
       engLiveText = engLive.skipped ? 'Live: — (' + escapeHtml(engLive.skipReason || '') + ')'
-        : (engLive.headM != null ? 'Live: head ' + dsp(engLive.headM, 'm', 1) + ' · shaft ' + dsp(engLive.shaftPowerKw, 'kW', 2) +
+        : (engLive.kind === 'pump-pd' ? 'Live: PD fixed flow ' + dsp(engLive.ratedFlowM3h * (engLive.flowRatio != null ? engLive.flowRatio : 0), 'm³/h', 2) +
+            ' · rise set by system' + (engLive.flowRatio != null ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : '')
+          : (engLive.headM != null ? 'Live: head ' + dsp(engLive.headM, 'm', 1) + ' · shaft ' + dsp(engLive.shaftPowerKw, 'kW', 2) +
             (engLive.flowRatio != null ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : '')
-          : 'Live: Δp ' + dsp(engLive.pressureDropPa / 1000, 'kPa', 2) +
+          : (engLive.pressureDropPa == null ? 'Live: — (no live value for this component)'
+            : 'Live: Δp ' + dsp(engLive.pressureDropPa / 1000, 'kPa', 2) +
             (engLive.kFactor != null ? ' (K=' + simFmt(engLive.kFactor, 2) + ')' : '') +
-            (engLive.flowRatio != null ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : ''));
+            (engLive.flowRatio != null ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : ''))));
     }
     var engFieldList = engResolved ? engResolved.type.fields : [];
     var pumpCurveEditor = '';
@@ -1224,7 +1227,14 @@
           written = !!(wr && wr.ok);
           valueRefused = !!(wr && !wr.ok && wr.code === 'value');
         }
-        if (!written && !valueRefused) {
+        /* QA12: the legacy fallback must honour the same range rule
+         * as the registry path — an out-of-range value must not
+         * persist silently in el.eng only to fall back to defaults
+         * (invisible data loss). Refused values are not written; the
+         * re-render below shows the effective value. */
+        var legacyRefused = !written && !valueRefused && window.PID_EQUIPMENT &&
+          window.PID_EQUIPMENT.valueInRange && !window.PID_EQUIPMENT.valueInRange(key, v);
+        if (!written && !valueRefused && !legacyRefused) {
           editor.pushUndo();
           if (!el.eng) el.eng = {};
           el.eng[key] = v;

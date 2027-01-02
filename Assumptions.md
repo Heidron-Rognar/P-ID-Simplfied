@@ -19,8 +19,10 @@ replace with project/vendor data.
   demonstrator applies the single UI flow setting to *every* completed
   connection (series interpretation) — **except** in a supported
   parallel section (F16/A29), where the stated total flow is split
-  between branches by junction-head equality. Full network balancing
-  does not exist yet (Phase 3 solver). Floating (unterminated) pipes
+  between branches by junction-head equality. Full nodal network
+  balancing is implemented in the solver (`computeNetwork`, Stage C1b);
+  the Live UI still routes through the pattern solver/shim until
+  Stage C3. Floating (unterminated) pipes
   are skipped explicitly, never assumed connected.
 - **A3 — Nominal diameter = internal diameter.** A pipe's DN tag (e.g.
   DN50) is treated as the bore diameter in F1–F4. Real schedule/wall
@@ -36,7 +38,7 @@ replace with project/vendor data.
 
 ## Fluid properties
 
-- **A6 — Water only today.** Water properties come from the saturated-liquid
+- **A6 — Water today (plus EG/PG glycol–water).** Water properties come from the saturated-liquid
   table (ASHRAE Fundamentals), linearly interpolated in temperature
   (Formula F5), valid 0–100 °C. Outside that range the simulator fails
   explicitly.
@@ -109,9 +111,9 @@ equipment schedule.
 - **A14 — PD pump fixed-flow model.** A positive-displacement pump
   delivers (≈) constant *flow* (its displacement × speed =
   `ratedFlowM3h`); the system sets the pressure. Solve mode therefore
-  imposes Q = ratedFlowM3h and reports the system head there
-  (series circuits only; parallel sections fail explicitly, mixed
-  pump types fail explicitly). Manual mode reports no PD rise
+  imposes Q = ratedFlowM3h on its branch (any circuit topology in
+  the nodal solver — series, parallel branch, ring; branches with
+  conflicting fixed flows fail explicitly). Manual mode reports no PD rise
   (excluded from totals, with a warning) — previously a constant
   pressure rise was modelled, which is centrifugal-pump physics
   inverted (Sonnet audit F07). Slip vs pressure and relief-valve
@@ -171,9 +173,10 @@ for any valve credited in a calculation.
   rating; the other side is not solved.
 - **A23 — Pump/component coexistence.** Pump pressure rise and all loss Δp
   are summed in the readout's net figure (rise − pipe losses − component
-  losses). This is an energy-balance indicator for the demonstrator, not a
-  converged operating-point solve: the operating flow is *set by the user*,
-  not found from the pump/system curve intersection. That solve is Phase 3.
+  losses). In manual mode the operating flow is *set by the user*; the
+  converged pump/system-curve intersection solve (F15/F16 pattern
+  solver, and the Stage C1b nodal network solver) is implemented —
+  totals there are the solved-circuit scoped sums, not this raw sum.
 - **A24 — Visual flow animation is not physical time.** Dash speed is
   proportional to velocity with a display scale factor (48 px per m/s·s);
   reversed connections animate backwards. No transient/physical time
@@ -196,12 +199,15 @@ for any valve credited in a calculation.
   setting. **VERIFY** the depicted speed matches the intended duty.
 - **A27 — Operating-point solver scope.** The F15/F16 solve supports a
   single circuit in a supported topology pattern: a series path/cycle
-  (any number of centrifugal or PD pumps in series — heads add) or one
+  (any number of centrifugal pumps in series — heads add; PD pumps in
+  series impose their (shared) rated flow and add no head, A14) or one
   parallel section (trunk pumps with passive branches, or parallel
   branch pumps with passive trunk; A29). Zero pumps, multiple separate
   pump circuits, and unsupported branching fail the solve explicitly
-  with the manual flow as fallback. The result inherits A2's
-  single-circuit limitation until the Phase 3 network solver. Losses
+  with the manual flow as fallback. Multi-circuit general networks
+  are solved by the Stage C1b nodal solver (`computeNetwork`); the
+  pattern solver above remains the Live-UI path pending Stage C3
+  routing. Losses
   of components skipped at a trial flow are excluded from $H_{sys}$
   (with the standing ⚠ warnings); components outside the focus circuit
   are excluded from its system head with a stated warning.

@@ -301,6 +301,109 @@ filed here — they are the calculation layer Phase 5 builds on.)
   opened-only trigger documented as intentional.
 - Test lock: §99 P24-05/P24-06 (source-pattern). Commit: this commit.
 
+### QA12-01 — zero-length branch pipe: phantom-resistance split (Critical claim, partially reproduced)
+- QA evidence (prior solver): zero-length parallel branch returned
+  branchFlows ~1.21e24 m³/h silently. On current head the 2^80
+  doubling already fails honestly with NaN (QA-round guard), but a
+  zero-length branch pipe is SKIPPED by computeConnections, leaving
+  phantom junction-K resistance and a finite fabricated split
+  (verified: manual theta split 16.08/3.92 at stated 20 with the
+  branch pipes and chiller silently excluded).
+- Fix: zero-length path pipes are unevaluable in evaluatePath;
+  computeSystem names the pipe and refuses the manual split /
+  operating-point solve. Nodal solver already failed named (QA10).
+- Test lock: §100 P25-05. Commit: this commit.
+
+### QA12-02 — PD pump inspector showed "Live: Δp NaN kPa" (High, browser-confirmed by QA)
+- Cause: pump-pd evaluation returns headM/pressureDropPa null;
+  engLiveText fell through to pressureDropPa/1000.
+- Fix: explicit pump-pd live text (fixed flow + % of rated, rise
+  set by system) and a null-Δp guard. No browser-capable runner in
+  the sandbox — verified by source lock + suite, browser re-check
+  requested in the PR handoff.
+- Test lock: §100 P25-09 (source-pattern). Commit: this commit.
+
+### QA12-03 — head-to-head pumps solved as silent series-aiding (High)
+- Cause: pumpSign only recognised suction-in/discharge-out (+1)
+  and discharge-in/suction-out (−1); discharge→discharge plumbing
+  fell through to +1 for BOTH pumps.
+- Fix: entering via discharge or leaving via suction is reversed
+  (−1) for any pairing; nodal solver warns per offending edge
+  (discharge-to-discharge / suction-to-suction) plus the existing
+  reverse-flow warning. Signed rises now subtract — pumps fight.
+- Test lock: §100 P25-01. Commit: this commit.
+
+### QA12-04 — glycolVolPct ''/false → 0% (High claim) — verified already fixed
+- Probed on current head: '', false, null, '30' all refuse via
+  strictNum before the fluids backend (missing is not zero already
+  holds on both paths). No code change; regression-locked.
+- Test lock: §100 P25-03 (glycol clause). Commit: this commit.
+
+### QA12-05 — scheduler multi-output non-atomic write (High claim) — verified already fixed
+- Probed on current head with the exact QA shape (seed y1=1/y2=2,
+  run returns y1=99/y2=999 against max 100/5): trace error, y1
+  still holds 1 (BF-09 normalise-before-write + QA-round 6a
+  registry pre-validation + snapshot rollback). Register-failure
+  dependency leak likewise already rolled back.
+- Test lock: §100 P25-11. Commit: this commit.
+
+### QA12-06 — PD pump over-pressure silent; efficiency unused; constant-head remnants (Medium)
+- Fixed: single-loop PD required rise (loop losses at fixed flow)
+  above ratedPressureRiseKpa now warns with magnitudes (nodal
+  solver). PD efficiency/shaft power remains excluded in solve
+  mode — now stated in the warning text (A14: rise is system-set;
+  indicative shaft power deferred).
+- Noted, deferred: the legacy manual-pattern solver still
+  evaluates a PD trunk pump as constant rise in theta passing
+  (the 'pd-constant' source label is reachable there, contra the
+  "dead code" claim); series PD is fixed-flow correct. Aligning
+  the pattern solver is Stage C3 routing work — nodal solver is
+  correct today. Sole-bridge PD zones judge no required rise
+  (independent datums).
+- Test lock: §100 P25-02. Commit: this commit.
+
+### QA12-07 — bendK/defaultDiameterMm/numOr validation (Medium/Low)
+- bendK already refuses loudly (verified pre-existing). Stated
+  defaultDiameterMm (Infinity/≤0/non-numeric) now refuses loudly
+  in computeConnections + computeNetwork instead of silently
+  falling back to DN50 (the QA#16/17 lock was deliberately
+  updated — absent still defaults). numOr is now strict-typed
+  (unary + coerced ''/false/null to 0 and threw on Symbol).
+- Test lock: §100 P25-03/P25-09. Commit: this commit.
+
+### QA12-08 — bundle: systemIssues, deps trap, editor/inspector sanitisation, flat curve, sliders, docs (Medium/Low/Info)
+- systemIssues: electrical connections no longer count as
+  hydraulic connection; missing-tower error requires a CONNECTED
+  tower (unconnected tower keeps the error, CONNECTED wording);
+  ACU removed from the needs-chiller coil rule (self-contained).
+  (Explicit water-cooled chiller still always needs a tower, A40.)
+- deps: not-applicable -> missing discards a stored value when no
+  default exists (trap removed); with a default still refuses.
+- editor loadJSON: unknown engType dropped; on resolved types,
+  out-of-range/non-finite numeric eng fields and invalid
+  curveSource/condenserType dropped with a warning count;
+  depicted points replaced by cleaned form; unknown eng keys and
+  unresolved-symbol payloads preserved (extension philosophy +
+  CRIT-06 lock). Inspector legacy eng fallback now range-checked
+  like the registry path.
+- Flat centrifugal curve (shutoffRatio 1.0): solver advisory
+  (constant head, no runout limit); ratio >= 1 storage unchanged.
+- UI ranges: glycol slider max 60 -> 57 vol% (EG exceeds the 60
+  mass% correlation limit at 58+; probed EG max-ok 57, PG 59);
+  temp slider 0–90 -> -50–100 °C (water backend honestly refuses
+  outside 0–100; glycol sub-zero now reachable).
+- Verified already-correct QA claims (no change): EG 0 vol% at
+  0 °C (freezing clamped to 0, locked §61), idle sim copy
+  (already describes Melinder fallback), Research.md fluid rows
+  (already synced). Tee velocity/branch-port warnings are the
+  deterministic A38 velocity-source rule, kept.
+- Docs drift fixed: Assumptions A6 (water-only -> +EG/PG), A2/A23
+  (Phase-3-solver future tense), A14 (parallel PD now solves),
+  A27 (PD heads-add wording); Formula F16 (PD constant head ->
+  fixed-flow/no head term).
+- Test locks: §100 P25-04/P25-06/P25-07/P25-08/P25-10.
+  Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

@@ -183,8 +183,15 @@
     }
     var scaleN = safeNum(params.scaleMmPerUnit);
     var scale = Number.isFinite(scaleN) && scaleN > 0 ? scaleN : DEFAULT_SCALE_MM_PER_UNIT;
-    var ddN = safeNum(params.defaultDiameterMm);
-    var defaultDiameter = Number.isFinite(ddN) && ddN > 0 ? ddN : DEFAULT_DIAMETER_MM; /* QA low: Infinity passed ddN>0 and poisoned every untagged pipe */
+    /* QA12: a STATED defaultDiameterMm must be finite > 0 (same
+     * stated-parameter rule as minorK/bendK above) — Infinity/-5/'abc'
+     * used to fall back silently to DN50, hiding a broken input.
+     * Absent still defaults to DN50. */
+    var statedDefDia = params.defaultDiameterMm == null ? null : strictNum(params.defaultDiameterMm);
+    if (statedDefDia != null && !(Number.isFinite(statedDefDia) && statedDefDia > 0)) {
+      return { ok: false, error: 'defaultDiameterMm (assumed diameter for untagged pipes) must be a finite number > 0.', results: [], warnings: warnings };
+    }
+    var defaultDiameter = statedDefDia != null ? statedDefDia : DEFAULT_DIAMETER_MM;
     var results = [], total = 0, computed = 0;
     (Array.isArray(items) ? items : []).forEach(function (item) {
       if (!item || typeof item !== 'object') {
@@ -461,9 +468,13 @@
     var inPort = inEdge ? endpointPort(inEdge, uid) : null;
     var outPort = outEdge ? endpointPort(outEdge, uid) : null;
     if (inPort === 'suction' && outPort === 'discharge') return 1;
-    if (inPort === 'discharge' && outPort === 'suction') return -1;
-    if (idx === 0 && !path.cycle && outPort === 'suction') return -1;
-    if (idx === seq.length - 1 && !path.cycle && inPort === 'discharge') return -1;
+    /* QA12 (head-to-head plumbing): entering through the discharge
+     * port, or leaving through the suction port, means this pump is
+     * traversed backwards — discharge-to-discharge and
+     * suction-to-suction pairings make the downstream pump reversed
+     * (opposing), never silently series-aiding. Unnamed ports keep
+     * the +1 drawing-order default. */
+    if (inPort === 'discharge' || outPort === 'suction') return -1;
     return 1;
   }
 
@@ -714,6 +725,14 @@
         if (!badPipe && rr.skipped && rr.skipReason === 'invalid pipe inputs') badPipe = rr;
       });
       if (badPipe) return { invalid: 'pipe ' + badPipe.id + ' could not be evaluated at Q=' + Q + ' m³/h (invalid pipe inputs)' };
+      /* QA12: a zero-length path pipe is skipped by computeConnections
+       * and would contribute 0 loss — a phantom zero-resistance branch
+       * whose split is set by stray junction K alone. Unevaluable. */
+      var zeroPipe = null;
+      (pipeRes.results || []).forEach(function (rr) {
+        if (!zeroPipe && rr.skipped && rr.skipReason === 'route has no length') zeroPipe = rr;
+      });
+      if (zeroPipe) return { invalid: 'pipe ' + zeroPipe.id + ' has no route length (zero-length or missing route points) — path has no computable hydraulic resistance' };
       pipeLoss = pipeRes.totalPressureDropPa;
       var velById = Object.create(null);
       pipeRes.results.forEach(function (r) { if (!r.skipped) velById[r.id] = r.velocityMps; });
@@ -1126,8 +1145,11 @@
      * network explicitly with the pipe named (QA10 LOW). */
     var scaleN = safeNum(params.scaleMmPerUnit);
     var scaleM = Number.isFinite(scaleN) && scaleN > 0 ? scaleN : DEFAULT_SCALE_MM_PER_UNIT;
-    var ddN = safeNum(params.defaultDiameterMm);
-    var defDia = Number.isFinite(ddN) && ddN > 0 ? ddN : DEFAULT_DIAMETER_MM;
+    var statedDefDiaN = params.defaultDiameterMm == null ? null : strictNum(params.defaultDiameterMm);
+    if (statedDefDiaN != null && !(Number.isFinite(statedDefDiaN) && statedDefDiaN > 0)) {
+      return { ok: false, error: 'defaultDiameterMm (assumed diameter for untagged pipes) must be a finite number > 0.', warnings: warnings };
+    }
+    var defDia = statedDefDiaN != null ? statedDefDiaN : DEFAULT_DIAMETER_MM;
     var edgeItemSet = new Set();
     graph.edges.forEach(function (e) { edgeItemSet.add(e.item); });
     var staticByItem = new Map(), staticsWarned = Object.create(null), staticErr = null;
@@ -1677,6 +1699,18 @@
       totalPressureDropPa: totalDp, computedCount: computedCount, warnings: pipeWarningsF };
 
     /* ---- Reporting: components ---- */
+    /* QA12: head-to-head plumbing detection — an edge joining two
+     * discharge ports (or two suction ports) faces the pumps against
+     * each other; the downstream pump is traversed backwards. */
+    var hhAtEl = Object.create(null);
+    graph.edges.forEach(function (e) {
+      var pa = endpointPort(e.item, e.from), pb = endpointPort(e.item, e.to);
+      if (pa && pa === pb && (pa === 'discharge' || pa === 'suction')) {
+        hhAtEl[e.from] = pa; hhAtEl[e.to] = pa;
+        warnings.push(e.from + ' ↔ ' + e.to + ': ' + pa + '-to-' + pa +
+          ' connection (' + e.id + ') — head-to-head plumbing: the downstream pump is reversed and its rise subtracts (signed); the pumps fight, they do not add heads. Check the pump orientation.');
+      }
+    });
     var components = [], compDpTotal = 0, pumpRiseTotal = 0, hasPD = false;
     var pumpUidsW = [], pumpFlowsW = Object.create(null);
     els.forEach(function (el) {
@@ -1734,6 +1768,12 @@
         if (de.pump && detRec.Q * de.dir < 0) {
           warnings.push(el.uid + ' (' + res.type.id + '): solution flow is opposite the pump discharge direction — the pump curve is evaluated at |Q| (reverse-flow operation is approximate in the network solver).');
         }
+        if (de.pump && !ev.skipped) {
+          if (res.type.kind === 'pump-curve' && (res.values.curveSource || 'parametric') === 'parametric' &&
+              typeof res.values.shutoffRatio === 'number' && res.values.shutoffRatio === 1) {
+            warnings.push(el.uid + ' (' + res.type.id + '): flat pump curve (shutoff ratio 1.0) — constant head at every flow with no runout limit; the operating flow is set only by the system. Real centrifugal pumps curve down toward zero head (ratio > 1).');
+          }
+        }
       } else {
         Object.keys(de.ev).forEach(function (k) { entry[k] = de.ev[k]; });
         compDpTotal += de.ev.pressureDropPa || 0;
@@ -1762,6 +1802,24 @@
      * instead of −2×losses. */
     var netPa = (singleLoop && !hasPD) ? (pumpRiseTotal - loopSgn * (totalDp + compDpTotal)) : null;
     var headMOk = singleLoop && !hasPD; /* QA11-03: summed heads are meaningless off-loop */
+    /* QA12: a PD pump's required rise is the system loss it works
+     * against. On a single loop that is exactly the loop loss total;
+     * exceeding the relief rating (ratedPressureRiseKpa) must warn —
+     * previously the pump silently ran at any pressure with
+     * pumpRisePa = 0 and no advisory. (Sole-bridge PD zones have
+     * independent datums, so no required rise is judged there.) */
+    if (singleLoop && hasPD) {
+      var pdUidsLoop = pumpUidsW.filter(function (u) { var r9 = resolved[u]; return r9 && r9.type.kind === 'pump-pd'; });
+      if (pdUidsLoop.length === 1) {
+        var pdRatedKpa = +resolved[pdUidsLoop[0]].values.ratedPressureRiseKpa;
+        var pdRequiredPa = totalDp + compDpTotal;
+        if (Number.isFinite(pdRatedKpa) && pdRatedKpa > 0 && pdRequiredPa > pdRatedKpa * 1000) {
+          warnings.push(pdUidsLoop[0] + ' (pump-pd): the system requires ' + (pdRequiredPa / 1000).toFixed(1) +
+            ' kPa at the fixed flow, exceeding the rated pressure rise (relief rating) of ' + pdRatedKpa +
+            ' kPa — a relief valve would lift; check the system resistance or the pump rating. PD efficiency is not applied in solve mode (shaft power excluded).');
+        }
+      }
+    }
     var totals = { pipeDpPa: totalDp, componentDpPa: compDpTotal,
       pumpRisePa: pumpRiseTotal, netPa: netPa };
     var opPumps = pumpUidsW;
@@ -1846,6 +1904,28 @@
     var density = manual.pipe.fluid.densityKgM3;
     var rhoG = density * EQUIP.G;
     var ctx = { graph: topo.graph, params: params, densityKgM3: density, rhoG: rhoG };
+    /* QA12: a zero-length pipe ON a solved path (series path / theta
+     * trunk or branch) is skipped by computeConnections and would
+     * leave that path with phantom resistance (junction K only) —
+     * name it and refuse the split/solve instead of silently
+     * fabricating branch flows. Manual stated-flow evaluation off
+     * path keeps its graceful skip semantics. */
+    var zeroLenEdgeId = null;
+    (function () {
+      var resByIdZ = Object.create(null);
+      (manual.pipe.results || []).forEach(function (r) { resByIdZ[r.id] = r; });
+      var zPaths = [];
+      if (topo.path) zPaths.push(topo.path);
+      if (topo.trunk) zPaths.push(topo.trunk);
+      (topo.branches || []).forEach(function (b) { zPaths.push(b); });
+      for (var zi = 0; zi < zPaths.length && !zeroLenEdgeId; zi++) {
+        var zEdges = zPaths[zi].edges || [];
+        for (var zj = 0; zj < zEdges.length; zj++) {
+          var zr = resByIdZ[zEdges[zj].id];
+          if (zr && zr.skipped && zr.skipReason === 'route has no length') { zeroLenEdgeId = zEdges[zj].id; break; }
+        }
+      }
+    })();
     function lossHeadOf(path, Q) { var ev = evaluatePath(path, Q, ctx); return ev.invalid ? NaN : ev.lossDpPa / rhoG; }
     function netHeadOf(path, Q) { var ev = evaluatePath(path, Q, ctx); return ev.invalid ? NaN : (ev.lossDpPa / rhoG - ev.pumpHeadM); }
     function bisectFn(fn, lo, hi) {
@@ -2091,7 +2171,9 @@
     if (params.solveOperatingPoint) {
       operatingPoint = { solved: false, pumpUid: null, pumps: [], source: null, reason: null };
       function failWith(reason) { operatingPoint.reason = reason; }
-      if (topo.unsupportedReason) {
+      if (zeroLenEdgeId) {
+        failWith('pipe ' + zeroLenEdgeId + ': route has no length (zero-length or missing route points) — a zero-resistance path cannot be solved for an operating point');
+      } else if (topo.unsupportedReason) {
         failWith(topo.unsupportedReason);
         (Array.isArray(elements) ? elements : []).forEach(function (el) {
           if (!el) return;
@@ -2332,6 +2414,9 @@
       if (pdPumpUidsIn(topo).length) {
         thetaSplitFailed = true;
         finalRes.warnings.push('positive-displacement pumps in a parallel section: branch split not modelled (fixed-flow PD is series-only, A14) — stated flow applied to every pipe');
+      } else if (zeroLenEdgeId) {
+        thetaSplitFailed = true;
+        finalRes.warnings.push('pipe ' + zeroLenEdgeId + ': route has no length (zero-length or missing route points) — parallel branch without hydraulic resistance cannot be split; same stated flow applied to every pipe (mass not conserved)');
       } else if (topo.case === 'parallel-pumps') {
         var mf = thetaFlowsAt(params.flowM3h);
         if (mf) {
@@ -2475,7 +2560,7 @@
       flowSignsByConnection: flowSignsForTopology(topo, items) };
   }
 
-  function numOr(v, fallback) { var n = +v; return Number.isFinite(n) && n >= 0 ? n : fallback; } /* 0 is a valid stored K */
+  function numOr(v, fallback) { return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fallback; } /* strict (QA12): unary + coerced ''/false/null to 0 and threw on Symbol; 0 is a valid stored K */
 
   var api = { parseDN: parseDN, polylineLength: polylineLength,
     computeConnections: computeConnections, computeSystem: computeSystem, detectTopology: detectTopology,

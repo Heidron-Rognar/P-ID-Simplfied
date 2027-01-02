@@ -446,8 +446,12 @@
       var conns = Array.isArray(connections) ? connections : [];
       var connected = Object.create(null);
       conns.forEach(function (c) {
-        if (c && c.fromEl != null) connected[c.fromEl] = true;
-        if (c && c.toEl != null) connected[c.toEl] = true;
+        /* QA12: an electrical (or other non-hydraulic) line does not
+         * hydraulically connect its endpoints — a chiller tied only
+         * by an electrical connection must not count as connected. */
+        if (!c || c.system === 'electrical') return;
+        if (c.fromEl != null) connected[c.fromEl] = true;
+        if (c.toEl != null) connected[c.toEl] = true;
       });
       var chillers = [], towers = 0, towerConnected = false, coils = [], hasPump = false;
       els.forEach(function (el) {
@@ -457,7 +461,7 @@
         var isConn = el.uid != null && !!connected[el.uid]; /* uid-less records can never count as connected (double-audit guard) */
         if (tid === 'chiller') chillers.push({ el: el, connected: isConn });
         else if (tid === 'cooling-tower') { towers++; if (isConn) towerConnected = true; }
-        else if (tid === 'fcu' || tid === 'ahu' || tid === 'acu') coils.push({ connected: isConn });
+        else if (tid === 'fcu' || tid === 'ahu') coils.push({ connected: isConn }); /* QA12: an ACU is self-contained (own refrigeration circuit) — it never needs a chiller */
         else if (tid === 'pump-centrifugal' || tid === 'pump-pd') hasPump = true;
       });
       var needsTower = chillers.some(function (c) {
@@ -465,8 +469,10 @@
         if (cond === 'air') return false;
         return cond === 'water' ? true : c.connected;
       });
-      if (needsTower && towers === 0) {
-        issues.push({ level: 'error', text: 'Water-cooled chiller has no cooling tower in the drawing — condenser heat has nowhere to go. Add a cooling tower, or set the chiller condenser type to Air-cooled.' });
+      if (needsTower && !towerConnected) {
+        issues.push({ level: 'error', text: towers > 0
+          ? 'Water-cooled chiller has no CONNECTED cooling tower — condenser heat has nowhere to go through a connected path. Connect the tower, or set the chiller condenser type to Air-cooled.'
+          : 'Water-cooled chiller has no cooling tower in the drawing — condenser heat has nowhere to go. Add a cooling tower, or set the chiller condenser type to Air-cooled.' });
       }
       if (towerConnected && chillers.length === 0) {
         issues.push({ level: 'warn', text: 'Cooling tower is connected but there is no chiller in the drawing — it has no heat to reject.' });
