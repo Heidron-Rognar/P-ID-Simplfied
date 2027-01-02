@@ -655,6 +655,18 @@ filed here — they are the calculation layer Phase 5 builds on.)
   copy paths covered).
 - Test locks: §118 P43-01..03. Commit: this commit.
 
+### QA30 — Bot PASS-WITH-NOTES follow-ups on 43df575
+- `computeNetwork` flags stated-parameter refusals with
+  structured `paramError: true` (circuit-params and per-circuit
+  fluid-property failures); `computeSystem` branches on the flag
+  (error-prefix regex kept as backstop) so refusal parity no
+  longer depends on message wording.
+- `circuitParamsOf` strips the `circuits` table into
+  per-circuit params at the source.
+- Double `buildNetworkGraph` on routed SYS calls: accepted
+  as-is (trivial vs solve cost; revisit at C3 routing).
+- Test locks: §119 P44-01..02. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

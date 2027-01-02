@@ -664,7 +664,7 @@ bit-identical legacy (D5). Reported pump rises/powers in
 
 Implementation: `js/sim.js` (`computeNetwork`, `netBranchLaw`,
 `netSolveBranchFlow`, `netIllinois`, `netBranchDeriv`); D5 shim
-routing in `computeSystem`; locks §97–§118 in `tests/test-logic.js`.
+routing in `computeSystem`; locks §97–§119 in `tests/test-logic.js`.
 
 ---
 

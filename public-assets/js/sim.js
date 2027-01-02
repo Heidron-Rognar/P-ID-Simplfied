@@ -1162,7 +1162,7 @@
     });
     function circuitParamsOf(ci) {
       var out = {};
-      Object.keys(params).forEach(function (k) { out[k] = params[k]; });
+      Object.keys(params).forEach(function (k) { if (k !== 'circuits') out[k] = params[k]; }); /* QA30: per-circuit params carry no circuits table */
       var ov = circOverridesC2[ci] || {};
       ['fluidId', 'temperatureC', 'glycolVolPct', 'pressurePa', 'flowM3h', 'roughnessMm', 'minorK', 'bendK', 'defaultDiameterMm'].forEach(function (k) {
         if (ov[k] !== undefined) out[k] = ov[k];
@@ -1232,7 +1232,7 @@
     var heads = Object.create(null), circuits = [], branchFlows = new Map();
     var interiorDetail = Object.create(null); /* uid -> detail record */
     var junctionSetAll = Object.create(null), consumedInj = Object.create(null);
-    var compErr = null;
+    var compErr = null, compErrParamC2 = false; /* QA30: stated-parameter refusals flagged structurally (computeSystem must not rely on error wording alone) */
     var elOrder = Object.create(null);
     els.forEach(function (el, idx) { if (el.uid != null && elOrder[el.uid] == null) elOrder[el.uid] = idx; });
 
@@ -1247,11 +1247,11 @@
        * (single eval budget) swaps fluid fields per circuit; the
        * solve is sequential so no cross-circuit contamination. */
       var paramsC2 = circuitParamsOf(ciC2);
-      if (paramsC2.error) { compErr = paramsC2.error; return; }
+      if (paramsC2.error) { compErr = paramsC2.error; compErrParamC2 = true; return; }
       var propsC2 = FLUIDS.properties(paramsC2.fluidId || 'water', { temperatureC: paramsC2.temperatureC,
         concentration: paramsC2.glycolVolPct != null ? strictNum(paramsC2.glycolVolPct) / 100 : undefined,
         pressurePa: paramsC2.pressurePa != null ? strictNum(paramsC2.pressurePa) : undefined });
-      if (!propsC2.ok) { compErr = 'circuit ' + (ciC2 + 1) + ' (' + compNodes.join(', ') + '): ' + propsC2.error; return; }
+      if (!propsC2.ok) { compErr = 'circuit ' + (ciC2 + 1) + ' (' + compNodes.join(', ') + '): ' + propsC2.error; compErrParamC2 = true; return; }
       ctx.params = paramsC2; ctx.densityKgM3 = propsC2.densityKgM3;
       ctx.dynamicViscosityPaS = propsC2.dynamicViscosityPaS;
       ctx.rhoG = propsC2.densityKgM3 * EQUIP.G; ctx.statedRoughness = paramsC2._roughness;
@@ -1714,7 +1714,7 @@
     if (unconsumedInj.length) {
       warnings.push('injections at ' + unconsumedInj.join(', ') + ' have no connected circuit to act on — ignored.');
     }
-    if (compErr) return { ok: false, error: compErr, warnings: warnings };
+    if (compErr) return { ok: false, error: compErr, paramError: compErrParamC2, warnings: warnings };
 
     /* ---- Reporting: pipes (computeConnections at solved flows) ---- */
     var idSeen = Object.create(null), dupPipeIds = [];
@@ -2135,8 +2135,8 @@
         return { ok: false, error: net1b.error || 'network solve failed', pipe: manual.pipe, components: [],
           warnings: [(net1b.error || 'network solve failed') + ' — stated injections cannot be satisfied by the network solver; refusing silent fallback to pattern flows.'],
           operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
-      } else if (net1b.error && /^circuit \d+/.test(net1b.error)) {
-        /* C2 review (M2): invalid explicitly stated per-circuit params refuse by circuit name in computeSystem too — legacy fallback is only for solver/topology failures, never for stated-parameter refusals. */
+      } else if (net1b.error && (net1b.paramError === true || /^circuit \d+/.test(net1b.error))) {
+        /* C2 review (M2) + QA30: invalid explicitly stated per-circuit params refuse by circuit name in computeSystem too — detected via the structured paramError flag (regex kept as backstop) — legacy fallback is only for solver/topology failures, never for stated-parameter refusals. */
         return { ok: false, error: net1b.error, pipe: manual.pipe, components: [], warnings: [net1b.error],
           operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
       } else if (multiCircuitC2) {

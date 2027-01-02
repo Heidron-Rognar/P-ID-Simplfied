@@ -149,7 +149,7 @@ registry gains per-circuit parameter groups (see §5 C3).
 - App readout lists per-circuit totals/status (no per-circuit editing
   UI yet — parameters come from the registry defaults per circuit,
   see D2/D3).
-  **Landed (§113 P38, QA25 §114 P39, QA26 §115 P40, QA27 §116 P41, QA28 §117 P42, QA29 §118 P43):** per-circuit fluids/boundaries via
+  **Landed (§113 P38, QA25 §114 P39, QA26 §115 P40, QA27 §116 P41, QA28 §117 P42, QA29 §118 P43, QA30 §119 P44):** per-circuit fluids/boundaries via
   `params.circuits`; `computeSystem` routes multi-circuit drawings
   nodally in both modes (nodal failure → legacy fallback with
   warning, hard error when injections stated); readout lists loops;
