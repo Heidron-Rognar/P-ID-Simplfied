@@ -557,6 +557,18 @@ filed here — they are the calculation layer Phase 5 builds on.)
 - Low: Formula F22 lock range synced to §97–§111.
 - Test lock: §111 P36-01. Commit: this commit.
 
+### QA23 — Gemini bot round 8 (PASS WITH NOTES, no High/Medium) follow-ups
+- loadJSON: an altered `curveLabel` is persisted only when the
+  cleaned value is still a string (defensive; real `valuesFor`
+  cannot currently yield a non-string cleaned label).
+- Inspector legacy-refusal: `typeof valueInRange === 'function'`
+  guard, matching editor.js stub parity.
+- Docs: Research.md bulk-temperature row and Assumptions A6
+  heading no longer say "water today".
+- Test lock: §112 P37-01 (source-pattern, honestly labelled).
+  Commit: this commit. Bot loop closed here — human QA approval
+  of `aec276e` governs; further bot Lows become backlog notes.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

@@ -1236,7 +1236,7 @@
          * (invisible data loss). Refused values are not written; the
          * re-render below shows the effective value. */
         var legacyRefused = !written && !valueRefused && window.PID_EQUIPMENT &&
-          window.PID_EQUIPMENT.valueInRange && !window.PID_EQUIPMENT.valueInRange(key, v);
+          typeof window.PID_EQUIPMENT.valueInRange === 'function' && !window.PID_EQUIPMENT.valueInRange(key, v); /* bot R8: typeof-parity with editor.js stub guard */
         if (!written && !valueRefused && !legacyRefused) {
           editor.pushUndo();
           if (!el.eng) el.eng = {};

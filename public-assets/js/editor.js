@@ -1114,7 +1114,7 @@
               }
               if (k === 'curveSource' || k === 'condenserType' || k === 'curveLabel') {
                 if (v === engRes.values[k]) return;
-                if (k === 'curveLabel' && typeof v === 'string') { el.eng[k] = engRes.values[k]; engDropped++; return; } /* altered by valuesFor (slice): not silent */
+                if (k === 'curveLabel' && typeof v === 'string' && typeof engRes.values[k] === 'string') { el.eng[k] = engRes.values[k]; engDropped++; return; } /* altered by valuesFor (slice): not silent; bot R8: never persist a non-string cleaned label */
                 delete el.eng[k]; engDropped++;
                 return;
               }

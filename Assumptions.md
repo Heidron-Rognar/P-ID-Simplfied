@@ -38,7 +38,7 @@ replace with project/vendor data.
 
 ## Fluid properties
 
-- **A6 — Water today (plus EG/PG glycol–water).** Water properties come from the saturated-liquid
+- **A6 — Water and EG/PG glycol–water liquids.** Water properties come from the saturated-liquid
   table (ASHRAE Fundamentals), linearly interpolated in temperature
   (Formula F5), valid 0–100 °C. Outside that range the simulator fails
   explicitly. EG/PG glycol–water uses Melinder correlations (A8) over

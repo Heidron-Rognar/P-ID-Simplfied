@@ -210,7 +210,7 @@ Cd = 0.61 (F9); Cv conversions 4.40287 gpm per m³/h and 6894.757 Pa/psi
 | Property | Category | Status | Depends on | Brief explanation |
 | --- | --- | --- | --- | --- |
 | Fluid identity + composition (glycol % etc.) | User Input (scenario) | ✅ water + EG/PG glycol–water (Melinder fallback, A8); brines/refrigerants/unknown fail explicitly | — | CoolProp HEOS (bundled WASM) is primary when loaded, tables/Melinder fallback otherwise (A8); water is never substituted |
-| Bulk temperature (°C) | User Input (scenario) | ✅ sim bar | — | Property lookup key (water today) |
+| Bulk temperature (°C) | User Input (scenario) | ✅ sim bar | — | Property lookup key (water / EG–PG glycol–water; CoolProp primary, F5/F20) |
 | Pressure, humidity state pair | User Input (scenario) | ✅ sim Pressure/Elevation inputs (ISA barometric seed); CoolProp state pairs live | — | CoolProp needs 2 state variables; moist air needs (T, W or RH, p) ([CoolProp humid air](https://coolprop.org/fluid_properties/HumidAir.html)) |
 | Density ρ, viscosity μ, cp, ν | **Affected** (lookup/interpolation) | ✅ water table F5; glycol Melinder correlations F5 (A8) | fluid + temperature (+composition) | ASHRAE saturated-liquid water table, linear interpolation |
 | Moist-air h, W, T_wb, T_dp, ρ_air | **Affected** | ✅ PsychroLib bundled (`js/psychrolib.js`); CoolProp-HA not used | dry-bulb + humidity parameter + pressure | ASHRAE Ch.1 formulae ([PsychroLib](https://github.com/psychrometrics/psychrolib/blob/master/docs/overview.md)) |
