@@ -223,6 +223,26 @@ otherwise, to be locked in C1 tests.
   follows the same discipline (Set membership for visited edges,
   numeric Jacobian over junctions only, 300k branch-law evaluation
   budget → explicit error instead of a hang).
+- **QA10 stress fixes (PR #53 audit):** per-pipe statics precomputed
+  once + direct `calc` calls (fluid props fetched once per solve, not
+  per probe — R134a mesh 50 s → ~20 ms with a smoke timing guard),
+  analytic Jacobian (`dQ/dH = 1/(dLaw/dQ)`), spanning-tree warm start,
+  strict-decrease line search, and two-sided root preference for
+  non-monotone pump branches. Local rerun: 200/200 random injection
+  meshes (KCL ≤ 1e-10 rel) and 120/120 pumped cases converge; 6×6 and
+  8×8 grids solve in ~10–30 ms (table backend).
+- **PD pumps are fixed-flow boundaries (A14)** in the nodal solver:
+  branch flow pinned at dir × rated flow (conflicting PD flows in one
+  branch are an explicit error); the PD pressure jump is recovered
+  from the branch head balance, excluded from `pumpRisePa`, and
+  forces `netPa` to null.
+- **`totals.netPa` is meaningful only for a single unbranched loop**
+  of curve pumps (signed rises): branched networks sum every
+  pipe once, so rise−loss is not a balance there — report null and
+  use heads/flows. Pump rises are signed vs branch traversal.
+- **Reverse-flow pump operation** is approximate: the curve is
+  evaluated at |Q| and a solution flow opposite the discharge
+  direction warns explicitly (QA10 LOW, accepted for C1b).
 
 ## 8. Acceptance criteria (per slice)
 

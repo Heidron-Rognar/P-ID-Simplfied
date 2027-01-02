@@ -185,6 +185,81 @@ filed here — they are the calculation layer Phase 5 builds on.)
 - Test lock: §96 P21-02 (source pattern) + unchanged 763-lock suite.
 - Commit: this commit.
 
+### QA10-01 — CRITICAL-1: nodal law re-queried the fluid backend per probe (perf cliff)
+- Symptom: PR #53 audit — R134a mesh 50.0 s, 3×3 grid 129 s, 4×4
+  grid > 360 s; table-backend 6×6/8×8 grids exhausted the 300k
+  evaluation budget in ~0.74 s. Every bisection step inside every
+  finite-difference Jacobian column re-ran `computeConnections`,
+  re-parsing geometry and re-querying `FLUIDS.properties` (CoolProp
+  WASM per call).
+- Cause: `netBranchLaw` delegated to `computeConnections` per probe
+  instead of evaluating pipes directly on cached statics.
+- Fix: per-pipe statics (D, L, ΣK incl. bend weight) precomputed
+  once per solve; branch law calls `CALC.pipePressureDrop` directly
+  with the solve-wide fluid props; Jacobian is analytic
+  (dQ/dH = 1/(dLaw/dQ)); branch inversion uses false-position
+  (Illinois). Mesh now ~20 ms through real CoolProp.
+- Test lock: §98 P23-04 (6×6 grid) + smoke-wasm mesh timing guard
+  (< 5 s; measured 21 ms).
+- Commit: this commit.
+
+### QA10-02 — CRITICAL-2: PD pump solved as constant-pressure, not fixed-flow
+- Symptom: audit — PD ring (rated 10 m³/h) solved to 50.06 m³/h with
+  `pumpRisePa = 0` excluded yet the law balancing rise = losses;
+  parallel PD likewise unpinned. Contradicted A14.
+- Cause: branch law charged PD pumps a constant rise
+  (ratedPressureRiseKpa) like a curve pump.
+- Fix: PD pumps are fixed-flow boundaries — branch flow pinned at
+  dir × ratedFlowM3h (conflicting pins in one branch = explicit
+  error); the PD pressure jump is recovered from the branch head
+  balance at reporting and excluded from totals.
+- Test lock: §98 P23-01 (ring pinned exact) + P23-02 (parallel).
+- Commit: this commit.
+
+### QA10-03 — CRITICAL-3: totals double-counted opposing/parallel pumps
+- Symptom: audit — opposing unequal pumps gave netPa +88.8 kPa
+  (2× the opposing rise double-counted); branched networks reported
+  large nonzero netPa despite exact power balance.
+- Cause: `pumpRiseTotal` summed magnitudes, and `netPa` summed every
+  pipe once across parallel paths (not a loop balance).
+- Fix: pump rises signed vs branch traversal (matches the law);
+  `netPa` reported only for a single unbranched curve-pump loop,
+  null otherwise (incl. any PD pump).
+- Test lock: §98 P23-03 (opposing netPa ~0; mesh netPa null).
+- Commit: this commit.
+
+### QA10-04 — HIGH-1: 8% of random meshes failed to converge
+- Symptom: audit fuzz 276/300 converged; failures incl. a 6-node
+  tree at Q=1 m³/h, plus 6×6/8×8 grids. Causes: 1 Pa finite-
+  difference heads at ΔH≈0 (dQ/dH→∞), zero-head start, non-strict
+  line search.
+- Fix: analytic Jacobian (no head perturbations); spanning-tree
+  warm start (KCL-exact tree flows, heads from tree laws); strict-
+  decrease backtracking; two-sided root preference for
+  non-monotone pump branches (nearest last iterate, else pump
+  direction). Local rerun: 200/200 injection fuzz (KCL ≤ 1e-10
+  rel), 120/120 pumped cases.
+- Test lock: §98 P23-04/P23-05 + fuzz evidence in PR #53 re-audit
+  comment.
+- Commit: this commit.
+
+### QA10-05 — MEDIUM/LOW bundle: silent boundary/identity failures
+- Symptom: manual shim silently ignored stated flowM3h on pumped
+  meshes; injections were global (second circuit silently zeroed);
+  duplicate pipe ids collided in flow maps; uid-less elements
+  coerced to `byUid["undefined"]`; isolated-node injections
+  vanished; zero-length pipes gave a generic solve error.
+- Fix: circulation warning when stated flow is not imposed;
+  per-circuit injection selection (uninjected pump-less circuits
+  default-inject with warning); duplicate pipe ids warn with
+  per-entry reporting by index; uid-less elements skipped with
+  warning; unconsumed injections warn; invalid route lengths fail
+  upfront naming the pipe. Reverse-flow pump operation warns
+  (curve at |Q| is approximate — accepted limitation); pump at a
+  junction remains warn-only (rise unmodelled, documented).
+- Test lock: §98 P23-06…P23-12.
+- Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

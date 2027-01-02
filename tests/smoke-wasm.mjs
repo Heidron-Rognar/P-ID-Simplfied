@@ -173,5 +173,33 @@ chk('CP-off sub-triple-point water refused (no liquid below 611.657 Pa)',
   triple.ok === false && /below the triple-point/.test(triple.error),
   triple.ok ? ('LEAKED rho=' + triple.densityKgM3) : triple.error.slice(0, 60));
 
+/* Stage C1b mesh case (scope §8): nodal solver through the REAL
+ * backend. Regression guard for QA10/CRITICAL-1 — the branch law
+ * must not re-query the fluid backend per probe (was 50 s on this
+ * mesh before statics precomputation; now props are fetched once). */
+F.setCoolpropLoader(null);
+F.setCoolpropModule(CP);
+{
+  const tE = (id, a, b, lenM) => ({ id, sizeDN: 'DN50', floating: false, fromEl: a, fromPort: 'o',
+    toEl: b, toPort: 'i', points: [{ x: 0, y: 0 }, { x: lenM * 100, y: 0 }] });
+  const meshItems = [tE('m1', 'S', 'A', 10), tE('m2', 'A', 'T', 10), tE('m3', 'S', 'B', 20),
+    tE('m4', 'B', 'T', 10), tE('m5', 'A', 'B', 5)];
+  const meshEls = [{ uid: 'S' }, { uid: 'A' }, { uid: 'B' }, { uid: 'T' }];
+  const t0 = Date.now();
+  const mesh = sim.computeNetwork(meshItems, meshEls, { fluidId: 'r134a', temperatureC: 20,
+    pressurePa: 857610, roughnessMm: 0.045, minorK: 0, flowM3h: 18,
+    scaleMmPerUnit: 10, defaultDiameterMm: 50, injections: { S: 18, T: -18 } });
+  const ms = Date.now() - t0;
+  const byId = {};
+  (mesh.pipe ? mesh.pipe.results : []).forEach((r) => { byId[r.id] = r; });
+  const q = (id) => (byId[id] ? byId[id].signedFlowM3h : NaN);
+  const kclA = Math.abs(q('m1') - q('m2') - q('m5'));
+  const kclB = Math.abs(q('m3') + q('m5') - q('m4'));
+  chk('C1b mesh via real CoolProp (R134a): solves, KCL at A/B, fast',
+    mesh.ok === true && mesh.pipe.fluid.backend === 'coolprop' && kclA < 1e-6 && kclB < 1e-6 && ms < 5000,
+    'ms=' + ms + ' kclA=' + kclA.toExponential(1) + ' kclB=' + kclB.toExponential(1) +
+    ' flows=' + [q('m1'), q('m2'), q('m3'), q('m4'), q('m5')].map((v) => v.toFixed(3)).join('/'));
+}
+
 console.log(fails ? ('\nSMOKE-WASM: ' + fails + ' FAILURE(S)') : '\nSMOKE-WASM: ALL PASS');
 process.exit(fails ? 1 : 0);
