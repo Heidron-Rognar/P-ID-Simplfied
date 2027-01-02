@@ -403,10 +403,10 @@
       if (problem) return skipped(problem);
       var src = values.curveSource || 'parametric';
       var headM = pumpHeadAt(values, Q);
-      if (headM == null || headM < 0) { /* QA20-08: exact runout (head = 0) is a valid zero-rise point — netBranchLaw likewise rejects only null heads */
+      if (!Number.isFinite(headM) || headM < 0) { /* QA20-08 exact runout (head = 0) is a valid zero-rise point (netBranchLaw rejects only null heads); QA21/bot R7: null/NaN/±Infinity all refuse here, never fall through */
         return skipped(src === 'points'
           ? 'operating flow is outside the depicted pump curve range — no extrapolation (see Formula.md F14)'
-          : 'operating flow is outside the pump curve (head ≤ 0)');
+          : 'operating flow is outside the pump curve (head < 0 or non-finite)');
       }
       var risePa = rho * G * headM;
       return finish({ kind: type.kind, curveSource: src, headM: headM, pressureRisePa: risePa,

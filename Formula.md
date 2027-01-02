@@ -654,7 +654,7 @@ via F20); flows m³/h; display conversion is UI-only (F18).
 
 Implementation: `js/sim.js` (`computeNetwork`, `netBranchLaw`,
 `netSolveBranchFlow`, `netIllinois`, `netBranchDeriv`); D5 shim
-routing in `computeSystem`; locks §97–§109 in `tests/test-logic.js`.
+routing in `computeSystem`; locks §97–§111 in `tests/test-logic.js`.
 
 ---
 

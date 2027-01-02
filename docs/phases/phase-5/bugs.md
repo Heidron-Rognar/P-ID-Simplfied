@@ -549,6 +549,14 @@ filed here — they are the calculation layer Phase 5 builds on.)
   step passed; infra — re-triggered by this push).
 - Test lock: §110 P35-01. Commit: this commit.
 
+### QA22 — Gemini bot round 7 (PASS WITH NOTES) follow-ups
+- Medium: the QA20-08 runout guard (`headM < 0`) let NaN/Infinity
+  heads fall through (previously caught only by `finish()`).
+  Guard is now `!Number.isFinite(headM) || headM < 0`; skip reason
+  corrected to `(head < 0 or non-finite)`.
+- Low: Formula F22 lock range synced to §97–§111.
+- Test lock: §111 P36-01. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

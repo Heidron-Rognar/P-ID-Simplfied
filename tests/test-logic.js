@@ -4778,7 +4778,7 @@ var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
 ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v11/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v3/.test(idx70) &&
-  /js\/sim\.js\?v=20270101-p5-v12/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v8/.test(idx70) &&
+  /js\/sim\.js\?v=20270101-p5-v12/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v9/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
   !/parseFloat\(row\.querySelector/.test(appSrc70),
@@ -7097,6 +7097,24 @@ ok(overAid110.ok && overReq110 && parseFloat(overReq110) > 90 && parseFloat(over
   (overAid110.warnings || []).some(function (w) { return /reverse differential/.test(w); }) &&
   !(overAid110.warnings || []).some(function (w) { return /exceeding the rated pressure rise/.test(w); }),
   'over-aiding PD loop: signed required rise < 0 reads as reverse-differential (back-driven) advisory, never relief-lift (QA21 re-audit note) (P35-01)');
+
+
+/* §111 Gemini bot round 7 on 73ad0f2 (PASS WITH NOTES) follow-up
+ * (2027-01-01): the QA20-08 runout guard must refuse non-finite
+ * heads (null/NaN/±Infinity) while keeping exact runout accepted,
+ * and the skip reason must not claim head ≤ 0 (P36-01). */
+var evInf111 = EQUIP.evaluateComponent('pump-centrifugal',
+  { ratedFlowM3h: 20, ratedHeadM: 35, shutoffRatio: 1.25, efficiency: 0.65 },
+  { flowM3h: Infinity, densityKgM3: 998.2, velocityMps: 1 });
+var evNeg111 = EQUIP.evaluateComponent('pump-centrifugal',
+  { ratedFlowM3h: 20, ratedHeadM: 35, shutoffRatio: 1.25, efficiency: 0.65 },
+  { flowM3h: 60, densityKgM3: 998.2, velocityMps: 1 });
+var evNan111 = EQUIP.evaluateComponent('pump-centrifugal',
+  { ratedFlowM3h: 20, ratedHeadM: NaN, shutoffRatio: 1.25, efficiency: 0.65 },
+  { flowM3h: 10, densityKgM3: 998.2, velocityMps: 1 });
+ok(evInf111.skipped && evNeg111.skipped && evNan111.skipped &&
+  /head < 0/.test(evNeg111.skipReason || '') && !/head ≤ 0/.test(evNeg111.skipReason || ''),
+  'pump-curve guard refuses non-finite/negative heads with an accurate reason; exact runout head=0 still accepted (bot R7 M/L1) (P36-01)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
