@@ -193,9 +193,13 @@ otherwise, to be locked in C1 tests.
   branch laws): mitigated by bracketed branch inversion + finish
   residual check; worst case is an honest failure, by design.
 - **Junction-loss modelling** at arbitrary junctions: today only tee
-  K exists (`teeKForPorts`). C1 must define K for degree ≥ 4 or
-  non-tee junctions (element-supplied K or explicit unsupported
-  reason) — flagged as the main modelling decision inside C1.
+  K exists (`teeKForPorts`). C1b rule (landed): junction elements
+  contribute no loss in the nodal branch laws (port-pair loss
+  modelling deferred to C2/C3); interior degree-2 elements are
+  charged by their through-path ports, as in the legacy path
+  evaluation. Degree ≥ 4 / non-tee junctions solve nodally under
+  this rule (junction components reported skipped with the reason;
+  a pump at a junction warns explicitly).
 - **Regression:** the shim + 758 locks are the net; any intentional
   numeric change needs its own golden justification (never tune
   expected values to new output).
@@ -207,11 +211,50 @@ otherwise, to be locked in C1 tests.
   completed pipe connections" instead of the self-loop reason;
   duplicate element UIDs overwrite silently (last wins). Guard when
   `buildNetworkGraph` becomes the production path, with locks.
+  **C1b landed (§97 P22-07):** `computeNetwork` dedupes element UIDs
+  first-wins with a warning and excludes self-loop /
+  unknown-or-missing-endpoint connections explicitly; legacy
+  `buildNetworkGraph` / `detectTopology` behaviour is unchanged.
 - **Performance:** `detectTopology`'s legacy walk was O(N²)
   (`compEdges()` recomputed per step — QA9-01 hoists it); the C1b
   nodal solver must use Set/Map membership and precomputed counts,
   never per-step linear scans (stress: 20 000-node chain graph build
-  117 ms vs legacy classification 92 s).
+  117 ms vs legacy classification 92 s). The C1b nodal solver
+  follows the same discipline (Set membership for visited edges,
+  analytic Jacobian over junctions only, 600k branch-law evaluation
+  budget → explicit error instead of a hang).
+- **QA10 stress fixes (PR #53 audit):** per-pipe statics precomputed
+  once + direct `calc` calls (fluid props fetched once per solve, not
+  per probe — R134a mesh 50 s → ~20 ms with a smoke timing guard),
+  analytic Jacobian (`dQ/dH = 1/(dLaw/dQ)`), spanning-tree warm start,
+  strict-decrease line search, and two-sided root preference for
+  non-monotone pump branches. Local rerun: 200/200 random injection
+  meshes (KCL ≤ 1e-10 rel) and 120/120 pumped cases converge; 6×6 and
+  8×8 grids solve in ~10–30 ms (table backend).
+- **PD pumps are fixed-flow boundaries (A14)** in the nodal solver:
+  branch flow pinned at dir × rated flow (conflicting PD flows in one
+  branch are an explicit error); the PD pressure jump is recovered
+  from the branch head balance, excluded from `pumpRisePa`, and
+  forces `netPa` to null.
+- **`totals.netPa` is meaningful only for a single unbranched loop**
+  of curve pumps (signed rises): branched networks sum every
+  pipe once, so rise−loss is not a balance there — report null and
+  use heads/flows. Pump rises are signed vs branch traversal, and the
+  single-loop balance is signed by the loop flow direction (QA11-01:
+  a reversed-traversal loop balances to ~0, not −2×losses).
+- **PD pressure zones (QA11-04):** a PD pump as sole bridge splits the
+  circuit into independent pressure zones (one head datum each); zone
+  injection balance vs the PD cut flow is checked explicitly with a
+  named diagnostic, and consistent zones solve independently.
+- **Head-to-head plumbing (QA12):** discharge-to-discharge /
+  suction-to-suction edges reverse the downstream pump (signed
+  rise subtracts) and warn per edge — never silent aiding.
+- **PD relief advisory (QA12):** on a single loop, required rise
+  (loop losses at the fixed flow) above `ratedPressureRiseKpa`
+  warns with magnitudes; PD shaft power stays excluded (A14).
+- **Reverse-flow pump operation** is approximate: the curve is
+  evaluated at |Q| and a solution flow opposite the discharge
+  direction warns explicitly (QA10 LOW, accepted for C1b).
 
 ## 8. Acceptance criteria (per slice)
 
@@ -258,3 +301,41 @@ offset, cf. Formula F3). **C1b acceptance:** against the
 Colebrook table stands as the physics reference (±2 % on heads/ΔP).
 Do not "fix" `calc.js` to Colebrook to chase this table — D5 forbids
 it.
+
+## Appendix B — C1b segment + uneven-parallel goldens (2027-01-01, pre-implementation)
+
+Same independent method as Appendix A: nodal Newton through
+`calc.pipePressureDrop` (Haaland) with `js/fluids.js` water @ 20 °C
+properties (ρ = 998.2 kg/m³, μ = 1.002e-3 Pa·s), continuity residuals
+~1e-13 m³/s. Roughness 0.045 mm, minors K = 0 throughout.
+
+**Segment:** trunk S–A 6 m; parallel A–B via C (8 + 8 m) and via D
+(5 + 5 m); trunk B–T 6 m; all DN50; inflow 20 m³/h at S, out at T.
+
+| Branch | Q (m³/h) | ΔP (Pa) |
+|---|---|---|
+| S–A | 20.0000 | 10064.10 |
+| A–C | 8.7578 | 2794.62 |
+| C–B | 8.7578 | 2794.62 |
+| A–D | 11.2422 | 2794.62 |
+| D–B | 11.2422 | 2794.62 |
+| B–T | 20.0000 | 10064.10 |
+
+Heads (T = 0): HS = **25717.45 Pa**, HA = 15653.34 Pa, HB = 10064.10 Pa.
+
+**Uneven parallel:** trunk S–A 4 m DN50; three A–B branches via C
+(5 + 5 m DN40), via D (12 + 12 m DN50), via E (3 + 3 m DN65); trunk
+B–T 4 m DN50; inflow 24 m³/h at S, out at T. All three branches see
+the same A–B drop (942.42 Pa) — the split is by resistance.
+
+| Branch | Q (m³/h) | ΔP (Pa) |
+|---|---|---|
+| S–A | 24.0000 | 9537.20 |
+| A–C / C–B (DN40) | 3.4571 ea. | 942.42 ea. |
+| A–D / D–B (DN50) | 3.9026 ea. | 942.42 ea. |
+| A–E / E–B (DN65) | 16.6403 ea. | 942.42 ea. |
+| B–T | 24.0000 | 9537.20 |
+
+Heads (T = 0): HS = **20959.23 Pa**, HA = 11422.03 Pa, HB = 9537.20 Pa.
+C1b acceptance: ±0.5 % on flows, drops and head differences (§97
+P22-02/P22-03).

@@ -477,7 +477,7 @@
       ' · ΣΔp ' + dsp(result.totalPressureDropPa / 1000, 'kPa', 2) + ' over ' + result.computedCount +
       ' pipe(s)' + (velocities.length ? ' · v ' + simFmt(toDisplayValue(Math.min.apply(null, velocities), 'm/s'), 2) + '–' +
         simFmt(toDisplayValue(Math.max.apply(null, velocities), 'm/s'), 2) + ' ' + dispUnitFor('m/s') : '') +
-      (scaleDefault ? ' · route length at default ' + fmtScenarioVal(toDisplayValue(10, 'mm')) + ' ' + dispUnitFor('mm') + '/unit (calibrate with a dimension)' : '');
+      (scaleDefault ? ' · route length at default ' + fmtTrimVal(toDisplayValue(10, 'mm')) + ' ' + dispUnitFor('mm') + '/unit (calibrate with a dimension)' : ''); /* QA13: 3dp display trim — fmtScenarioVal printed the exact mm->in factor unrounded (0.393701) */
     var selected = result.results.filter(function (r) { return r.id === editor.selectedConnId && !r.skipped; })[0];
     if (selected) {
       text += ' · selected ' + selected.id + ': DN' + selected.diameterMm + (selected.estimatedDiameter ? '*' : '') +
@@ -1059,11 +1059,17 @@
     var engLiveText = '';
     if (engLive) {
       engLiveText = engLive.skipped ? 'Live: — (' + escapeHtml(engLive.skipReason || '') + ')'
-        : (engLive.headM != null ? 'Live: head ' + dsp(engLive.headM, 'm', 1) + ' · shaft ' + dsp(engLive.shaftPowerKw, 'kW', 2) +
-            (engLive.flowRatio != null ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : '')
-          : 'Live: Δp ' + dsp(engLive.pressureDropPa / 1000, 'kPa', 2) +
-            (engLive.kFactor != null ? ' (K=' + simFmt(engLive.kFactor, 2) + ')' : '') +
-            (engLive.flowRatio != null ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : ''));
+        : (engLive.kind === 'pump-pd' ? (Number.isFinite(engLive.ratedFlowM3h) && engLive.flowRatio != null && Number.isFinite(engLive.flowRatio)
+            ? 'Live: PD fixed flow ' + dsp(engLive.ratedFlowM3h * engLive.flowRatio, 'm³/h', 2) +
+              ' · rise set by system · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated'
+            : 'Live: PD fixed flow · rise set by system (flow not evaluated)') /* bot QA: never substitute 0/NaN for a missing ratio */
+          : (Number.isFinite(engLive.headM) ? 'Live: head ' + dsp(engLive.headM, 'm', 1) +
+            (Number.isFinite(engLive.shaftPowerKw) ? ' · shaft ' + dsp(engLive.shaftPowerKw, 'kW', 2) : '') /* bot R5: never render 0/NaN shaft */ +
+            (Number.isFinite(engLive.flowRatio) ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : '')
+          : (!Number.isFinite(engLive.pressureDropPa) ? 'Live: — (no live value for this component)'
+            : 'Live: Δp ' + dsp(engLive.pressureDropPa / 1000, 'kPa', 2) +
+            (Number.isFinite(engLive.kFactor) ? ' (K=' + simFmt(engLive.kFactor, 2) + ')' : '') +
+            (Number.isFinite(engLive.flowRatio) ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : ''))));
     }
     var engFieldList = engResolved ? engResolved.type.fields : [];
     var pumpCurveEditor = '';
@@ -1224,7 +1230,14 @@
           written = !!(wr && wr.ok);
           valueRefused = !!(wr && !wr.ok && wr.code === 'value');
         }
-        if (!written && !valueRefused) {
+        /* QA12: the legacy fallback must honour the same range rule
+         * as the registry path — an out-of-range value must not
+         * persist silently in el.eng only to fall back to defaults
+         * (invisible data loss). Refused values are not written; the
+         * re-render below shows the effective value. */
+        var legacyRefused = !written && !valueRefused && window.PID_EQUIPMENT &&
+          typeof window.PID_EQUIPMENT.valueInRange === 'function' && !window.PID_EQUIPMENT.valueInRange(key, v); /* bot R8: typeof-parity with editor.js stub guard */
+        if (!written && !valueRefused && !legacyRefused) {
           editor.pushUndo();
           if (!el.eng) el.eng = {};
           el.eng[key] = v;

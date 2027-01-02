@@ -185,6 +185,390 @@ filed here — they are the calculation layer Phase 5 builds on.)
 - Test lock: §96 P21-02 (source pattern) + unchanged 763-lock suite.
 - Commit: this commit.
 
+### QA10-01 — CRITICAL-1: nodal law re-queried the fluid backend per probe (perf cliff)
+- Symptom: PR #53 audit — R134a mesh 50.0 s, 3×3 grid 129 s, 4×4
+  grid > 360 s; table-backend 6×6/8×8 grids exhausted the 300k
+  evaluation budget in ~0.74 s. Every bisection step inside every
+  finite-difference Jacobian column re-ran `computeConnections`,
+  re-parsing geometry and re-querying `FLUIDS.properties` (CoolProp
+  WASM per call).
+- Cause: `netBranchLaw` delegated to `computeConnections` per probe
+  instead of evaluating pipes directly on cached statics.
+- Fix: per-pipe statics (D, L, ΣK incl. bend weight) precomputed
+  once per solve; branch law calls `CALC.pipePressureDrop` directly
+  with the solve-wide fluid props; Jacobian is analytic
+  (dQ/dH = 1/(dLaw/dQ)); branch inversion uses false-position
+  (Illinois). Mesh now ~20 ms through real CoolProp.
+- Test lock: §98 P23-04 (6×6 grid) + smoke-wasm mesh timing guard
+  (< 5 s; measured 21 ms).
+- Commit: this commit.
+
+### QA10-02 — CRITICAL-2: PD pump solved as constant-pressure, not fixed-flow
+- Symptom: audit — PD ring (rated 10 m³/h) solved to 50.06 m³/h with
+  `pumpRisePa = 0` excluded yet the law balancing rise = losses;
+  parallel PD likewise unpinned. Contradicted A14.
+- Cause: branch law charged PD pumps a constant rise
+  (ratedPressureRiseKpa) like a curve pump.
+- Fix: PD pumps are fixed-flow boundaries — branch flow pinned at
+  dir × ratedFlowM3h (conflicting pins in one branch = explicit
+  error); the PD pressure jump is recovered from the branch head
+  balance at reporting and excluded from totals.
+- Test lock: §98 P23-01 (ring pinned exact) + P23-02 (parallel).
+- Commit: this commit.
+
+### QA10-03 — CRITICAL-3: totals double-counted opposing/parallel pumps
+- Symptom: audit — opposing unequal pumps gave netPa +88.8 kPa
+  (2× the opposing rise double-counted); branched networks reported
+  large nonzero netPa despite exact power balance.
+- Cause: `pumpRiseTotal` summed magnitudes, and `netPa` summed every
+  pipe once across parallel paths (not a loop balance).
+- Fix: pump rises signed vs branch traversal (matches the law);
+  `netPa` reported only for a single unbranched curve-pump loop,
+  null otherwise (incl. any PD pump).
+- Test lock: §98 P23-03 (opposing netPa ~0; mesh netPa null).
+- Commit: this commit.
+
+### QA10-04 — HIGH-1: 8% of random meshes failed to converge
+- Symptom: audit fuzz 276/300 converged; failures incl. a 6-node
+  tree at Q=1 m³/h, plus 6×6/8×8 grids. Causes: 1 Pa finite-
+  difference heads at ΔH≈0 (dQ/dH→∞), zero-head start, non-strict
+  line search.
+- Fix: analytic Jacobian (no head perturbations); spanning-tree
+  warm start (KCL-exact tree flows, heads from tree laws); strict-
+  decrease backtracking; two-sided root preference for
+  non-monotone pump branches (nearest last iterate, else pump
+  direction). Local rerun: 200/200 injection fuzz (KCL ≤ 1e-10
+  rel), 120/120 pumped cases.
+- Test lock: §98 P23-04/P23-05 + fuzz evidence in PR #53 re-audit
+  comment.
+- Commit: this commit.
+
+### QA10-05 — MEDIUM/LOW bundle: silent boundary/identity failures
+- Symptom: manual shim silently ignored stated flowM3h on pumped
+  meshes; injections were global (second circuit silently zeroed);
+  duplicate pipe ids collided in flow maps; uid-less elements
+  coerced to `byUid["undefined"]`; isolated-node injections
+  vanished; zero-length pipes gave a generic solve error.
+- Fix: circulation warning when stated flow is not imposed;
+  per-circuit injection selection (uninjected pump-less circuits
+  default-inject with warning); duplicate pipe ids warn with
+  per-entry reporting by index; uid-less elements skipped with
+  warning; unconsumed injections warn; invalid route lengths fail
+  upfront naming the pipe. Reverse-flow pump operation warns
+  (curve at |Q| is approximate — accepted limitation); pump at a
+  junction remains warn-only (rise unmodelled, documented).
+- Test lock: §98 P23-06…P23-12.
+- Commit: this commit.
+
+### QA11-01 — single-loop netPa = −2×losses at Q < 0 (sign)
+- Symptom: reversed-traversal single loop (Q = −37.4 m³/h):
+  pumpRisePa = −140.6 kPa (signed) minus unsigned losses gave
+  netPa = −281.2 kPa instead of ~0.
+- Fix: losses signed by loop-flow sign in the single-loop balance;
+  operatingPoint.headM signed consistently (positive along flow).
+- Test lock: §99 P24-01. Commit: this commit.
+
+### QA11-02 — duplicate pipe id zero-flow rows fabricated flow
+- Symptom: zero-flow bridge/spur sharing a duplicate id reported
+  flowM3h = 18 (the reporting fallback) with ΔP = 6849.8 Pa beside
+  signedFlowM3h = 0 — fabricated data on the duplicate-id path.
+- Fix: zero-flow graph edges emit the zero record directly on both
+  reporting paths (shared `zeroFlowRecord`); no fallback flow.
+- Test lock: §99 P24-02. Commit: this commit.
+
+### QA11-03 — operatingPoint heads summed on branched networks
+- Symptom: headM/systemHeadM summed parallel rises and every
+  branch ΔP once — meaningless off-loop (same defect class as the
+  QA10-03 netPa fix, missed fields).
+- Fix: both null unless single unbranched curve-pump loop (same
+  gate as netPa).
+- Test lock: §99 P24-03. Commit: this commit.
+
+### QA11-04 — PD sole bridge surfaced as singular-matrix error
+- Symptom: PD pump as only bridge between subgraphs failed with
+  "singular junction system" for both consistent and impossible
+  boundary injections.
+- Fix: pressure-zone islands (per-island head datum, PD-excluded
+  spanning structure) + explicit zone balance check vs PD cut flow
+  with a named diagnostic; consistent zones solve independently.
+- Test lock: §99 P24-04. Commit: this commit.
+
+### QA11-05/06/07 — hygiene (Low/Informational)
+- Unreachable secant block in `netBranchDeriv` removed; derivative
+  comment corrected (central finite difference in flow space,
+  inverted for the analytic Jacobian). `b.lastQ` root-preference
+  hints committed only on accepted Newton steps. EVP workflow
+  opened-only trigger documented as intentional.
+- Test lock: §99 P24-05/P24-06 (source-pattern). Commit: this commit.
+
+### QA12-01 — zero-length branch pipe: phantom-resistance split (Critical claim, partially reproduced)
+- QA evidence (prior solver): zero-length parallel branch returned
+  branchFlows ~1.21e24 m³/h silently. On current head the 2^80
+  doubling already fails honestly with NaN (QA-round guard), but a
+  zero-length branch pipe is SKIPPED by computeConnections, leaving
+  phantom junction-K resistance and a finite fabricated split
+  (verified: manual theta split 16.08/3.92 at stated 20 with the
+  branch pipes and chiller silently excluded).
+- Fix: zero-length path pipes are unevaluable in evaluatePath;
+  computeSystem names the pipe and refuses the manual split /
+  operating-point solve. Nodal solver already failed named (QA10).
+- Test lock: §100 P25-05. Commit: this commit.
+
+### QA12-02 — PD pump inspector showed "Live: Δp NaN kPa" (High, browser-confirmed by QA)
+- Cause: pump-pd evaluation returns headM/pressureDropPa null;
+  engLiveText fell through to pressureDropPa/1000.
+- Fix: explicit pump-pd live text (fixed flow + % of rated, rise
+  set by system) and a null-Δp guard. No browser-capable runner in
+  the sandbox — verified by source lock + suite, browser re-check
+  requested in the PR handoff.
+- Test lock: §100 P25-09 (source-pattern). Commit: this commit.
+
+### QA12-03 — head-to-head pumps solved as silent series-aiding (High)
+- Cause: pumpSign only recognised suction-in/discharge-out (+1)
+  and discharge-in/suction-out (−1); discharge→discharge plumbing
+  fell through to +1 for BOTH pumps.
+- Fix: entering via discharge or leaving via suction is reversed
+  (−1) for any pairing; nodal solver warns per offending edge
+  (discharge-to-discharge / suction-to-suction) plus the existing
+  reverse-flow warning. Signed rises now subtract — pumps fight.
+- Test lock: §100 P25-01. Commit: this commit.
+
+### QA12-04 — glycolVolPct ''/false → 0% (High claim) — verified already fixed
+- Probed on current head: '', false, null, '30' all refuse via
+  strictNum before the fluids backend (missing is not zero already
+  holds on both paths). No code change; regression-locked.
+- Test lock: §100 P25-03 (glycol clause). Commit: this commit.
+
+### QA12-05 — scheduler multi-output non-atomic write (High claim) — verified already fixed
+- Probed on current head with the exact QA shape (seed y1=1/y2=2,
+  run returns y1=99/y2=999 against max 100/5): trace error, y1
+  still holds 1 (BF-09 normalise-before-write + QA-round 6a
+  registry pre-validation + snapshot rollback). Register-failure
+  dependency leak likewise already rolled back.
+- Test lock: §100 P25-11. Commit: this commit.
+
+### QA12-06 — PD pump over-pressure silent; efficiency unused; constant-head remnants (Medium)
+- Fixed: single-loop PD required rise (loop losses at fixed flow)
+  above ratedPressureRiseKpa now warns with magnitudes (nodal
+  solver). PD efficiency/shaft power remains excluded in solve
+  mode — now stated in the warning text (A14: rise is system-set;
+  indicative shaft power deferred).
+- Noted, deferred: the legacy manual-pattern solver still
+  evaluates a PD trunk pump as constant rise in theta passing
+  (the 'pd-constant' source label is reachable there, contra the
+  "dead code" claim); series PD is fixed-flow correct. Aligning
+  the pattern solver is Stage C3 routing work — nodal solver is
+  correct today. Sole-bridge PD zones judge no required rise
+  (independent datums).
+- Test lock: §100 P25-02. Commit: this commit.
+- Follow-up (§101, same audit cycle): the advisory initially
+  landed only in the nodal solver; a stale-snapshot
+  re-verification probed the manual `computeSystem` path (the
+  Live-UI route) and still saw silence. The pattern-solver PD
+  series finish now warns identically, and head-to-head edges
+  warn on the manual path too (QA12-03 manual half).
+- Test locks: §101 P26-01/P26-02. Commit: this commit.
+
+### QA12-07 — bendK/defaultDiameterMm/numOr validation (Medium/Low)
+- bendK already refuses loudly (verified pre-existing). Stated
+  defaultDiameterMm (Infinity/≤0/non-numeric) now refuses loudly
+  in computeConnections + computeNetwork instead of silently
+  falling back to DN50 (the QA#16/17 lock was deliberately
+  updated — absent still defaults). numOr is now strict-typed
+  (unary + coerced ''/false/null to 0 and threw on Symbol).
+- Test lock: §100 P25-03/P25-09. Commit: this commit.
+
+### QA12-08 — bundle: systemIssues, deps trap, editor/inspector sanitisation, flat curve, sliders, docs (Medium/Low/Info)
+- systemIssues: electrical connections no longer count as
+  hydraulic connection; missing-tower error requires a CONNECTED
+  tower (unconnected tower keeps the error, CONNECTED wording);
+  ACU removed from the needs-chiller coil rule (self-contained).
+  (Explicit water-cooled chiller still always needs a tower, A40.)
+- deps: not-applicable -> missing discards a stored value when no
+  default exists (trap removed); with a default still refuses.
+- editor loadJSON: unknown engType dropped; on resolved types,
+  out-of-range/non-finite numeric eng fields and invalid
+  curveSource/condenserType dropped with a warning count;
+  depicted points replaced by cleaned form; unknown eng keys and
+  unresolved-symbol payloads preserved (extension philosophy +
+  CRIT-06 lock). Inspector legacy eng fallback now range-checked
+  like the registry path.
+- Flat centrifugal curve (shutoffRatio 1.0): solver advisory
+  (constant head, no runout limit); ratio >= 1 storage unchanged.
+- UI ranges: glycol slider max 60 -> 57 vol% (EG exceeds the 60
+  mass% correlation limit at 58+; probed EG max-ok 57, PG 59);
+  temp slider 0–90 -> -50–100 °C (water backend honestly refuses
+  outside 0–100; glycol sub-zero now reachable).
+- Verified already-correct QA claims (no change): EG 0 vol% at
+  0 °C (freezing clamped to 0, locked §61), idle sim copy
+  (already describes Melinder fallback), Research.md fluid rows
+  (already synced). Tee velocity/branch-port warnings are the
+  deterministic A38 velocity-source rule, kept.
+- Docs drift fixed: Assumptions A6 (water-only -> +EG/PG), A2/A23
+  (Phase-3-solver future tense), A14 (parallel PD now solves),
+  A27 (PD heads-add wording); Formula F16 (PD constant head ->
+  fixed-flow/no head term).
+- Test locks: §100 P25-04/P25-06/P25-07/P25-08/P25-10.
+  Commit: this commit.
+
+### QA13-01 — Imperial route-length default printed unrounded (Minor nit)
+- Readout showed `route length at default 0.393701 in/unit` (exact
+  mm->in factor at the scenario formatter's 6dp).
+- Fix: the route-length hint uses the existing 3dp display trim
+  (`fmtTrimVal`); S4-04 lock deliberately re-pointed.
+- Test lock: §102 P27-01. Commit: this commit.
+
+### QA13-02 — smoke harness MODULE_TYPELESS_PACKAGE_JSON warning (Minor nit)
+- `import` of the ESM CoolProp loader in a typeless package
+  reparse-warns on every run. A data: URL import was tried and
+  rejected (Emscripten `createRequire(import.meta.url)` throws on
+  data: URLs); js/ must stay typeless (CJS requires elsewhere).
+- Fix: dynamic import wrapped in a narrow, restored-after-use
+  `process.emitWarning` filter for that one warning code.
+- Test lock: §102 P27-02 + clean-stderr smoke run. Commit: this commit.
+
+### QA13-03 — Research.md future-tense CoolProp/PsychroLib (docs drift)
+- Rows said CoolProp "becomes primary at Phase 5", PsychroLib
+  future/🔭, pressure pair future — all implemented and bundled.
+- Fix: present-tense rows (bundled WASM primary, PsychroLib
+  bundled, Pressure/Elevation inputs live); §12 psychrometrics
+  line likewise.
+- Test lock: §102 P27-03. Commit: this commit.
+
+### QA14 — Gemini bot review (PASS WITH NOTES) follow-ups
+- Medium: PD inspector substituted 0/NaN when flowRatio/ratedFlow
+  missing — now finite-guarded with an explicit not-evaluated text.
+- Low: loadJSON silently shrank pumpCurvePoints / altered
+  curveLabel — dropped points and label alteration now count
+  toward the load warning. Pipe-less branch guard hoisted above
+  the Q>0 block in netBranchLaw. Scope budget doc 300k -> 600k
+  (matches enforcement). Bot diff-truncation scope note accepted
+  (100 KB harness cap; manual full-scope QA covers the rest).
+- Test locks: §103 P28-01..04. Commit: this commit.
+
+### QA15 — Gemini bot review round 2 (PASS WITH NOTES) follow-ups
+- L1: `netBranchLaw` now rejects non-finite loss sums as invalid
+  (no pin-able `fixedQOk` on overflow). L2: per-branch `seqIdxOf`
+  precomputed in `finishBranch` (O(1) law evals). L3: `loadJSON`
+  guards a missing `equipApi.valueInRange`. L4: `systemIssues`
+  comment aligned to the electrical-only filter. L5: same-port
+  pump wiring warns (contradictory, treated reversed).
+- M1 (stale PR description): rewritten via API after the bot
+  snapshot; head now described at 814/0 (§104; this commit 819/0).
+- L6 (informational, `q *= 4` ladder on steep reversed-pump
+  branches): no failing fixture reproduced — kept on the C2/C3
+  fuzz watchlist, not a confirmed defect.
+- Test locks: §104 P29-01..05. Commit: this commit.
+
+### QA16 — Gemini bot review round 3 (PASS WITH NOTES) follow-ups
+- L1: `dropPa` sum-overflow guard completes the QA15 L1 fix.
+- L2: floating connections (null endpoint) never count as
+  connected in `systemIssues`.
+- L3 (doc/metadata): PR title de-counted (no suite figure to go
+  stale), binder status through QA15, A6 glycol body sentence,
+  repo facts (loadJSON whitelist, `?v=` bumps, dual export)
+  restored to muse-instructions.
+- Test locks: §105 P30-01..04. Commit: this commit.
+
+### QA17 — stale-snapshot re-report: systemIssues allowlist alignment
+- The re-report's other items were all verified fixed at head
+  (P25–P30); its systemIssues acceptance asked for sim.js's
+  hydraulic allowlist rather than an electrical-only exclusion.
+- `systemIssues` now connects only via null/''/process/
+  cooling-water (steam, instrument-air, fuel-gas, drain and
+  electrical lines do not count), matching `isHydraulicSystemId`.
+- Test lock: §106 P31-01. Commit: this commit.
+
+### QA18 — Gemini bot review round 4 (PASS WITH NOTES) follow-ups
+- L1: NaN component drops no longer masked as zero loss in
+  `netBranchLaw` (null/undefined only default). L2: self-loop
+  connections do not count as connected in `systemIssues`.
+  L3/L4: scope Jacobian wording + binder QA16 line. F16 legacy
+  exception cross-reference added. netIllinois same-sign-bracket
+  note accepted as informational (no confirmed defect).
+- Test locks: §107 P32-01..03. Commit: this commit.
+
+### QA19 — Gemini bot review round 5 (PASS WITH NOTES) follow-ups
+- L2: inspector live-text head/drop fallbacks now require finite
+  `headM`/`pressureDropPa` (and finite shaft/flow/kFactor before
+  rendering them) — a non-finite value shows the not-evaluated
+  placeholder, never NaN/0.00.
+- L1: binder status line through QA18/QA19; PR #53 description
+  refreshed (QA10–QA19, §97–§108). L3 truncation scope note
+  accepted (standing).
+- Test locks: §108 P33-01..02. Commit: this commit.
+
+### QA20 — deep audit of `cbd7607`: 2 Highs in the nodal solver
+- QA20-01 (High): with every junction an island datum (sole-bridge
+  PD between self-contained loops) Newton never ran and branch
+  flows stayed unassigned — reporting fabricated fallback flow.
+  Flows now assigned at flat datum heads (fixedQ pinned); finish
+  guard prevents undefined entering the branch law.
+- QA20-02 (High): nodal PD relief judged raw loop losses, ignoring
+  signed centrifugal rise — missed lifts behind opposing pumps,
+  bogus lifts behind aiding ones. Required rise is now
+  |loopSgn·losses − pumpRiseTotal|; multiple PDs on a loop report
+  their combined rise jointly (split indeterminate).
+- QA20-03: branch inversion seeded from the last accepted iterate
+  (10×10 grid now converges, ~0.3 s); budget breach stops probing
+  and surfaces by name instead of generic non-convergence.
+- QA20-04: first-residual failure retries flat datum heads and
+  names the unevaluable branch/reason.
+- QA20-05: interior heads across a sole-bridge PD branch stay
+  unpopulated (independent island datums).
+- QA20-06: Formula.md F22 documents the C1b nodal solver; "theta"
+  defined as the two-junction/three-path topology (not a typo —
+  `topo.kind === 'theta'` retained deliberately).
+- QA20-07: D5 shim surfaces computeNetwork errors when nonzero
+  injections are stated; head-to-head detection (nodal + manual)
+  filters by the hydraulic allowlist.
+- QA20-08 (Low): deg-2-with-injection junction wording; dead
+  `jacBad` removed; duplicate-id warning suppression guarded;
+  exact runout head=0 evaluates as zero rise in equipment.js
+  (matching netBranchLaw); reversed-loop totals sign convention
+  documented in code; Cv/SG note already locked (§36-era, F8);
+  origin/main merged (`.env.example` + gemini workflow; runner
+  identical) so the PR base is current.
+- Bot round 6 (on `cbd7607`, PASS WITH NOTES): PR-body sim tag
+  corrected by the v11 bump below; binder historical QA12 count
+  805/0; constructor-uid lock added; AGENTS.md doc-sync/branch
+  rules restored.
+- Test locks: §109 P34-01..12. Commit: this commit.
+
+### QA21 — re-audit APPROVAL of `aec276e` + over-aiding wording fix
+- QA verdict: Approve (pass with minor non-blocking notes); all
+  QA20-01..08 verified fixed, 100/100 pumped fuzz converged.
+- Fixed the one wording defect: when the signed PD required rise
+  is negative (aiding centrifugal(s) exceed loop losses), the
+  advisory now reports the reverse differential / back-driven
+  condition instead of a relief lift (single- and multi-PD).
+- Accepted residual (roadmap): 2/400 external-seed random meshes
+  still hit maxIter and refuse honestly (`ok:false`); Stage C
+  candidate = L2 merit/damping around the Re 2300..4000 blend.
+- Bot round 7 on `aec276e` failed at the Gemini API step (suite
+  step passed; infra — re-triggered by this push).
+- Test lock: §110 P35-01. Commit: this commit.
+
+### QA22 — Gemini bot round 7 (PASS WITH NOTES) follow-ups
+- Medium: the QA20-08 runout guard (`headM < 0`) let NaN/Infinity
+  heads fall through (previously caught only by `finish()`).
+  Guard is now `!Number.isFinite(headM) || headM < 0`; skip reason
+  corrected to `(head < 0 or non-finite)`.
+- Low: Formula F22 lock range synced to §97–§111.
+- Test lock: §111 P36-01. Commit: this commit.
+
+### QA23 — Gemini bot round 8 (PASS WITH NOTES, no High/Medium) follow-ups
+- loadJSON: an altered `curveLabel` is persisted only when the
+  cleaned value is still a string (defensive; real `valuesFor`
+  cannot currently yield a non-string cleaned label).
+- Inspector legacy-refusal: `typeof valueInRange === 'function'`
+  guard, matching editor.js stub parity.
+- Docs: Research.md bulk-temperature row and Assumptions A6
+  heading no longer say "water today".
+- Test lock: §112 P37-01 (source-pattern, honestly labelled).
+  Commit: this commit. Bot loop closed here — human QA approval
+  of `aec276e` governs; further bot Lows become backlog notes.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

@@ -1,6 +1,6 @@
 # Phase 5 — Engineering (HVAC) calculation modules
 
-**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84), QA round 3 landed 2027-01-01 (§85 — Gemini external-audit fixes P10-01…P10-10), QA round 4 landed 2027-01-01 (§86 — Gemini re-audit fixes P11-01…P11-06); slice 3 decision: INCOMP build swap evaluated against genuine official 8.2.0 artifacts and rejected on evidence — no code change (§87 P12-01); slice 4 landed 2027-01-01 (15 refrigerant registrations, §88 P13-01…P13-06); QA5 audit fixes on PR #48 (§89 P14-01…P14-04); QA6 handoff (full Phase enum P15-01…P15-04 + per-fluid HVAC warnings P15-05/P15-06, §90); PR #48 merged `b5528ec`; Stage B landed 2027-01-01 (real-WASM smoke harness `tests/smoke-wasm.mjs`, §91 P16-01/P16-02); QA7 audit fixes on PR #49 (§92 P17-01…P17-04); QA8 re-audit follow-ups (§93 P18-01…P18-04); Stage C scoped 2027-01-01 (`STAGE-C-SCOPE.md`, §94 P19-01/P19-02); Stage C1a landed (buildNetworkGraph extraction, §95); QA9 stress follow-ups (§96 P21-01…P21-03; suite 766/0).** No HVAC relationships in the engine
+**Status: in progress — slice 1 landed 2027-01-01 (CoolProp rank-0 backend + `pressurePa` input + PsychroLib facade, §80), slice 2a landed 2027-01-01 (AbstractState `state()` API + HAPropsSI cross-check, §81), slice 2b landed 2027-01-01 (Pressure/Elevation sim-bar fields, ISA mirrors, §82); QA round 1 landed 2027-01-01 (§83), QA round 2 landed 2027-01-01 (§84), QA round 3 landed 2027-01-01 (§85 — Gemini external-audit fixes P10-01…P10-10), QA round 4 landed 2027-01-01 (§86 — Gemini re-audit fixes P11-01…P11-06); slice 3 decision: INCOMP build swap evaluated against genuine official 8.2.0 artifacts and rejected on evidence — no code change (§87 P12-01); slice 4 landed 2027-01-01 (15 refrigerant registrations, §88 P13-01…P13-06); QA5 audit fixes on PR #48 (§89 P14-01…P14-04); QA6 handoff (full Phase enum P15-01…P15-04 + per-fluid HVAC warnings P15-05/P15-06, §90); PR #48 merged `b5528ec`; Stage B landed 2027-01-01 (real-WASM smoke harness `tests/smoke-wasm.mjs`, §91 P16-01/P16-02); QA7 audit fixes on PR #49 (§92 P17-01…P17-04); QA8 re-audit follow-ups (§93 P18-01…P18-04); Stage C scoped 2027-01-01 (`STAGE-C-SCOPE.md`, §94 P19-01/P19-02); Stage C1a landed (buildNetworkGraph extraction, §95); QA9 stress follow-ups (§96 P21-01…P21-03; suite 766/0); Stage C1b landed 2027-01-01 (nodal `computeNetwork` + D5 manual-mode shim, §97 P22-01…P22-08; suite 774/0); QA10 audit fixes on PR #53 (§98 P23-01…P23-13; suite 787/0, smoke 23/23); QA11 EVP re-audit fixes (§99 P24-01…P24-06; suite 793/0); QA12 audit fixes (§100 P25-01…P25-11); QA13 nits (§102 P27), §101 manual-path advisories (P26), QA14 bot round-1 follow-ups (§103 P28), QA15 bot round-2 follow-ups (§104 P29), QA16 bot round-3 follow-ups (§105 P30), QA17 systemIssues allowlist (§106 P31), QA18 bot round-4 follow-ups (§107 P32), QA19 bot round-5 follow-ups (§108 P33), QA20 nodal audit + bot round-6 follow-ups (§109 P34), QA21 re-audit approval follow-up (§110 P35), QA22 bot round-7 follow-up (§111 P36), QA23 bot round-8 follow-up (§112 P37); suite 844/0.** No HVAC relationships in the engine
 core (plan §9) — engineering modules register properties/calculations
 with the Phase 1 registry via the Phase 3 scheduler.
 
@@ -188,6 +188,60 @@ bugs.md; 20 000-node chain classification was 92 s); pre-existing
 graph edge cases (undefined-uid coercion, isolated self-loop
 reason, duplicate-uid overwrite) deferred to C1b adoption and
 recorded in the scope doc §7. Suite 766/0.
+
+Stage C1b landed 2027-01-01 (nodal solver, §97 P22-01…P22-08; suite
+774/0): `computeNetwork` solves general networks — Newton on
+junction heads, branches as maximal paths between junctions through
+degree-2 elements, branch laws reusing `calc.js` (Haaland) +
+`equipment.js` element/pump models. Mesh / segment /
+uneven-parallel goldens (scope Appendices A/B) match within ±0.5 %;
+a pumped ring reproduces the legacy series operating point to
+~1e-11 relative. D5 shim: manual-mode single-circuit branching
+topologies route to the nodal solver inside `computeSystem`;
+series / theta / solve-mode / multi-circuit stay on the legacy
+paths (all 766 pre-C1b locks pass unchanged — bit-identical).
+Junction elements contribute no loss under the nodal rule
+(port-pair modelling deferred to C2/C3); the QA9 deferred graph
+guards landed in `computeNetwork` (duplicate-uid first-wins,
+self-loop / unknown-endpoint exclusion with warnings, P22-07).
+Solve-mode network routing and multi-circuit scheduling remain
+for C2/C3. QA10 audit (PR #53, request-changes) then found and this
+slice fixed: a per-probe fluid-backend re-query perf cliff (R134a
+mesh 50 s → ~20 ms; statics precompute + direct CALC + analytic
+Jacobian + smoke timing guard, bugs.md QA10-01), PD pumps solved
+as constant-pressure instead of fixed-flow A14 boundaries
+(QA10-02), signed pump totals with `netPa` only for a single
+unbranched loop (QA10-03), 8% random-mesh non-convergence fixed by
+spanning-tree warm start + strict line search + two-sided root
+preference (QA10-04; local fuzz rerun 200/200 + 120/120), and a
+bundle of silent-boundary/identity guards (QA10-05, §98
+P23-01…P23-13; suite 787/0).
+
+Engineering Verification Protocol adopted 2027-01-01 (repo root
+`ENGINEERING_VERIFICATION_PROTOCOL.md`, with `.github/muse-instructions.md`,
+`AGENTS.md`, the PR template's §11 acceptance checklist, the QA-finding
+issue template, and a workflow that posts the protocol on every new PR):
+independent QA + benchmark/invariant verification per EVP §7 now governs
+every PR, including the PR #53 re-audit. The EVP re-audit (QA11,
+request-changes) confirmed QA10-01/02/04 fixed and added targeted
+fixes now landed: single-loop balance signed by loop flow with
+off-loop `headM` nulling (QA11-01/03), duplicate-id zero-flow
+reporting emitting true zeros (QA11-02), PD pressure-zone islands
+with explicit balance diagnostics (QA11-04), and derivative/lastQ
+hygiene (QA11-05…07, §99 P24-01…P24-06; suite 793/0). The QA12
+audit (1 Critical claim partially reproduced, 4 High, rest
+Medium/Low) was verified finding-by-finding on the then-head:
+genuine defects fixed here are the zero-length phantom branch
+split (named refusal), head-to-head pump signing + warnings,
+PD over-pressure advisory, stated-defaultDiameterMm refusal,
+deps not-applicable trap, systemIssues hydraulic/connected
+rules, editor/inspector eng sanitisation, flat-curve advisory,
+PD inspector NaN text, slider ranges (glycol ≤57 vol%,
+temp −50…100 °C) and A6/A14/A23/A27/F16 doc drift (§100
+P25-01…P25-11; suite 805/0); the glycol ''/false and scheduler
+atomicity Highs were verified already-fixed and locked, and
+the manual-pattern PD-theta constant-head legacy is deferred
+to Stage C3 routing (nodal solver correct).
 
 Watch-outs inherited from Phase 1:
 - Dimension *semantics* are the module's responsibility: distinct

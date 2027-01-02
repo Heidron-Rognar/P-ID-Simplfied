@@ -88,7 +88,7 @@ slice to build (§11).
 | Actual airflow (m³/h) | User Input (setpoint/fan speed) | 🔭 | fan selection/speed | Instance input when thermal models land |
 
 **Constants used:** water cp (property lookup, Affected by temperature,
-§9); air psychrometrics via PsychroLib/CoolProp-HA when implemented (§12).
+§9); air psychrometrics via the bundled PsychroLib implementation (§12; CoolProp-HA not used).
 
 ## 3. AHU — Air Handling Unit
 
@@ -209,14 +209,14 @@ Cd = 0.61 (F9); Cv conversions 4.40287 gpm per m³/h and 6894.757 Pa/psi
 
 | Property | Category | Status | Depends on | Brief explanation |
 | --- | --- | --- | --- | --- |
-| Fluid identity + composition (glycol % etc.) | User Input (scenario) | ✅ water + EG/PG glycol–water (Melinder fallback, A8); brines/refrigerants/unknown fail explicitly | — | CoolProp becomes primary at Phase 5 (A8); water is never substituted |
-| Bulk temperature (°C) | User Input (scenario) | ✅ sim bar | — | Property lookup key (water today) |
-| Pressure, humidity state pair (future) | User Input (future) | 🔭 | — | CoolProp needs 2 state variables; moist air needs (T, W or RH, p) ([CoolProp humid air](https://coolprop.org/fluid_properties/HumidAir.html)) |
+| Fluid identity + composition (glycol % etc.) | User Input (scenario) | ✅ water + EG/PG glycol–water (Melinder fallback, A8); brines/refrigerants/unknown fail explicitly | — | CoolProp HEOS (bundled WASM) is primary when loaded, tables/Melinder fallback otherwise (A8); water is never substituted |
+| Bulk temperature (°C) | User Input (scenario) | ✅ sim bar | — | Property lookup key (water / EG–PG glycol–water; CoolProp primary, F5/F20) |
+| Pressure, humidity state pair | User Input (scenario) | ✅ sim Pressure/Elevation inputs (ISA barometric seed); CoolProp state pairs live | — | CoolProp needs 2 state variables; moist air needs (T, W or RH, p) ([CoolProp humid air](https://coolprop.org/fluid_properties/HumidAir.html)) |
 | Density ρ, viscosity μ, cp, ν | **Affected** (lookup/interpolation) | ✅ water table F5; glycol Melinder correlations F5 (A8) | fluid + temperature (+composition) | ASHRAE saturated-liquid water table, linear interpolation |
-| Moist-air h, W, T_wb, T_dp, ρ_air | **Affected** (future) | 🔭 PsychroLib/CoolProp-HA | dry-bulb + humidity parameter + pressure | ASHRAE Ch.1 formulae ([PsychroLib](https://github.com/psychrometrics/psychrolib/blob/master/docs/overview.md)) |
+| Moist-air h, W, T_wb, T_dp, ρ_air | **Affected** | ✅ PsychroLib bundled (`js/psychrolib.js`); CoolProp-HA not used | dry-bulb + humidity parameter + pressure | ASHRAE Ch.1 formulae ([PsychroLib](https://github.com/psychrometrics/psychrolib/blob/master/docs/overview.md)) |
 
 **Constants:** the ASHRAE water-table values themselves; PsychroLib/
-CoolProp formula coefficients when adopted. Note water cp is *reported*
+CoolProp HEOS is bundled as WASM (`js/coolprop.js` + `js/coolprop.wasm`); PsychroLib coefficients are vendored (`js/psychrolib.js`, THIRD_PARTY_NOTICES.md). Note water cp is *reported*
 today but used by no calculation yet (A9) — first consumer will be the
 thermal chain above.
 

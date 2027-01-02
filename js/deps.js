@@ -939,7 +939,18 @@
         return { ok: false, error: 'property "' + id + '" has no value to mark stale (status stays ' + rec.status + ')' };
       }
       if (status === 'missing' && (rec.hasValue || rec.hasDefault)) {
-        return { ok: false, error: 'property "' + id + '" has an effective value to mark missing over (status stays ' + rec.status + ')' };
+        /* QA12 trap fix: a not-applicable property holding a stored
+         * value (no default) could never return to missing — the
+         * transition table allows it but this guard refused, trapping
+         * it until a reset landed it on some other status. Leaving
+         * not-applicable for missing now discards the stored value
+         * explicitly. With a default the guard still refuses (the
+         * effective value remains; resetValue -> valid is correct). */
+        if (rec.status === 'not-applicable' && rec.hasValue && !rec.hasDefault) {
+          rec.value = null; rec.hasValue = false; rec.valueSource = 'none';
+        } else {
+          return { ok: false, error: 'property "' + id + '" has an effective value to mark missing over (status stays ' + rec.status + ')' };
+        }
       }
       rec.status = status;
       if (status === 'valid') rec.statusReason = null;

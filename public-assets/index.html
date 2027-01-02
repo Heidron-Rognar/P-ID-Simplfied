@@ -134,8 +134,8 @@
         </select>
       </label>
       <span id="sim-fluid-note" role="note"></span>
-      <label>Glycol <input type="range" id="sim-glycol" min="0" max="60" step="1" value="30" aria-label="Glycol concentration vol% (EG/PG only)"><output id="sim-glycol-out">30 vol%</output></label>
-      <label>Temp <input type="range" id="sim-temp" min="0" max="90" step="1" value="20" aria-label="Fluid temperature °C"><output id="sim-temp-out">20 °C</output></label>
+      <label>Glycol <input type="range" id="sim-glycol" min="0" max="57" step="1" value="30" aria-label="Glycol concentration vol% (EG/PG only; max 57 — above ~57 vol% EG exceeds the 60 mass% correlation limit)"><output id="sim-glycol-out">30 vol%</output></label>
+      <label>Temp <input type="range" id="sim-temp" min="-50" max="100" step="1" value="20" aria-label="Fluid temperature °C (-50 to 100; water properties are tabulated 0-100 °C, glycol range depends on concentration freezing point)"><output id="sim-temp-out">20 °C</output></label>
       <label>Flow <input type="range" id="sim-flow" min="0" max="200" step="0.5" value="10" aria-label="Volumetric flow m³/h"><output id="sim-flow-out">10 m³/h</output></label>
       <label>Pressure <input type="number" id="sim-pressure" min="10" max="2000" step="0.001" value="101.325" aria-label="Absolute loop (system) pressure in kPa (sea level ambient = 101.325 kPa)" title="Absolute loop (system) pressure for fluid properties — up to 2000 kPa for pressurized loops. Sea level ambient is 101.325 kPa; editing Elevation substitutes the ISA ambient pressure at that height."><output id="sim-pressure-out">101.325 kPa</output></label>
       <label>Elevation <input type="number" id="sim-elevation" min="-500" max="11000" step="0.001" value="0" aria-label="Site elevation above sea level (sets the ambient-derived system pressure)" title="Site elevation above sea level — sets the system pressure to the ISA ambient pressure at this height (the unpressurized-loop assumption). For a pressurized loop, enter its pressure directly above."><output id="sim-elevation-out">0 m</output></label>
@@ -174,16 +174,16 @@
 <script src="js/equinor-symbols.js?v=20261231-tertiary-v2"></script>
 <script src="js/iso10628-symbols.js?v=20261231-tertiary-v2"></script>
 <script src="js/routing.js?v=20261231-tertiary-v5"></script>
-<script src="js/editor.js?v=20261231-p4-v2"></script>
+<script src="js/editor.js?v=20261231-p4-v6"></script>
 <script src="js/calc.js?v=20261231-qa-v1"></script>
 <script src="js/psychrolib.js?v=20270101-p5-v2"></script>
 <script src="js/fluids.js?v=20270101-p5-v9"></script>
-<script src="js/equipment.js?v=20270101-qa-v2"></script>
-<script src="js/sim.js?v=20270101-p5-v2"></script>
-<script src="js/deps.js?v=20270101-qa-v2"></script>
+<script src="js/equipment.js?v=20270101-qa-v9"></script>
+<script src="js/sim.js?v=20270101-p5-v12"></script>
+<script src="js/deps.js?v=20270101-qa-v3"></script>
 <script src="js/graph.js?v=20261231-graph-v2"></script>
 <script src="js/scheduler.js?v=20270101-qa-v2"></script>
 <script src="js/adapter.js?v=20270101-p4-v10"></script>
-<script src="js/app.js?v=20270101-p5-v7"></script>
+<script src="js/app.js?v=20270101-p5-v12"></script>
 </body>
 </html>

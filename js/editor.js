@@ -1079,6 +1079,54 @@
       if (SYSTEM_MAP[e.system]) el.system = e.system;
       if (typeof e.engType === 'string' && e.engType) el.engType = e.engType;
       if (e.eng && typeof e.eng === 'object' && !Array.isArray(e.eng)) el.eng = deepCopyValue(e.eng);
+      /* QA12: engineering payloads are sanitised on load with the
+       * same acceptance rules valuesFor applies at read time —
+       * unknown component types drop (symbol default stands),
+       * out-of-range/non-finite numeric fields and invalid enum
+       * fields (curveSource, condenserType) drop, depicted curve
+       * points are replaced by their cleaned form. (Host/ECF
+       * extension fields live at element level, untouched.) */
+      var equipApi = global.PID_EQUIPMENT || null;
+      if (equipApi && equipApi.valuesFor) {
+        if (el.engType && equipApi.byId && !equipApi.byId(el.engType)) {
+          warnings.push('element ' + uid + ': unknown component type "' + el.engType + '" dropped on load');
+          delete el.engType;
+        }
+        if (el.eng) {
+          var engRes = null;
+          try { engRes = equipApi.valuesFor(el); } catch (err2) { engRes = null; }
+          /* Only a RESOLVED type's known fields are policed; unknown
+           * eng keys are host/extension data and survive verbatim
+           * (deep-copied above), as do payloads on symbols with no
+           * engineering type (inert at runtime). */
+          if (engRes) {
+            var engDropped = 0;
+            Object.keys(el.eng).forEach(function (k) {
+              var v = el.eng[k];
+              if (!Object.prototype.hasOwnProperty.call(engRes.values, k)) return; /* extension key: keep */
+              if (k === 'pumpCurvePoints') {
+                if (engRes.values.pumpCurvePoints && engRes.values.pumpCurvePoints.length) {
+                  el.eng[k] = engRes.values.pumpCurvePoints;
+                  /* bot QA: points dropped by cleaning count as dropped fields (warning fires) */
+                  if (Array.isArray(v) && engRes.values.pumpCurvePoints.length < v.length) engDropped += v.length - engRes.values.pumpCurvePoints.length;
+                } else { delete el.eng[k]; engDropped++; }
+                return;
+              }
+              if (k === 'curveSource' || k === 'condenserType' || k === 'curveLabel') {
+                if (v === engRes.values[k]) return;
+                if (k === 'curveLabel' && typeof v === 'string' && typeof engRes.values[k] === 'string') { el.eng[k] = engRes.values[k]; engDropped++; return; } /* altered by valuesFor (slice): not silent; bot R8: never persist a non-string cleaned label */
+                delete el.eng[k]; engDropped++;
+                return;
+              }
+              if (!(typeof v === 'number' && Number.isFinite(v) &&
+                  (typeof equipApi.valueInRange !== 'function' || equipApi.valueInRange(k, v)))) { /* Bot QA L3: partial-quick stubs may lack valueInRange */
+                delete el.eng[k]; engDropped++;
+              }
+            });
+            if (engDropped) warnings.push('element ' + uid + ': ' + engDropped + ' invalid engineering field(s) dropped/altered on load');
+          }
+        }
+      }
       copyUnknownFields(e, el, { uid: 1, symbolId: 1, x: 1, y: 1, rotation: 1, tag: 1, label: 1,
         labelOffsetX: 1, labelOffsetY: 1, w: 1, h: 1, ports: 1, system: 1, engType: 1, eng: 1 });
       return el;
