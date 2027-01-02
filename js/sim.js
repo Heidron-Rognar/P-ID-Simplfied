@@ -1145,7 +1145,8 @@
     var circOverridesC2 = Object.create(null);
     (function parseCircuitsC2() {
       var raw = params.circuits;
-      if (!raw || typeof raw !== 'object') return;
+      if (raw == null) return;
+      if (typeof raw !== 'object') { warnings.push('params.circuits ignored — it must be an array or index-keyed object of per-circuit overrides.'); return; } /* QA31 */
       if (Array.isArray(raw)) raw.forEach(function (o, i) {
         if (o == null) return; /* sparse holes/null entries stay silent (P40-04) */
         if (typeof o === 'object' && !Array.isArray(o)) circOverridesC2[i] = o;
@@ -2110,8 +2111,8 @@
      * evaluating the drawing-global fluid/boundary (computeNetwork does
      * apply circuit 0's override and warns on out-of-range keys). */
     var circuitsIgnoredC2 = null;
-    if (!multiCircuitC2 && params.circuits && typeof params.circuits === 'object' &&
-        Object.keys(params.circuits).length > 0) { /* QA27/QA29: any stated key counts (explicit undefined included), matching computeNetwork's ignored-warning awareness */
+    if (!multiCircuitC2 && params.circuits != null &&
+        (typeof params.circuits !== 'object' || Object.keys(params.circuits).length > 0)) { /* QA27/QA29/QA31: any stated circuits value counts, matching computeNetwork's ignored-warning awareness */
       circuitsIgnoredC2 = 'params.circuits overrides are not applied on this single-circuit drawing (D5 legacy scoping) — the drawing-global fluid/boundary parameters are used; use computeNetwork or a multi-circuit drawing for per-circuit overrides (per-circuit editing UI arrives in Stage C3).';
     }
     if (injSupplied20 || multiCircuitC2 ||

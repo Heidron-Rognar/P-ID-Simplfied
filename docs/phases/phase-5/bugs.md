@@ -667,6 +667,21 @@ filed here — they are the calculation layer Phase 5 builds on.)
   as-is (trivial vs solve cost; revisit at C3 routing).
 - Test locks: §119 P44-01..02. Commit: this commit.
 
+### QA31 — Bot PASS-WITH-NOTES follow-ups on c2dce04
+- Non-object truthy `params.circuits` (string/number/boolean)
+  warns `params.circuits ignored` in `computeNetwork` and trips
+  the single-circuit SYS D5 warning.
+- String-numeric leak claim refuted by probe: string
+  `temperatureC`/`glycolVolPct` refuse by circuit name with
+  `paramError` in NET and SYS (global path identical); nothing
+  reaches `circuitSummaries`. Locked as P45-02 parity.
+- Dup-ID zero-flow `defDia` claim refuted by construction:
+  `zeroFlowRecord` prefers the per-circuit static
+  (`stZ.diameterMm`, built for every graph edge with the
+  circuit `_defDia`); the global fallback is unreachable on
+  graph edges.
+- Test locks: §120 P45-01..02. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports
