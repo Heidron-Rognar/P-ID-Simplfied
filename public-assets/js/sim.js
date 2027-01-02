@@ -2126,6 +2126,21 @@
       });
       var pdFixedFlow = !!(opts && opts.pdFixedFlow);
       if (pdFixedFlow) equivPump = equivLoss; /* PD fixed flow: the system sets the pressure (A14) */
+      /* QA12 follow-up: the same relief advisory as the nodal solver
+       * (P25-02) on the manual-pattern PD series path — the Live UI
+       * routes here, so a silent over-pressure would otherwise
+       * persist in the app. equivLoss at the fixed flow IS the
+       * required rise. */
+      if (pdFixedFlow && pumpUids.length === 1) {
+        var pdResM = topo.graph.resolved[pumpUids[0]];
+        var pdRatedKpaM = pdResM ? +pdResM.values.ratedPressureRiseKpa : NaN;
+        var pdReqPaM = equivLoss * rhoG;
+        if (pdResM && pdResM.type.kind === 'pump-pd' && Number.isFinite(pdRatedKpaM) && pdRatedKpaM > 0 && pdReqPaM > pdRatedKpaM * 1000) {
+          fin.warnings.push(pumpUids[0] + ' (pump-pd): the system requires ' + (pdReqPaM / 1000).toFixed(1) +
+            ' kPa at the fixed flow, exceeding the rated pressure rise (relief rating) of ' + pdRatedKpaM +
+            ' kPa — a relief valve would lift; check the system resistance or the pump rating. PD efficiency is not applied in solve mode (shaft power excluded).');
+        }
+      }
       if (!pdFixedFlow && (!Number.isFinite(equivPump) || !Number.isFinite(equivLoss) ||
           Math.abs(equivPump - equivLoss) > Math.max(1e-4, Math.abs(equivLoss) * 1e-6))) {
         return { error: 'solver residual too large (pump head ' + equivPump.toFixed(4) +
@@ -2552,9 +2567,22 @@
      * no tower, coils with no chiller, ...) ride along as warnings so
      * removing a critical component is visible live, even when the
      * hydraulics themselves still compute. */
+    /* QA12 follow-up: head-to-head plumbing warning on the manual
+     * path too (the nodal solver warns per edge in computeNetwork;
+     * the C1b shim return above already carries those, so only the
+     * pattern/manual return merges these). */
+    var hhWarnsM = [];
+    (Array.isArray(items) ? items : []).forEach(function (it) {
+      if (!it || typeof it !== 'object') return;
+      var paM = endpointPort(it, it.fromEl), pbM = endpointPort(it, it.toEl);
+      if (paM && paM === pbM && (paM === 'discharge' || paM === 'suction')) {
+        hhWarnsM.push(it.fromEl + ' ↔ ' + it.toEl + ': ' + paM + '-to-' + paM +
+          ' connection (' + it.id + ') — head-to-head plumbing: the downstream pump is reversed and its rise subtracts (signed); the pumps fight, they do not add heads. Check the pump orientation.');
+      }
+    });
     var completenessIssues = (EQUIP && EQUIP.systemIssues) ? EQUIP.systemIssues(elements, items) : [];
     return { ok: true, pipe: finalRes.pipe, components: finalRes.components,
-      warnings: finalRes.warnings.concat(completenessIssues.map(function (i) { return i.text; })),
+      warnings: finalRes.warnings.concat(hhWarnsM, completenessIssues.map(function (i) { return i.text; })),
       systemIssues: completenessIssues,
       totals: totalsOut, operatingPoint: operatingPoint, branchFlowsM3h: branchFlowsM3h,
       flowSignsByConnection: flowSignsForTopology(topo, items) };

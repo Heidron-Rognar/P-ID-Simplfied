@@ -361,6 +361,13 @@ filed here — they are the calculation layer Phase 5 builds on.)
   correct today. Sole-bridge PD zones judge no required rise
   (independent datums).
 - Test lock: §100 P25-02. Commit: this commit.
+- Follow-up (§101, same audit cycle): the advisory initially
+  landed only in the nodal solver; a stale-snapshot
+  re-verification probed the manual `computeSystem` path (the
+  Live-UI route) and still saw silence. The pattern-solver PD
+  series finish now warns identically, and head-to-head edges
+  warn on the manual path too (QA12-03 manual half).
+- Test locks: §101 P26-01/P26-02. Commit: this commit.
 
 ### QA12-07 — bendK/defaultDiameterMm/numOr validation (Medium/Low)
 - bendK already refuses loudly (verified pre-existing). Stated

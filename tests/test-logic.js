@@ -6747,5 +6747,33 @@ var tr100 = sch100.runCalculation('c1').trace;
 ok(tr100.status === 'error' && regS100.getProperty('y1').value === 1 && regS100.getProperty('y2').value === 2,
   'multi-output constraint failure writes NOTHING (pre-validation atomicity, QA12-05 already-fixed regression lock) (P25-11)');
 
+
+/* §101 QA12 follow-up (2027-01-01): the QA12 PD-relief and
+ * head-to-head advisories also fire on the manual-pattern
+ * computeSystem path (the Live UI route), not only in the nodal
+ * solver (P26-01..02). Prompted by a stale-snapshot re-verification
+ * whose probes targeted computeSystem. */
+var pdMan101 = SIM.computeSystem([
+  tEdge('c1', 'CH', 'out', 'PD1', 'i', 10), tEdge('c2', 'PD1', 'o', 'V1', 'in', 10),
+  tEdge('c3', 'V1', 'out', 'CH', 'in', 10)
+], [ { uid: 'PD1', symbolId: 'centrifugal-pump', engType: 'pump-pd', tag: 'PD1',
+    eng: { ratedFlowM3h: 10, ratedPressureRiseKpa: 400, efficiency: 0.7 } },
+  { uid: 'V1', symbolId: 'globe-valve', tag: 'V1', eng: { kFactor: 1300 } },
+  { uid: 'CH', symbolId: 'chiller', tag: 'CH' } ],
+  Object.assign({}, topoBase, { flowM3h: 10, solveOperatingPoint: true }));
+ok(pdMan101.operatingPoint && pdMan101.operatingPoint.solved &&
+  pdMan101.warnings.some(function (w) { return /exceeding the rated pressure rise/.test(w); }),
+  'manual-path PD series solve warns when required rise exceeds the relief rating (QA12 follow-up) (P26-01)');
+
+var hhMan101 = SIM.computeSystem([
+  tEdge('c1', 'P1', 'discharge', 'P2', 'discharge', 5), tEdge('c2', 'P2', 'x', 'P1', 'suction', 5)
+], [ { uid: 'P1', symbolId: 'centrifugal-pump', tag: 'P1',
+    eng: { ratedFlowM3h: 20, ratedHeadM: 50, shutoffRatio: 1.25, efficiency: 0.65 } },
+  { uid: 'P2', symbolId: 'centrifugal-pump', tag: 'P2',
+    eng: { ratedFlowM3h: 20, ratedHeadM: 12, shutoffRatio: 1.25, efficiency: 0.65 } } ],
+  Object.assign({}, topoBase, { flowM3h: 5, solveOperatingPoint: true }));
+ok(hhMan101.warnings.some(function (w) { return /discharge-to-discharge/.test(w); }),
+  'manual-path head-to-head plumbing warns (never silent aiding) (QA12 follow-up) (P26-02)');
+
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);
