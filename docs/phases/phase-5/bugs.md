@@ -758,6 +758,28 @@ filed here — they are the calculation layer Phase 5 builds on.)
 - Redundant explicit-null restore branches removed.
 - Test locks: §125 P50-01..03. Commit: this commit.
 
+### QA37 — Stage C3 integration (per-circuit editing UI; D5 shim retired)
+- `computeSystem` routes nodally whenever `params.circuits` is
+  stated — both modes, single-circuit included; the QA26 D5
+  "not applied on this single-circuit drawing" warning is
+  retired (malformed `params.circuits` warns identically in NET
+  and SYS; nodal-failure fallback on a single circuit notes the
+  stated overrides were not applied). Unstated drawings keep
+  bit-identical legacy results (P51-01 plain-path arm).
+- `circuitSummaries`: pump-less stated-flow `flowM3h` readout;
+  `boundaryNodes` coupling-port stub (pump nodes / injection
+  nodes; no duty math — Stage D).
+- App: Loop picker in the sim bar; per-circuit
+  fluid/T/glycol/flow/pressure/roughness/bend-K editing routed
+  into circuit overrides + registry props `circuit.<i>.<key>`
+  (seeded from each circuit's effective state); loop pressure
+  per-circuit, elevation stays site-global (readout blanks in
+  circuit scope); readout shows per-loop ΣΔp, boundary kind and
+  pump-less stated flows.
+- Old locks P40-08/P41-02/P43-02/P45-01 rewritten to the C3
+  semantics; new locks §126 P51-01..05. Suite 911/0, smoke PASS.
+- Test locks: §126 P51-01..05. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

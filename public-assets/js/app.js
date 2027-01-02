@@ -312,6 +312,15 @@
 
   /* ---------- live simulation demonstrator (Phase 1-2 slice) ---------- */
   var simLive = false, simRaf = null, simLastTs = 0, simOffsets = {}, simVelocities = {}, simFlowSigns = {}, lastSystem = null;
+  /* Stage C3: per-circuit scenario editing. simScopeC2 is 'global' or a
+   * circuit index (string); widgets edit circuitOverridesC3[idx] (canonical
+   * units, mirrored into registry props circuit.<i>.<key> for
+   * traceability) while a loop is selected. */
+  var simScopeC2 = 'global';
+  var circuitOverridesC3 = Object.create(null);
+  var registeredCircuitsC3 = Object.create(null);
+  var lastSummariesC3 = [];
+  var CIRCUIT_EDITABLE_C3 = ['fluidId', 'temperatureC', 'glycolVolPct', 'flowM3h', 'pressureKpa', 'roughnessMm', 'bendK'];
   var reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   var SIM_IDLE_TEXT = $('sim-readout').textContent;
   function simFmt(n, digits) { return Number(n).toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits }); }
@@ -424,6 +433,111 @@
     simRefreshQueued = true;
     requestAnimationFrame(function () { simRefreshQueued = false; refreshLiveSimNow(); });
   }
+  function buildCircuitParamsC3() {
+    var out = null;
+    Object.keys(circuitOverridesC3).forEach(function (idx) {
+      var ov = circuitOverridesC3[idx];
+      if (!ov) return;
+      var entry = {};
+      if (ov.fluidId !== undefined) entry.fluidId = ov.fluidId;
+      if (ov.temperatureC !== undefined) entry.temperatureC = ov.temperatureC;
+      if (ov.glycolVolPct !== undefined) entry.glycolVolPct = ov.glycolVolPct;
+      if (ov.flowM3h !== undefined) entry.flowM3h = ov.flowM3h;
+      if (ov.roughnessMm !== undefined) entry.roughnessMm = ov.roughnessMm;
+      if (ov.bendK !== undefined) entry.bendK = ov.bendK;
+      if (ov.pressureKpa !== undefined) entry.pressurePa = ov.pressureKpa * 1000;
+      if (Object.keys(entry).length) { (out = out || {})[idx] = entry; }
+    });
+    return out || undefined;
+  }
+  function globalScenarioCanonicalC3(name) {
+    var spec = SCENARIO_WIDGETS[name] || {};
+    var v = null;
+    if (adapter && adapter.getScenarioValue) { try { v = adapter.getScenarioValue(name, spec.unit || null); } catch (e) { v = null; } }
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+    if (typeof v === 'string' && v) return v;
+    switch (name) {
+      case 'fluidId': return $('sim-fluid') ? $('sim-fluid').value : 'water';
+      case 'temperatureC': return toCanonicalValue($('sim-temp') ? +$('sim-temp').value : 20, '°C');
+      case 'glycolVolPct': return $('sim-glycol') ? +$('sim-glycol').value : 30;
+      case 'flowM3h': return toCanonicalValue($('sim-flow') ? +$('sim-flow').value : 10, 'm³/h');
+      case 'pressureKpa': { var pk3 = effectivePressurePa(); return pk3 != null ? pk3 / 1000 : 101.325; }
+      case 'roughnessMm': return $('sim-rough') ? +$('sim-rough').value : 0.045;
+      case 'bendK': return $('sim-bendk') ? +$('sim-bendk').value : 0.3;
+    }
+    return v;
+  }
+  function ensureCircuitScenariosC3(indices) {
+    if (!adapter || !adapter.registerScenarios) return;
+    var descs = [];
+    (indices || []).forEach(function (idx) {
+      if (registeredCircuitsC3[idx]) return;
+      registeredCircuitsC3[idx] = true;
+      var pfx = 'circuit.' + idx + '.';
+      var ov = circuitOverridesC3[idx] || {};
+      function seed3(nm, fb) { var v = ov[nm] !== undefined ? ov[nm] : globalScenarioCanonicalC3(nm); return (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v) ? v : fb; }
+      descs.push(
+        { name: pfx + 'fluidId', label: 'Loop ' + (+idx + 1) + ' working fluid', value: seed3('fluidId', 'water'),
+          constraints: { enum: ['water', 'ethylene-glycol', 'propylene-glycol', 'brine', 'r134a', 'r410a', 'r407c', 'r404a', 'r507a', 'r32', 'r22', 'r12', 'r152a', 'r290', 'r600a', 'r717', 'r1234yf', 'r1234ze-e', 'r1233zd-e'] } },
+        { name: pfx + 'temperatureC', label: 'Loop ' + (+idx + 1) + ' fluid temperature', unit: '°C', value: seed3('temperatureC', 20), constraints: { min: 0, max: 90 } },
+        { name: pfx + 'glycolVolPct', label: 'Loop ' + (+idx + 1) + ' glycol concentration', unit: 'vol%', value: seed3('glycolVolPct', 30), constraints: { min: 0, max: 60 } },
+        { name: pfx + 'flowM3h', label: 'Loop ' + (+idx + 1) + ' volumetric flow', unit: 'm³/h', value: seed3('flowM3h', 10), constraints: { min: 0, max: 200 } },
+        { name: pfx + 'pressureKpa', label: 'Loop ' + (+idx + 1) + ' system pressure', unit: 'kPa', value: seed3('pressureKpa', 101.325), constraints: { min: 10, max: 2000 } },
+        { name: pfx + 'roughnessMm', label: 'Loop ' + (+idx + 1) + ' pipe roughness', unit: 'mm', value: seed3('roughnessMm', 0.045), constraints: { gte: 0 } },
+        { name: pfx + 'bendK', label: 'Loop ' + (+idx + 1) + ' bend loss coefficient', value: seed3('bendK', 0.3), constraints: { gte: 0 } }
+      );
+    });
+    if (descs.length) { try { adapter.registerScenarios(descs); } catch (e) {} }
+  }
+  function loadScopeWidgetsC3() {
+    if (simScopeC2 === 'global') { Object.keys(SCENARIO_WIDGETS).forEach(reflectScenario); return; }
+    var idx = simScopeC2;
+    var ov = circuitOverridesC3[idx] || {};
+    var cs = null;
+    (lastSummariesC3 || []).forEach(function (s) { if (String(s.index) === String(idx)) cs = s; });
+    var eff = {
+      fluidId: ov.fluidId !== undefined ? ov.fluidId : (cs ? cs.fluidId : globalScenarioCanonicalC3('fluidId')),
+      temperatureC: ov.temperatureC !== undefined ? ov.temperatureC : (cs && cs.temperatureC != null ? cs.temperatureC : globalScenarioCanonicalC3('temperatureC')),
+      glycolVolPct: ov.glycolVolPct !== undefined ? ov.glycolVolPct : (cs && cs.glycolVolPct != null ? cs.glycolVolPct : globalScenarioCanonicalC3('glycolVolPct')),
+      flowM3h: ov.flowM3h !== undefined ? ov.flowM3h : (cs && cs.flowM3h != null ? cs.flowM3h : globalScenarioCanonicalC3('flowM3h')),
+      pressureKpa: ov.pressureKpa !== undefined ? ov.pressureKpa : (cs && cs.pressurePa != null ? cs.pressurePa / 1000 : globalScenarioCanonicalC3('pressureKpa')),
+      roughnessMm: ov.roughnessMm !== undefined ? ov.roughnessMm : globalScenarioCanonicalC3('roughnessMm'),
+      bendK: ov.bendK !== undefined ? ov.bendK : globalScenarioCanonicalC3('bendK')
+    };
+    Object.keys(SCENARIO_WIDGETS).forEach(function (name) {
+      if (!(name in eff)) return;
+      var spec = SCENARIO_WIDGETS[name];
+      var el = spec.widget ? $(spec.widget) : null;
+      if (!el) return;
+      var cv = eff[name];
+      if (spec.canonicalWidget) el.value = String(cv);
+      else if (spec.unit) el.value = String(toDisplayValue(cv, spec.unit));
+      else el.value = String(cv);
+      el.classList.remove('scenario-dead');
+      var outEl = spec.output ? $(spec.output) : null;
+      if (outEl) { outEl.textContent = spec.format ? spec.format(spec.unit && !spec.canonicalWidget ? toDisplayValue(cv, spec.unit) : cv) : ''; outEl.classList.remove('scenario-dead'); }
+    });
+    /* Elevation is the drawing-global ISA ambient mirror, not a per-circuit
+     * loop pressure — blank its readout in circuit scope (pressure is truth). */
+    var eo3 = $('sim-elevation-out');
+    if (eo3) eo3.textContent = '—';
+    refreshFluidNote();
+  }
+  function refreshCircuitPickerC3(summaries) {
+    var loops = (summaries || []).filter(function (cs) { return cs.branchCount > 0; });
+    lastSummariesC3 = loops;
+    ensureCircuitScenariosC3(loops.map(function (cs) { return cs.index; }));
+    var sel = $('sim-circuit');
+    if (!sel) return;
+    var cur = sel.value;
+    sel.innerHTML = '';
+    function addOpt3(v, txt) { var o = document.createElement('option'); o.value = v; o.textContent = txt; sel.appendChild(o); }
+    addOpt3('global', 'All loops (global)');
+    loops.forEach(function (cs) { addOpt3(String(cs.index), 'Loop ' + (cs.index + 1)); });
+    var want = cur && (cur === 'global' || loops.some(function (cs) { return String(cs.index) === cur; })) ? cur : 'global';
+    sel.value = want;
+    if (simScopeC2 !== want) { simScopeC2 = want; loadScopeWidgetsC3(); }
+  }
   function refreshLiveSimNow() {
     if (!simLive) return;
     var scaleDefault = !(Number.isFinite(+editor.scaleMmPerUnit) && +editor.scaleMmPerUnit > 0);
@@ -450,6 +564,7 @@
       solveOperatingPoint: scenarioMode($('sim-mode') ? $('sim-mode').value : 'manual') === 'solve',
       bendK: scenarioNumber('bendK', $('sim-bendk') ? +$('sim-bendk').value : 0.3),
       pressurePa: effectivePressurePa(),
+      circuits: buildCircuitParamsC3(), /* Stage C3: per-circuit overrides (undefined on plain global drawings) */
       scaleMmPerUnit: scaleDefault ? window.PID_SIM.DEFAULT_SCALE_MM_PER_UNIT : editor.scaleMmPerUnit,
       defaultDiameterMm: window.PID_SIM.DEFAULT_DIAMETER_MM
     });
@@ -467,6 +582,7 @@
     if (system.systemIssues && system.systemIssues.some(function (i) { return i.level === 'error'; })) {
       readout.classList.add('sim-error'); /* e.g. chiller without a tower: hydraulics ran, system cannot */
     }
+    refreshCircuitPickerC3(system.circuitSummaries); /* Stage C3: circuit picker + per-circuit registry groups */
     simVelocities = window.PID_SIM.velocityByConnection(result);
     simFlowSigns = system.flowSignsByConnection || {};
     editor.setSimFlow(true, simVelocities);
@@ -523,10 +639,10 @@
       text += ' · loops: ' + loopSummariesC2.map(function (cs, csi) {
         var fl = cs.pumps && cs.pumps.length ? cs.pumps.map(function (u) {
           return Number.isFinite(cs.pumpFlows[u]) ? u + ' ' + dsp(cs.pumpFlows[u], 'm³/h', 2) : u + ' —';
-        }).join(', ') : 'no pump';
+        }).join(', ') : ('no pump' + (cs.flowM3h != null ? ' · stated ' + dsp(cs.flowM3h, 'm³/h', 2) : '')); /* C3: pump-less stated-flow display */
         var fluidLbl = cs.fluidId + (cs.glycolVolPct != null && cs.fluidId !== 'water' ? ' ' + simFmt(cs.glycolVolPct, 0) + '%' : '') + /* QA26/QA27: explicit 0% glycol renders (0 is falsy); a % on plain water is noise */
           (cs.temperatureC != null ? ' ' + fmtScenarioVal(toDisplayValue(cs.temperatureC, '°C')) + ' ' + dispUnitFor('°C') : ''); /* QA28: temperature in active display units, like the main readout */
-        return 'Loop ' + (cs.index != null ? cs.index + 1 : csi + 1) + ' (' + fluidLbl + '): ' + fl; /* QA27: true circuit index, not filtered position */
+        return 'Loop ' + (cs.index != null ? cs.index + 1 : csi + 1) + ' (' + fluidLbl + '): ' + fl + ' · ΣΔp ' + dsp(((cs.pipeDpPa || 0) + (cs.componentDpPa || 0)) / 1000, 'kPa', 1) + ' · ' + cs.boundary; /* QA27 index + C3 per-loop totals from circuitSummaries */
       }).join(' | ');
     }
     var componentWarnings = system.warnings.slice(result.warnings.length);
@@ -641,6 +757,7 @@
   function reflectScenario(name) {
     var spec = SCENARIO_WIDGETS[name];
     if (!spec || !adapter || !adapter.getScenarioValue) return;
+    if (simScopeC2 !== 'global') return; /* C3: widgets display the selected circuit's values, not globals */
     if (name === 'fluidId') refreshFluidNote();
     /* Display-unit read (slice 4): the registry converts from the
      * scenario's canonical unit to what the widget shows. Selects
@@ -711,6 +828,12 @@
     }
   }
   function syncScenario(name, value) {
+    if (simScopeC2 !== 'global' && CIRCUIT_EDITABLE_C3.indexOf(name) >= 0) {
+      var ovC3 = circuitOverridesC3[simScopeC2] || (circuitOverridesC3[simScopeC2] = {});
+      ovC3[name] = value;
+      if (adapter && adapter.setScenarioValue) { try { adapter.setScenarioValue('circuit.' + simScopeC2 + '.' + name, value); } catch (e) {} }
+      return true;
+    }
     if (!(adapter && adapter.setScenarioValue)) return true; /* no registry: DOM stays authoritative */
     var r = null;
     try { r = adapter.setScenarioValue(name, value); } catch (e) { r = null; }
@@ -867,6 +990,11 @@
     renderInspector();
   });
   $('sim-fluid').addEventListener('change', function (e) { syncScenario('fluidId', e.target.value); refreshFluidNote(); refreshLiveSim(); });
+  if ($('sim-circuit')) $('sim-circuit').addEventListener('change', function (e) {
+    simScopeC2 = e.target.value;
+    loadScopeWidgetsC3();
+    refreshLiveSim();
+  }); /* Stage C3: per-circuit editing scope */
   refreshFluidNote(); /* boot: paint the default fluid's warning immediately */
   if ($('sim-glycol')) $('sim-glycol').addEventListener('input', function (e) {
     $('sim-glycol-out').textContent = e.target.value + ' vol%';

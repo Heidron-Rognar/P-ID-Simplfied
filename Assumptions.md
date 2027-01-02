@@ -1208,3 +1208,15 @@ single-circuit drawings. PD relief/back-driven advisories are
 judged per single-loop circuit in multi-circuit drawings,
 in the flow direction. Zero-circuit drawings refuse deferred
 invalid globals instead of succeeding with an invalid fluid.
+
+*Addendum (Stage C3, QA37):* the D5 single-circuit shim is
+retired — stated `params.circuits` overrides now apply through
+`computeSystem` on single-circuit drawings in both modes (nodal
+routing); drawings without stated overrides keep bit-identical
+legacy results. The sim bar's Loop picker edits per-circuit
+fluid/T/glycol/flow/pressure/roughness/bend-K into
+`params.circuits` and registry props `circuit.<i>.<key>` (the
+app's existing traceability surface; the Phase-3 scheduler has
+never carried sim calculations). Loop pressure is per-circuit;
+site elevation stays drawing-global (it is a site altitude, not
+a loop property — its ISA readout blanks in circuit scope).

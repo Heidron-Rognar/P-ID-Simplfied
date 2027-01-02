@@ -163,6 +163,19 @@ registry gains per-circuit parameter groups (see §5 C3).
   inspector consume `computeNetwork` directly (shim retired).
 - **Coupling-port stub only:** circuits expose named boundary nodes
   where Stage D will attach HX/chiller thermal links. No duty math.
+  **Landed (§126 P51, QA37):** Loop picker + per-circuit editing
+  (fluid/T/glycol/flow/pressure/roughness/bend-K) into
+  `params.circuits` and registry props `circuit.<i>.<key>` with
+  per-circuit traceability (the app's scenario registry is its
+  traceability surface — the Phase-3 scheduler never carried sim
+  calculations); `computeSystem` routes nodally whenever circuits
+  are stated (both modes, single-circuit included — D5 shim
+  retired, unstated results bit-identical); `boundaryNodes`
+  coupling-port stub on every summary; per-loop ΣΔp/boundary/
+  stated-flow readout. Loop pressure is per-circuit; site
+  elevation remains drawing-global by design (site altitude, not
+  a loop property). Acceptance met browser-independently
+  (locks + smoke); browser click-through still pending its runner.
 
 ## 5. Non-goals (explicit)
 

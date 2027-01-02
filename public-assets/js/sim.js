@@ -2108,8 +2108,15 @@
       var rhoS = rec.props ? rec.props.densityKgM3 : props.densityKgM3;
       var loopOkS = !!loopBrS && !hasPDS;
       return { index: cci, nodes: cc.nodes, pumps: pumpsC, pumpFlows: pfC,
-        flowM3h: pumpsC.length === 1 && pumpFlowsW[pumpsC[0]] != null ? pumpFlowsW[pumpsC[0]] : null,
-        boundary: cc.boundary || null, branchCount: cc.branches.length,
+        flowM3h: pumpsC.length === 1 && pumpFlowsW[pumpsC[0]] != null ? pumpFlowsW[pumpsC[0]]
+          : (cc.boundary === 'stated-flow' && rec.params && Number.isFinite(+rec.params.flowM3h) && +rec.params.flowM3h > 0 ? +rec.params.flowM3h : null), /* QA37: pump-less stated-flow display */
+        boundary: cc.boundary || null,
+        /* QA37: named boundary nodes — Stage D coupling-port stub (no duty
+         * math in C3): pump nodes for pump-circulation circuits, injection
+         * nodes for stated-flow/imposed circuits. */
+        boundaryNodes: pumpsC.concat(Object.keys(cc.injections || {}).filter(function (n3) { return pumpsC.indexOf(n3) < 0; })),
+        pressurePa: rec.params && rec.params.pressurePa != null ? rec.params.pressurePa : null,
+        branchCount: cc.branches.length,
         fluidId: (rec.params && rec.params.fluidId) || 'water',
         temperatureC: rec.params ? rec.params.temperatureC : undefined,
         glycolVolPct: rec.params && rec.params.glycolVolPct != null ? rec.params.glycolVolPct : null,
@@ -2158,10 +2165,10 @@
       });
       if (!(manualFlow > 0)) manualFlow = 1;
     }
+    var circuitsStatedC2 = !!(params.circuits && typeof params.circuits === 'object' && Object.keys(params.circuits).length > 0); /* QA37 (Stage C3): stated per-circuit overrides route nodally in both modes, single-circuit included */
     var manual = evaluateAtFlow(items, elements, params, manualFlow);
     var origManualC2 = manual, usedSanManualC2 = false; /* QA34: sanitized placeholder provenance */
-    if (!manual.ok && params.circuits && typeof params.circuits === 'object' && Object.keys(params.circuits).length > 0 &&
-        buildNetworkGraph(items, elements).components.filter(function (c) { return c.length >= 2; }).length > 1) {
+    if (!manual.ok && circuitsStatedC2) {
       /* QA33 (C2-03 parity in computeSystem): the legacy manual evaluation
        * is only a placeholder/routing probe on multi-circuit drawings —
        * invalid drawing-global parameters it cannot use must not block
@@ -2199,16 +2206,16 @@
     /* Only components with pipes (≥2 nodes) count as circuits for routing — unpiped spares never trigger phantom loops (A51). */
     var multiCircuitC2 = buildNetworkGraph(items, elements).components.filter(function (c) { return c.length >= 2; }).length > 1;
     var multiNetWarnC2 = null;
-    /* QA26: a single-circuit drawing stays on the D5 legacy path, which
-     * does not apply params.circuits at all — say so instead of silently
-     * evaluating the drawing-global fluid/boundary (computeNetwork does
-     * apply circuit 0's override and warns on out-of-range keys). */
-    var circuitsIgnoredC2 = null;
-    if (!multiCircuitC2 && params.circuits != null &&
-        (typeof params.circuits !== 'object' || Object.keys(params.circuits).length > 0)) { /* QA27/QA29/QA31: any stated circuits value counts, matching computeNetwork's ignored-warning awareness */
-      circuitsIgnoredC2 = 'params.circuits overrides are not applied on this single-circuit drawing (D5 legacy scoping) — the drawing-global fluid/boundary parameters are used; use computeNetwork or a multi-circuit drawing for per-circuit overrides (per-circuit editing UI arrives in Stage C3).';
-    }
-    if (injSupplied20 || multiCircuitC2 ||
+    /* QA37 (Stage C3): stated per-circuit overrides now route nodally in
+     * BOTH modes on single-circuit drawings too (the QA26 D5-not-applied
+     * warning is retired — the app's per-circuit editing consumes
+     * computeNetwork directly whenever circuits are stated). Plain
+     * global drawings stay on the bit-identical legacy paths (D5).
+     * A malformed non-object params.circuits still warns here when the
+     * legacy path handles the drawing (NET warns identically). */
+    var circuitsMalformedC2 = (params.circuits != null && typeof params.circuits !== 'object')
+      ? 'params.circuits ignored — it must be an array or index-keyed object of per-circuit overrides.' : null;
+    if (injSupplied20 || multiCircuitC2 || circuitsStatedC2 ||
         (!params.solveOperatingPoint && topo.unsupportedReason && topo.hasBranching && !topo.kind &&
           topo.unsupportedReason.indexOf('junction element') !== 0)) {
       var net1b = computeNetwork(items, elements, params);
@@ -2233,8 +2240,9 @@
         /* C2 review (M2) + QA30: invalid explicitly stated per-circuit params refuse by circuit name in computeSystem too — detected via the structured paramError flag (regex kept as backstop) — legacy fallback is only for solver/topology failures, never for stated-parameter refusals. */
         return { ok: false, error: net1b.error, pipe: usedSanManualC2 ? origManualC2.pipe : manual.pipe, components: [], warnings: [net1b.error], /* QA35: sanitized placeholder provenance */
           operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
-      } else if (multiCircuitC2) {
+      } else if (multiCircuitC2 || circuitsStatedC2) {
         multiNetWarnC2 = 'multi-circuit nodal solve failed (' + (net1b.error || 'network solve failed') + ') — falling back to legacy single-circuit handling; other circuits are not solved.';
+        if (circuitsStatedC2 && !multiCircuitC2) multiNetWarnC2 += ' Stated per-circuit overrides were not applied — drawing-global parameters are used instead.';
         /* QA34: if the manual placeholder only succeeded on SANITIZED
          * defaults, the legacy fallback would report fabricated numbers —
          * refuse with the original manual error instead. */
@@ -2927,7 +2935,7 @@
     });
     var completenessIssues = (EQUIP && EQUIP.systemIssues) ? EQUIP.systemIssues(elements, items) : [];
     return { ok: true, pipe: finalRes.pipe, components: finalRes.components,
-      warnings: finalRes.warnings.concat(multiNetWarnC2 ? [multiNetWarnC2] : [], circuitsIgnoredC2 ? [circuitsIgnoredC2] : [], hhWarnsM, completenessIssues.map(function (i) { return i.text; })),
+      warnings: finalRes.warnings.concat(multiNetWarnC2 ? [multiNetWarnC2] : [], circuitsMalformedC2 ? [circuitsMalformedC2] : [], hhWarnsM, completenessIssues.map(function (i) { return i.text; })),
       systemIssues: completenessIssues,
       totals: totalsOut, operatingPoint: operatingPoint, branchFlowsM3h: branchFlowsM3h,
       flowSignsByConnection: flowSignsForTopology(topo, items) };
