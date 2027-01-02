@@ -957,30 +957,20 @@
         var eEdgeJ = branch.edges[eSiJ];
         if (!eEdgeJ) continue;
         var vEndJ = velByIdx[eSiJ];
-        if (eResJ.type.id === 'tee') {
-          var kEndJ = junctionK(eResJ, endpointPort(eEdgeJ.item || eEdgeJ, eUidJ));
-          if (!(kEndJ > 0) || !Number.isFinite(kEndJ)) continue;
-          var lossEndJ = kEndJ * 0.5 * ctx.densityKgM3 * vEndJ * vEndJ;
-          compLoss += lossEndJ;
-          if (detEls) detEls.push({ uid: eUidJ, junctionEnd: true, lossPa: lossEndJ, velSi: eSiJ, vels: [{ si: eSiJ, id: branch.statics[eSiJ].item.id, velocityMps: vEndJ }] });
-        } else {
-          /* QA45 (#4): non-tee equipment at a branch end (injection
-           * nodes, degree!=2 equipment) charges its component loss
-           * per incident branch end at the branch flow — the same
-           * per-leg convention as QA43 tees. Previously such elements
-           * (e.g. the chiller/HX bounding a pump-less ring) vanished
-           * from the law and totals entirely. Bare unresolved
-           * junction nodes charge nothing (no resolved type). */
-          var evEndJ = EQUIP.evaluateComponent(eResJ.type.id, eResJ.values, {
-            flowM3h: aQ, densityKgM3: ctx.densityKgM3, velocityMps: vEndJ });
-          if (evEndJ.skipped) {
-            if (detEls) detEls.push({ uid: eUidJ, junctionEnd: true, skipped: true, skipReason: evEndJ.skipReason, lossPa: 0, velSi: eSiJ, vels: [{ si: eSiJ, id: branch.statics[eSiJ].item.id, velocityMps: vEndJ }] });
-            continue;
-          }
-          var lossEndJ2 = evEndJ.pressureDropPa == null ? 0 : evEndJ.pressureDropPa;
-          compLoss += lossEndJ2;
-          if (detEls) detEls.push({ uid: eUidJ, junctionEnd: true, lossPa: lossEndJ2, velSi: eSiJ, vels: [{ si: eSiJ, id: branch.statics[eSiJ].item.id, velocityMps: vEndJ }] });
-        }
+        /* Tee-only (QA46 reverts QA45's generalization): a tee's F17
+         * loss is genuinely a per-leg port fitting, but 2-port
+         * equipment (chiller/HX/valve) models a WHOLE-device drop —
+         * charging it per incident branch mis-scales it (×3 on a
+         * degree-3 header, ~½× on an injection ring). Non-tee
+         * junction equipment contributes no loss in branch laws
+         * (C1b deferral) and is reported skipped WITH a warning at
+         * reporting — never silently dropped (QA46, Ultra QA HIGH). */
+        if (eResJ.type.id !== 'tee') continue;
+        var kEndJ = junctionK(eResJ, endpointPort(eEdgeJ.item || eEdgeJ, eUidJ));
+        if (!(kEndJ > 0) || !Number.isFinite(kEndJ)) continue;
+        var lossEndJ = kEndJ * 0.5 * ctx.densityKgM3 * vEndJ * vEndJ;
+        compLoss += lossEndJ;
+        if (detEls) detEls.push({ uid: eUidJ, junctionEnd: true, endLeg: eiJ, lossPa: lossEndJ, velSi: eSiJ, vels: [{ si: eSiJ, id: branch.statics[eSiJ].item.id, velocityMps: vEndJ }] });
       }
     }
     /* Bot QA L1: an overflowed/non-finite sum must be invalid, never
@@ -1754,15 +1744,24 @@
         if (law.invalid) { compErr = 'branch (' + b.edges.map(function (e) { return e.id; }).join(', ') + ') could not be evaluated at the solution: ' + law.invalid; return; }
         var det = law.detail, sgn2 = Q > 0 ? 1 : (Q < 0 ? -1 : 0);
         var elemDrop = Object.create(null), pdNodes = [];
+        /* QA46 (Ultra QA HIGH-2): junction-end records are PER-LEG —
+         * a self-cycle branch (b.from === b.to) carries two records
+         * for the same tee uid (departure leg endLeg 0, arrival leg
+         * endLeg 1). Keying drops by uid overwrote the departure leg
+         * with the arrival leg and double-summed the survivor in
+         * sumElem (PD jumps and interior heads inherited the error).
+         * Drops are now keyed per leg, and sumElem sums the RECORDS
+         * themselves. */
+        function recDrop46(de) { return de.pump ? -de.dir * de.risePa : (de.skipped ? 0 : sgn2 * (de.lossPa || 0)); }
         det.elements.forEach(function (de) {
           if (de.pd) { pdNodes.push(de.uid); interiorDetail[de.uid] = { branch: b, Q: Q, de: de }; return; }
-          elemDrop[de.uid] = de.pump ? -de.dir * de.risePa : (de.skipped ? 0 : sgn2 * (de.lossPa || 0));
+          elemDrop[de.junctionEnd ? (de.uid + '@leg' + de.endLeg) : de.uid] = recDrop46(de);
           if (de.junctionEnd) { (junctionEndDetail[de.uid] = junctionEndDetail[de.uid] || []).push({ branch: b, Q: Q, de: de }); return; } /* QA43: accumulate, never overwrite */
           interiorDetail[de.uid] = { branch: b, Q: Q, de: de };
         });
         var sumEdge = 0, sumElem = 0;
         det.pipes.forEach(function (pp) { sumEdge += sgn2 * pp.dropPa; });
-        det.elements.forEach(function (de) { if (!de.pd) sumElem += elemDrop[de.uid] || 0; });
+        det.elements.forEach(function (de) { if (!de.pd) sumElem += recDrop46(de); });
         var headFrom = compHeads[b.from] != null ? compHeads[b.from] : 0;
         var headTo = compHeads[b.to] != null ? compHeads[b.to] : headFrom;
         if (pdNodes.length) {
@@ -1770,7 +1769,16 @@
           pdNodes.forEach(function (u) { elemDrop[u] = jumpEach; });
         }
         var curH = headFrom;
-        if (b.cycle) curH -= (elemDrop[b.from] || 0); /* ring start element sits between last and first edge */
+        /* QA46 (HIGH-2b): the departure junction-end leg (endLeg 0)
+         * drops the head BEFORE the first pipe on EVERY branch —
+         * interior heads previously omitted it on non-cycle branches
+         * (theta branch interiors sat one tee-leg too high). Pure-ring
+         * cycle branches have no endLeg record: their start element
+         * (interior-charged) sits between last and first edge. */
+        var fromEndDrop46 = 0;
+        det.elements.forEach(function (de) { if (de.junctionEnd && de.endLeg === 0 && !de.skipped) fromEndDrop46 = recDrop46(de); });
+        if (fromEndDrop46) curH -= fromEndDrop46;
+        else if (b.cycle) curH -= (elemDrop[b.from] || 0);
         for (var si2 = 1; si2 < b.seq.length; si2++) {
           var node = b.seq[si2];
           var eDrop = sgn2 * (det.pipes[si2 - 1] ? det.pipes[si2 - 1].dropPa : 0);
@@ -2003,8 +2011,13 @@
         var jSum = 0;
         jChargeable.forEach(function (jr) { jSum += jr.de.lossPa || 0; });
         entry.pressureDropPa = jSum;
-        entry.flowM3h = Math.abs(jChargeable[0].Q);
-        entry.velocityMps = jChargeable[0].de.vels && jChargeable[0].de.vels.length ? jChargeable[0].de.vels[0].velocityMps : null;
+        /* QA46 (LOW): flow/velocity of ONE leg beside a multi-leg sum
+         * misreports (theta tee: summed Δp with trunk-only flow). Null
+         * the scalars; per-leg values ride explicit arrays. */
+        entry.flowM3h = null;
+        entry.velocityMps = null;
+        entry.junctionEndFlowsM3h = jChargeable.map(function (jr) { return Math.abs(jr.Q); });
+        entry.junctionEndVelocitiesMps = jChargeable.map(function (jr) { return jr.de.vels && jr.de.vels.length ? jr.de.vels[0].velocityMps : null; });
         entry.junctionEndLosses = jChargeable.length;
         compDpTotal += jSum;
         addCircC2(compDpByCircuitC2, el.uid, jSum);
@@ -2022,10 +2035,14 @@
         entry.skipped = true;
         entry.skipReason = isPumpResolved(res)
           ? 'pump element at a network junction (degree ≠ 2 or carrying a stated injection) — its rise is not modelled by the network solver (C1b)'
-          : 'junction element — junction-end losses are charged per incident branch (F17/QA43/QA45 for equipment ends); this element has no chargeable end at the solution (zero flow, unevaluable component, or no incident pipe) — excluded from totals';
+          : (res.type.id === 'tee'
+            ? 'junction element (tee) — branch-end tee losses are charged per incident branch (F17/QA43); this tee has no chargeable end at the solution (zero flow, K=0, or no incident pipe) — excluded from totals'
+            : 'junction element (' + res.type.id + ') — whole-component loss is not modelled at a network junction (C1b deferral: per-leg charging would mis-scale a 2-port device, QA46); excluded from branch laws and totals — make it a two-connection run element (degree 2, no stated injection) to include it');
         components.push(entry);
         if (isPumpResolved(res)) {
           warnings.push(el.uid + ' (' + res.type.id + '): pump element sits at a network junction (degree ≠ 2 or carrying a stated injection) — its rise is not modelled by the network solver (C1b); make it a two-connection run element to include it and state no injection on it.');
+        } else if (res.type.id !== 'tee') {
+          warnings.push(el.uid + ' (' + res.type.id + '): ' + entry.skipReason + '.');
         }
         return;
       }

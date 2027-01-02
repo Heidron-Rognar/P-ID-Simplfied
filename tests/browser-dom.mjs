@@ -124,6 +124,10 @@ async function caseBootLive() {
       readout(ctx.d).indexOf('⚠ System incomplete (blocking):') === 0 &&
       /no cooling tower/i.test(readout(ctx.d)) && /provisional/i.test(readout(ctx.d)) &&
       ctx.d.getElementById('sim-readout').classList.contains('sim-error'), readout(ctx.d).slice(0, 160));
+    check('no tail duplication (#QA46 MEDIUM): blocking text appears exactly once in the readout',
+      (readout(ctx.d).match(/no cooling tower/gi) || []).length === 1, readout(ctx.d).slice(0, 200));
+    check('null net (#QA46 LOW): branched-network net renders as em-dash, never net 0.0 kPa',
+      /net — \(no single-loop balance\)/.test(readout(ctx.d)) && !/net 0\.0 kPa/.test(readout(ctx.d)));
     check('boot-live: zero console/page errors', ctx.errors.length === 0, ctx.errors.join('; '));
   } finally { ctx.w.close(); ctx.server.close(); }
 }
@@ -240,6 +244,8 @@ async function caseSolveRefusedAndRing() {
       /not a solution/i.test(readout(ctx.d)));
     check('pump-less ring (#4): injection-pair boundary named in the readout (first/last elements), not silent uniform circulation',
       /injected at CHA and extracted at HXA/.test(readout(ctx.d)), readout(ctx.d).slice(0, 300));
+    check('junction equipment (#QA46 HIGH-1): ring endpoint elements named as not modelled at a junction, not silently dropped',
+      /CHA \(chiller\): junction element/.test(readout(ctx.d)) && /HXA \(heat-exchanger\): junction element/.test(readout(ctx.d)));
     check('solve-refused: zero console/page errors', ctx.errors.length === 0, ctx.errors.join('; '));
   } finally { ctx.w.close(); ctx.server.close(); }
 }

@@ -4779,9 +4779,9 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v33/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v34/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v3/.test(idx70) &&
-  /js\/sim\.js\?v=20270101-p5-v33/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v9/.test(idx70) &&
+  /js\/sim\.js\?v=20270101-p5-v34/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v9/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
   !/parseFloat\(row\.querySelector/.test(appSrc70),
@@ -5560,7 +5560,7 @@ ok(/window\.PID_FLUIDS\.elevationFromPressurePa\(kpa \* 1000\)/.test(appSrc82) &
   /reflectPressureMirror\('pressureKpa'/.test(appSrc82) &&
   /function strictInputVal\(el\)/.test(appSrc82),
   'listeners keep Pressure <-> Elevation mirrors consistent via ISA helpers; strict parse (P7-09 lock)');
-ok(/js\/app\.js\?v=20270101-p5-v33/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
+ok(/js\/app\.js\?v=20270101-p5-v34/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
   idx82.indexOf('101.325 kPa by default') >= 0,
   'app cache tag bumped for the new widgets; readout documents the sea-level default (P7-10 lock)');
 
@@ -5768,8 +5768,8 @@ ok(/constraints: \{ min: 10, max: 2000 \}/.test(appSrc85) &&
   idx85.indexOf('id="sim-pressure" min="10" max="2000"') >= 0 &&
   FLUIDS.elevationFromPressurePa(2000000).ok === false,
   'loop-pressure cap is 2000 kPa (widget, registry, ranges); pressurized loops have no ISA elevation mirror (P10-05)');
-ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v33') >= 0 &&
-  idx85.indexOf('js/sim.js?v=20270101-p5-v33') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
+ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v34') >= 0 &&
+  idx85.indexOf('js/sim.js?v=20270101-p5-v34') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
   idx85.indexOf('js/fluids.js?v=20270101-p5-v8') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v9') === -1 &&
   idx85.indexOf('js/sim.js?v=20270101-p5-v4') === -1 && idx85.indexOf('js/sim.js?v=20270101-p5-v2"') === -1 && /* quoted: the v20 tag must not trip the v2 guard by prefix */ idx85.indexOf('js/sim.js?v=20270101-p5-v1"') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
   'cache tags follow content for fluids/app/sim/psychrolib (P10-04)');
@@ -5862,8 +5862,8 @@ var dead86 = FLUIDS.properties('water', { temperatureC: 212, pressurePa: 2000000
 ok(dead86.ok === false && /0\.5 K from 212 °C/.test(dead86.error) &&
   FLUIDS.properties('water', { temperatureC: 150 }).ok === false,
   'above-table-range error explains the saturation deadband when pressure is stated (P11-06)');
-ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v33') >= 0 &&
-  idx86.indexOf('js/sim.js?v=20270101-p5-v33') >= 0,
+ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v34') >= 0 &&
+  idx86.indexOf('js/sim.js?v=20270101-p5-v34') >= 0,
   'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
 
@@ -5966,7 +5966,7 @@ ok(appSrc88.indexOf("'r134a'") >= 0 && appSrc88.indexOf("'r507a'") >= 0 &&
   idx88.indexOf('value="refrigerant"') === -1 &&
   (fluidsSrc88.match(/fluid\.coolpropName/g) || []).length >= 4,
   'UI offers the registered refrigerants grouped; generic refrigerant option retired (P13-06)');
-ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx88.indexOf('js/app.js?v=20270101-p5-v33') >= 0,
+ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx88.indexOf('js/app.js?v=20270101-p5-v34') >= 0,
   'cache tags bumped for slice-4 fluids/app (P13-06)');
 
 /* §89 QA5 audit fixes on PR #48 (2027-01-01): the saturation guard
@@ -6114,7 +6114,7 @@ var idx90 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var css90 = fs70.readFileSync(__dirname + '/../css/style.css', 'utf8');
 ok(idx90.indexOf('id="sim-fluid-note"') >= 0 && appSrc90.indexOf('refreshFluidNote') >= 0 &&
   appSrc90.indexOf('f.warning') >= 0 && css90.indexOf('#sim-fluid-note') >= 0 &&
-  idx90.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx90.indexOf('js/app.js?v=20270101-p5-v33') >= 0 &&
+  idx90.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx90.indexOf('js/app.js?v=20270101-p5-v34') >= 0 &&
   idx90.indexOf('css/style.css?v=20270101-p4-v5') >= 0,
   'warning line wired in UI (note element + refreshFluidNote + CSS); cache tags bumped (P15-06)');
 
@@ -6278,7 +6278,7 @@ ok(graph95m.components.length === 1 && graph95m.graph.edges.length === 5 &&
 var scope95 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx95 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(scope95.indexOf('8831.57') >= 0 && scope95.indexOf('10.6132') >= 0 && scope95.indexOf('CONFIRMED') >= 0 &&
-  idx95.indexOf('js/sim.js?v=20270101-p5-v33') >= 0,
+  idx95.indexOf('js/sim.js?v=20270101-p5-v34') >= 0,
   'mesh golden recorded pre-implementation; decisions D1-D5 confirmed; sim tag bumped (P20-02)');
 
 /* §96 QA9 stress follow-ups (2027-01-01): Appendix A golden was
@@ -6298,7 +6298,7 @@ ok(simSrc96.indexOf('focusEdgeCount') >= 0 && simSrc96.indexOf('pathEdgeSet') >=
   simSrc96.indexOf('pathEdges.length > compEdges()') === -1 && simSrc96.indexOf('pathEdges.indexOf') === -1,
   'walkFrom hoisted: edge count once + Set membership, no per-step rescans (P21-02)');
 var idx96 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx96.indexOf('js/sim.js?v=20270101-p5-v33') >= 0,
+ok(idx96.indexOf('js/sim.js?v=20270101-p5-v34') >= 0,
   'sim cache tag bumped for QA9-01 (P21-03)');
 
 
@@ -6401,7 +6401,7 @@ ok(guard97.ok && near97(q97(guard97, 'm1'), 10.6102) &&
 
 var idx97 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var scope97 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
-ok(idx97.indexOf('js/sim.js?v=20270101-p5-v33') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
+ok(idx97.indexOf('js/sim.js?v=20270101-p5-v34') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
   scope97.indexOf('Appendix B') >= 0,
   'sim cache tag p5-v3; segment/uneven goldens recorded in scope Appendix B (P22-08)');
 
@@ -6541,7 +6541,7 @@ ok(rev98.ok && (rev98.warnings || []).join(' ').indexOf('opposite the pump disch
 
 var scope98 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx98 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx98.indexOf('js/sim.js?v=20270101-p5-v33') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
+ok(idx98.indexOf('js/sim.js?v=20270101-p5-v34') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
   scope98.indexOf('fixed-flow') >= 0 && scope98.indexOf('QA10') >= 0,
   'sim cache tag p5-v4; scope §7 records PD/netPa/QA10 rules (P23-13)');
 
@@ -6602,7 +6602,7 @@ ok(simSrc99.indexOf('central difference cancelled at a fold') === -1 &&
 var bugs99 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/bugs.md', 'utf8');
 var wf99 = fs70.readFileSync(__dirname + '/../.github/workflows/pr-verification-protocol.yml', 'utf8');
 var idx99 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx99.indexOf('js/sim.js?v=20270101-p5-v33') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
+ok(idx99.indexOf('js/sim.js?v=20270101-p5-v34') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
   bugs99.indexOf('QA11-04') >= 0 && wf99.indexOf('intentional') >= 0,
   'sim tag p5-v6; QA11 registry entries; workflow opened-only trigger documented intentional (QA11-07) (P24-06)');
 
@@ -6734,7 +6734,7 @@ ok(idx100.indexOf('id="sim-glycol" min="0" max="57"') >= 0 &&
   idx100.indexOf('id="sim-temp" min="-50" max="100"') >= 0 &&
   asm100.indexOf('Water only today') === -1 && asm100.indexOf('EG/PG glycol') >= 0 && asm100.indexOf('Water and EG/PG glycol') >= 0 /* QA23 heading */ &&
   fml100.indexOf('contribute constant head') === -1 && fml100.indexOf('contribute NO head') >= 0 &&
-  idx100.indexOf('js/sim.js?v=20270101-p5-v33') >= 0,
+  idx100.indexOf('js/sim.js?v=20270101-p5-v34') >= 0,
   'glycol slider capped at the correlation-safe 57 vol%; temp slider -50..100; A6/A23/A14/A27 + F16 drift corrected; sim tag p5-v6 (QA12) (P25-10)');
 
 var regS100 = reg58();
@@ -6791,7 +6791,7 @@ var smoke102 = fs70.readFileSync(__dirname + '/smoke-wasm.mjs', 'utf8');
 var research102 = fs70.readFileSync(__dirname + '/../Research.md', 'utf8');
 var idx102 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(appSrc102.indexOf("fmtTrimVal(toDisplayValue(10, 'mm'))") >= 0 &&
-  idx102.indexOf('js/app.js?v=20270101-p5-v33') >= 0,
+  idx102.indexOf('js/app.js?v=20270101-p5-v34') >= 0,
   'route-length default display uses the 3dp trim (no unrounded 0.393701 in/unit); app tag p5-v9 (QA13-01) (P27-01)');
 ok(smoke102.indexOf("await import('../js/coolprop.js')") >= 0 &&
   smoke102.indexOf('MODULE_TYPELESS_PACKAGE_JSON') >= 0 &&
@@ -7980,20 +7980,22 @@ function compByUid133(res, uid) {
   return f;
 }
 var ringNet133 = SIM.computeNetwork(ringItems133, ringEls133,
-  Object.assign({}, topoBase, { flowM3h: 25 }));
+  Object.assign({}, topoBase, { flowM3h: 25 })); /* QA46: golden reverted to pipes+B1 only (see P58-01) */
 var ringSys133 = SIM.computeSystem(ringItems133, ringEls133,
   Object.assign({}, topoBase, { flowM3h: 25 }));
 var ringSysSolve133 = SIM.computeSystem(ringItems133, ringEls133,
   Object.assign({}, topoBase, { flowM3h: 25, solveOperatingPoint: true }));
-ok(ringNet133.ok && near97(flowById133(ringNet133, 'e1'), 12.2925) && near97(flowById133(ringNet133, 'e3'), 12.7075) &&
+ok(ringNet133.ok && near97(flowById133(ringNet133, 'e1'), 10.1349) && near97(flowById133(ringNet133, 'e3'), 14.8651) &&
   Math.abs(flowById133(ringNet133, 'e1') - flowById133(ringNet133, 'e2')) < 1e-6 &&
-  near97(ringNet133.totals.pipeDpPa, 10143.4) && near97(ringNet133.totals.componentDpPa, 100254.0),
-  'pump-less ring nodal split matches the independent golden (12.2925 via B1 / 12.7075 direct at 25 m³/h); pipe+component totals reconcile with the golden (QA45 #4) (P58-01)');
-ok(compByUid133(ringNet133, 'CH1') && !compByUid133(ringNet133, 'CH1').skipped &&
-  compByUid133(ringNet133, 'CH1').junctionEndLosses === 2 && near97(compByUid133(ringNet133, 'CH1').pressureDropPa, 6252.0) &&
-  compByUid133(ringNet133, 'HX1') && !compByUid133(ringNet133, 'HX1').skipped &&
-  compByUid133(ringNet133, 'HX1').junctionEndLosses === 2 && near97(compByUid133(ringNet133, 'HX1').pressureDropPa, 93776.0),
-  'junction-end equipment (chiller/HX at injection nodes) is charged per incident branch end and reported — nothing vanishes from the law (QA45 #4) (P58-02)');
+  near97(ringNet133.totals.pipeDpPa, 9346.08) && near97(ringNet133.totals.componentDpPa, 153.91),
+  'pump-less ring split matches the independent pipes+B1 golden (10.1349 via B1 / 14.8651 direct at 25 m³/h) — QA46 reverts QA45 per-leg equipment charging, which mis-scaled 2-port whole-device drops (Ultra QA HIGH-1) (P58-01)');
+ok(compByUid133(ringNet133, 'CH1') && compByUid133(ringNet133, 'CH1').skipped &&
+  /not modelled at a network junction/.test(compByUid133(ringNet133, 'CH1').skipReason || '') &&
+  compByUid133(ringNet133, 'HX1') && compByUid133(ringNet133, 'HX1').skipped &&
+  !compByUid133(ringNet133, 'B1').skipped && near97(compByUid133(ringNet133, 'B1').pressureDropPa, 153.91) &&
+  (ringNet133.warnings || []).some(function (w) { return /^CH1 \(chiller\): junction element/.test(w); }) &&
+  (ringNet133.warnings || []).some(function (w) { return /^HX1 \(heat-exchanger\): junction element/.test(w); }),
+  'junction-end equipment is excluded from branch laws/totals WITH named warnings (C1b deferral) — never silently dropped, never per-leg mis-scaled (QA46 HIGH-1) (P58-02)');
 ok(ringSys133.ok && ringSys133.circuitSummaries && ringSys133.circuitSummaries[0].boundary === 'stated-flow' &&
   Math.abs(flowById133(ringSys133, 'e1') - flowById133(ringNet133, 'e1')) < 1e-9 &&
   Math.abs(flowById133(ringSys133, 'e3') - flowById133(ringNet133, 'e3')) < 1e-9 &&
@@ -8006,10 +8008,14 @@ var chainItems133 = [tEdge('o1', 'A', 'out', 'B', 'in', 10), tEdge('o2', 'B', 'o
 var chainEls133 = [{ uid: 'A', symbolId: 'chiller' }, { uid: 'B', symbolId: 'heat-exchanger' }, { uid: 'C', symbolId: 'wye-strainer' }];
 var chainLeg133 = SIM.computeSystem(chainItems133, chainEls133, Object.assign({}, topoBase, { flowM3h: 10 }));
 var chainNet133 = SIM.computeNetwork(chainItems133, chainEls133, Object.assign({}, topoBase, { flowM3h: 10 }));
-ok(chainLeg133.ok && chainNet133.ok &&
-  Math.abs(chainNet133.totals.componentDpPa - chainLeg133.totals.componentDpPa) < 1.0 &&
+ok(chainLeg133.ok && chainNet133.ok && chainNet133.totals.componentDpPa === 30000 &&
+  compByUid133(chainNet133, 'A').skipped && compByUid133(chainNet133, 'C').skipped &&
+  !compByUid133(chainNet133, 'B').skipped &&
+  (chainNet133.warnings || []).some(function (w) { return /^A \(chiller\): junction element/.test(w); }) &&
+  (chainNet133.warnings || []).some(function (w) { return /^C \(strainer\): junction element/.test(w); }) &&
+  chainLeg133.totals.componentDpPa > chainNet133.totals.componentDpPa &&
   Math.abs(flowById133(chainNet133, 'o1') - 10) < 1e-9,
-  'nodal open chain: endpoint equipment losses now included — component totals match legacy (injection-node elements no longer vanish) (QA45 #4) (P58-04)');
+  'nodal open chain: interior B charged; endpoint A/C excluded WITH named warnings (legacy includes them — the delta is explicit, not silent) (QA46) (P58-04)');
 var plantItems133 = [
   tEdge('c1', 'elP', 'discharge', 'elC', 'in', 10), tEdge('c2', 'elC', 'out', 'elF', 'in', 10) ];
 var plantEls133 = [
@@ -8031,6 +8037,71 @@ ok(appSrc133.indexOf("solveRequested45 && system.operatingPoint && !system.opera
   appSrc133.indexOf("System incomplete (blocking): ") >= 0 &&
   appSrc133.indexOf("Hydraulics below are provisional. ") >= 0,
   'app leads the readout with solve-refusal and blocking-completeness notices — refused/blocked figures never headline as valid (QA45 #3/#5) (P58-06)');
+
+/* §134 Head-walk per-leg drops + junction-end reporting shape
+ * (QA46, Ultra QA on QA45): elemDrop keyed by uid overwrote a
+ * self-cycle tee's departure leg with its arrival leg (sumElem
+ * double-summed the survivor; PD jumps and interior heads
+ * inherited the error), and interior heads on non-cycle branches
+ * omitted the upstream junction-end leg entirely. Independent
+ * expectations below use CALC pipe drops (reported per-pipe) plus
+ * tee leg K·ρv²/2 at incident-edge velocities. */
+function tEdge134(id, a, pa, b, pb, lenM, dn) {
+  return { id: id, sizeDN: dn || 'DN50', floating: false, fromEl: a, fromPort: pa, toEl: b, toPort: pb,
+    points: [{ x: 0, y: 0 }, { x: lenM * 100, y: 0 }] };
+}
+var b1a134 = (thetaNet132.pipe.results || []).filter(function (r) { return r.id === 'b1a'; })[0];
+var el2134 = compByUid133(thetaNet132, 'el2');
+var teeLeg134 = 0.5 * 998.2 * b1a134.velocityMps * b1a134.velocityMps / 2; /* el10 'out' run port, K=0.5 */
+ok(thetaNet132.ok && thetaNet132.heads && el2134 && !el2134.skipped &&
+  Math.abs((thetaNet132.heads.el2 - thetaNet132.heads.el10) + (teeLeg134 + b1a134.pressureDropPa + el2134.pressureDropPa)) < 1.0,
+  'theta interior head includes the upstream tee departure leg: H(el2)-H(el10) = -(tee run leg + b1a pipe + chiller) (QA46 HIGH-2b) (P59-01)');
+var scItems134 = [
+  tEdge134('l1', 'J1', 'branch', 'P2', 'suction', 5, 'DN50'),
+  tEdge134('l2', 'P2', 'discharge', 'J1', 'in', 5, 'DN100'),
+  tEdge134('l3', 'J1', 'out', 'A', 'in', 5, 'DN50'),
+  tEdge134('l4', 'A', 'out', 'B', 'in', 5, 'DN50'),
+  tEdge134('l5', 'B', 'out', 'J1', 'branch', 5, 'DN50') ];
+function scExpect134(res) {
+  var byId = {};
+  (res.pipe.results || []).forEach(function (r) { byId[r.id] = r; });
+  var q = Math.abs(byId.l1.flowM3h);
+  var p1 = CALC.pipePressureDrop({ flowM3h: q, diameterMm: 50, lengthM: 5, roughnessMm: 0.045,
+    density: 998.2, dynamicViscosity: 0.001002, minorK: 0 });
+  var depLeg = 1.5 * 998.2 * byId.l1.velocityMps * byId.l1.velocityMps / 2; /* J1 'branch' port on l1 */
+  var arrLeg = 0.5 * 998.2 * byId.l2.velocityMps * byId.l2.velocityMps / 2; /* J1 'in' run port on l2 */
+  var loopLoss = p1.pressureDropPa + byId.l2.pressureDropPa + depLeg + arrLeg;
+  return { q: q, p1: p1.pressureDropPa, depLeg: depLeg, arrLeg: arrLeg, loopLoss: loopLoss,
+    p2pipe: byId.l2.pressureDropPa };
+}
+var scEls134 = [{ uid: 'J1', symbolId: 'tee' },
+  { uid: 'P2', symbolId: 'centrifugal-pump' },
+  { uid: 'A', symbolId: 'chiller' }, { uid: 'B', symbolId: 'heat-exchanger' }];
+var scCent134 = SIM.computeNetwork(scItems134, scEls134, Object.assign({}, topoBase, { flowM3h: 10 }));
+var scExpC134 = scExpect134(scCent134);
+ok(scCent134.ok && Math.abs(scCent134.heads.P2 - (scExpC134.p2pipe + scExpC134.arrLeg)) < 1.0,
+  'self-cycle branch (centrifugal): interior head walks BOTH tee legs per-leg — H(P2)=l2 pipe + arrival leg, no uid-overwrite (QA46 HIGH-2a) (P59-02)');
+var scPdEls134 = [{ uid: 'J1', symbolId: 'tee' },
+  { uid: 'P2', symbolId: 'centrifugal-pump', engType: 'pump-pd',
+    eng: { ratedFlowM3h: 10, ratedPressureRiseKpa: 500, efficiency: 0.8 } },
+  { uid: 'A', symbolId: 'chiller' }, { uid: 'B', symbolId: 'heat-exchanger' }];
+var scPd134 = SIM.computeNetwork(scItems134, scPdEls134, Object.assign({}, topoBase, { flowM3h: 10 }));
+var scExpP134 = scExpect134(scPd134);
+var pdRise134 = -((scPd134.heads.J1 - scExpP134.depLeg - scExpP134.p1) - scPd134.heads.P2);
+ok(scPd134.ok && Math.abs(scPd134.heads.P2 - (scExpP134.p2pipe + scExpP134.arrLeg)) < 1.0 &&
+  Math.abs(pdRise134 - scExpP134.loopLoss) < 1.0,
+  'self-cycle branch (PD): per-record sumElem — implied PD rise equals the full loop loss (both tee legs + pipes), not the double-summed survivor leg (QA46 HIGH-2a) (P59-03)');
+var tee132_134 = comp132('el10');
+ok(tee132_134.flowM3h === null && tee132_134.velocityMps === null &&
+  Array.isArray(tee132_134.junctionEndFlowsM3h) && tee132_134.junctionEndFlowsM3h.length === 3 &&
+  tee132_134.junctionEndFlowsM3h.every(function (v) { return Number.isFinite(v) && v > 0; }) &&
+  Array.isArray(tee132_134.junctionEndVelocitiesMps) && tee132_134.junctionEndVelocitiesMps.length === 3 &&
+  tee132_134.junctionEndVelocitiesMps.every(function (v) { return Number.isFinite(v) && v > 0; }),
+  'summed junction-end reporting nulls scalar flow/velocity (no arbitrary single leg beside a multi-leg Δp); per-leg arrays carry the values (QA46 LOW) (P59-04)');
+var appSrc134 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(appSrc134.indexOf("system.totals.netPa == null ? ' · net — (no single-loop balance)'") >= 0 &&
+  appSrc134.indexOf("blockingTexts46.indexOf(w) < 0 && w !== fbWarn45") >= 0,
+  'app: null net renders as an em-dash (never net 0.0 kPa); lead-carried texts are filtered from the tail append (no duplication) (QA46 MEDIUM/LOW) (P59-05)');
 
 
 

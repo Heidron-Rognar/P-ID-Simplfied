@@ -947,6 +947,33 @@ filed here — they are the calculation layer Phase 5 builds on.)
   solve-refused/pump-less-ring + blocking-lead execution locks
   (21 checks). Commit: this commit.
 
+### QA46 — Ultra QA changes-requested fixes on QA45 (2 HIGH, 1 MEDIUM, 2 LOW)
+- HIGH-1 (physics): QA45's per-leg charging of non-tee junction-end
+  equipment mis-scaled whole-device drops (×3 on a degree-3 header,
+  ~½× on the injection ring, direction-blind). Reverted to tee-only
+  branch-end charging (QA43 stands); non-tee junction equipment is
+  excluded from branch laws/totals WITH named warnings (C1b
+  deferral) — explicit, never silent. Ring golden reverted to the
+  independent pipes+B1 values (10.1349/14.8651, 9346.08/153.91 Pa).
+- HIGH-2 (head walk): `elemDrop` keyed by uid overwrote a
+  self-cycle tee's departure leg with its arrival leg; `sumElem`
+  double-summed the survivor (PD jumps wrong); interior heads on
+  non-cycle branches omitted the upstream tee leg. Drops are now
+  per-leg (`endLeg` records), `sumElem` sums records, and the
+  departure leg drops the head before the first pipe on every
+  branch. Audit probes reproduced exactly pre-fix (centrifugal
+  H(P2) 26669.70 vs correct 1548.19) and pass post-fix.
+- MEDIUM (UI): blocking/fallback texts rendered twice (lead +
+  tail). Tail append now filters lead-carried texts.
+- LOW: summed junction-end reporting nulls scalar flow/velocity
+  (per-leg arrays added); null `netPa` renders `net — (no
+  single-loop balance)` instead of `net 0.0 kPa`.
+- CI note acknowledged: `test:dom` needs the ephemeral jsdom
+  install (documented in the harness header + CI step).
+- Test locks: §133 P58-01/02/04 corrected, §134 P59-01..05, DOM
+  duplication/net/junction-warning executions (23 checks).
+  Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

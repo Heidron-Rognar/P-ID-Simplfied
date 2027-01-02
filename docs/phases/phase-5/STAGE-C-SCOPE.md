@@ -198,7 +198,11 @@ registry gains per-circuit parameter groups (see §5 C3).
   P58): pump-less closed rings route nodally with junction-end
   equipment charged per-leg (golden-backed); solve refusals and
   blocking completeness lead the readout via structured
-  `operatingPoint.reason` / `blockingIssues`.
+  `operatingPoint.reason` / `blockingIssues`. QA46 (§134 P59,
+  Ultra QA): tee-only branch-end charging restored (non-tee
+  junction equipment excluded with named warnings); per-leg
+  head-walk drops; no duplicated readout notices; null net
+  rendered honestly.
 
 ## 5. Non-goals (explicit)
 

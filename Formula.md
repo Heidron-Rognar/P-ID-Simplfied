@@ -685,7 +685,12 @@ at the branch flow per incident end, reporting sums the applied
 charges — injection-node chiller/HX no longer vanish from the
 law); an unstated pump-less closed ring routes nodally (named
 injection-pair split, Python golden §133) instead of legacy
-uniform circulation with no head element.
+uniform circulation with no head element. QA46 correction (Ultra
+QA HIGH-1): per-leg charging applies ONLY to tees — non-tee
+junction-end equipment reverts to the C1b deferral (excluded from
+laws/totals with named warnings), since a 2-port whole-device
+drop cannot be charged per incident leg without mis-scaling;
+the head walk drops junction-end legs per-leg (§134).
 Reported pump rises/powers in
 `computeNetwork` use each circuit's own density (QA26).
 `circuitSummaries` carry per-circuit totals (`pipeDpPa`,

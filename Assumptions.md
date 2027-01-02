@@ -1247,4 +1247,9 @@ route nodally — uniform circulation without a head element is
 never presented); a refused pump operating point and blocking
 completeness issues lead the app readout (structured
 `operatingPoint.reason` / `blockingIssues`), with manual figures
-labelled as such — never headlined as solutions.
+labelled as solutions. *Correction
+(QA46, Ultra QA HIGH-1):* the branch-end generalization to
+non-pump equipment is reverted — tees only (QA43); junction-end
+equipment is excluded from nodal laws with named warnings (C1b
+deferral), and junction-end head drops apply per-leg in the
+head walk (§134).

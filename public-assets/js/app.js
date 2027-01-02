@@ -723,7 +723,7 @@
       text += ' · components ΣΔp ' + dsp(system.totals.componentDpPa / 1000, 'kPa', 2) + ' (' +
         computedComponents.length + ' live)';
       if (system.totals.pumpRisePa > 0) text += ' · pump rise ' + dsp(system.totals.pumpRisePa / 1000, 'kPa', 1);
-      text += ' · net ' + dsp(system.totals.netPa / 1000, 'kPa', 1);
+      text += system.totals.netPa == null ? ' · net — (no single-loop balance)' : ' · net ' + dsp(system.totals.netPa / 1000, 'kPa', 1); /* QA46 (LOW): null net (branched/PD networks) rendered as 0.0 kPa via null/1000===0 */
     }
     if (system.operatingPoint && system.operatingPoint.solved) {
       var op = system.operatingPoint;
@@ -752,7 +752,11 @@
     } else if (loopSummariesC2.length === 1 && loopSummariesC2[0].boundary) {
       text += ' · ' + loopSummariesC2[0].boundary; /* QA38 (audit F3): single-loop boundary kind is visible (headline flow is the solved flow) */
     }
-    var componentWarnings = system.warnings.slice(result.warnings.length);
+    var fbWarn45 = (system.warnings || []).filter(function (w) { return /falling back to legacy/.test(w); })[0]; /* QA46: hoisted — the lead below carries it, the tail must not repeat it */
+    var blockingTexts46 = blockingIssues45.map(function (i) { return i.text; });
+    var componentWarnings = system.warnings.slice(result.warnings.length).filter(function (w) {
+      return blockingTexts46.indexOf(w) < 0 && w !== fbWarn45; /* QA46 (MEDIUM): blocking/fallback texts lead the readout — never duplicated at the tail */
+    });
     if (componentWarnings.length) text += ' · ⚠ ' + componentWarnings.join(' ');
     /* QA45 (#3/#5): refusals and blocking completeness gaps LEAD the
      * readout — solved/manual figures must never headline over a
@@ -766,7 +770,6 @@
       lead45 += '⚠ Operating point NOT solved: ' + (system.operatingPoint.reason || 'no operating point inside the pump curve ranges') + ' — figures below are the manual stated-flow evaluation, not a solution. ';
       readout.classList.add('sim-error');
     }
-    var fbWarn45 = (system.warnings || []).filter(function (w) { return /falling back to legacy/.test(w); })[0];
     if (fbWarn45) {
       lead45 += '⚠ ' + fbWarn45 + ' ';
       readout.classList.add('sim-error');
