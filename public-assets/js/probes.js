@@ -70,7 +70,7 @@
     rows.push({ label: 'Velocity', value: fmt(p.velocityMps, 3), unit: 'm/s' });
     rows.push({ label: 'Flow', value: fmt(p.flowM3h, 2), unit: 'm³/h' });
     rows.push({ label: 'Reynolds number', value: fmt(p.reynolds, 0), unit: '' });
-    rows.push({ label: 'Nominal diameter (solver basis)', value: fmt(p.diameterMm, 0), unit: 'mm' });
+    rows.push({ label: 'Diameter (solver basis)', value: fmt(p.diameterMm, 2), unit: 'mm' });
     rows.push({ label: 'Temperature', value: fmt(ctx.temperatureC, 1), unit: '°C',
       note: 'set fluid temperature; no heat exchange modelled along the pipe' });
     rows.push({ label: 'Pressure', value: fmt(ctx.pressureKpa, 3), unit: 'kPa',

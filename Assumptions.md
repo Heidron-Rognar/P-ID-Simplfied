@@ -1378,3 +1378,18 @@ connection at a fraction of its route length. They add no calculation.
   diagram file yet.
 - **Live sim must be on** for values to show; otherwise the readout says so.
 
+## A55. Pipe ID basis — nominal default, schedule options (2027-01-04)
+
+- **Default is nominal DN.** Existing results are unchanged until the user
+  picks Schedule 40 or 80.
+- **Source.** Schedule 40 and 80 outside diameters and wall thicknesses are
+  from ASME B36.10M (inches), transcribed into `js/pipe-schedule.js`. These are
+  standard published values, not measurements of a specific pipe. Verify against
+  the pipe specification before design use.
+- **Pipe-wall and roughness.** Roughness is the same for all bases. Only the
+  flow area and the Δp scaling change.
+- **Coverage.** DN15 to DN300 only. Other sizes, and untagged pipes, fall back
+  to the nominal DN, and the app says which pipes fell back.
+- **Cross-check.** Friction and velocity in the solver use the chosen diameter
+  exactly as they use the nominal one. Nothing else in the model changes.
+

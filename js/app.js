@@ -675,10 +675,16 @@
   function refreshLiveSimNow() {
     if (!simLive) return;
     var scaleDefault = !(Number.isFinite(+editor.scaleMmPerUnit) && +editor.scaleMmPerUnit > 0);
+    var PSch = window.PID_PIPE_SCHEDULE, basisSch = $('sim-schedule') ? $('sim-schedule').value : 'nominal';
+    var missingSch = [];
     var items = editor.connections.map(function (c) {
+      var innerSch = (PSch && basisSch !== 'nominal') ? PSch.innerDiameterMm(c.sizeDN, basisSch) : null;
+      if (PSch && basisSch !== 'nominal' && innerSch === null) missingSch.push(c.sizeDN || 'untagged');
       return { id: c.id, sizeDN: c.sizeDN, floating: !c.toEl, fromEl: c.fromEl, toEl: c.toEl, system: c.system,
-        fromPort: c.fromPort, toPort: c.toPort, points: editor.connectionPoints(c) };
+        fromPort: c.fromPort, toPort: c.toPort, points: editor.connectionPoints(c),
+        innerDiameterMm: innerSch === null ? undefined : innerSch };
     });
+    if (missingSch.length) setStatus('Pipe basis ' + basisSch + ': no table entry for ' + missingSch.join(', ') + ' — nominal DN used for those pipes.');
     var simElements = editor.elements.map(function (el) {
       var sym = SYM.byId(el.symbolId);
       return { uid: el.uid, symbolId: el.symbolId, symbolName: sym ? sym.name : '', engType: el.engType,
@@ -1194,6 +1200,7 @@
   }
   /* Slice 4: sliders are display-valued — label shows the raw
    * display reading; the registry only ever sees canonical. */
+  if ($('sim-schedule')) $('sim-schedule').addEventListener('change', function () { refreshLiveSim(); });
   $('sim-temp').addEventListener('input', function (e) {
     $('sim-temp-out').textContent = fmtScenarioVal(+e.target.value) + ' ' + dispUnitFor('°C');
     syncScenario('temperatureC', toCanonicalValue(+e.target.value, '°C')); refreshLiveSim();
