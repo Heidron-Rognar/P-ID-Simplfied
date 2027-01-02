@@ -658,8 +658,19 @@ glycolVolPct, pressurePa, flowM3h, roughnessMm, minorK, bendK,
 defaultDiameterMm); geometry scale stays drawing-global. Results
 carry `circuitSummaries` (per-circuit pumps, flows, fluid, boundary
 kind). `computeSystem` routes multi-circuit drawings to the nodal
-solver in both modes (D1/D2); single-circuit patterns remain
-bit-identical legacy (D5). Reported pump rises/powers in
+solver in both modes (D1/D2); single-circuit drawings without
+stated `params.circuits` remain bit-identical legacy (D5), while
+stated overrides solve nodally in both modes (C3 — the D5 shim
+warning is retired; unstated single-circuit results are unchanged).
+QA38: only *applicable* overrides (in-range index, plain-object
+entry with an effective key) trigger nodal routing — no-op entries
+(`{0: undefined}`, `{99: {}}`, malformed-only) stay legacy and warn
+identically to `computeNetwork`; the single-circuit headline
+`pipe.flowM3h` is the solved flow. Known gap: the nodal branch law
+does not yet charge branch-end tee junction K (F17 legacy paths
+do); multi-circuit/theta drawings via `computeNetwork` therefore
+differ slightly from legacy theta goldens.
+Reported pump rises/powers in
 `computeNetwork` use each circuit's own density (QA26).
 `circuitSummaries` carry per-circuit totals (`pipeDpPa`,
 `componentDpPa`, `pumpRisePa`, `netPa`, `headM`, `systemHeadM`,
@@ -672,9 +683,16 @@ Invalid drawing-global fluid/K values defer when
 circuit); a stated per-circuit `pressurePa` must be finite > 0
 and unrecognized override keys warn (QA32).
 
+C3 (QA37): `circuitSummaries` also expose the named boundary
+nodes (`boundaryNodes` — pump nodes for pump-circulation circuits,
+injection nodes for stated-flow/imposed ones; the Stage D
+coupling-port stub, no duty math) and a pump-less stated-flow
+`flowM3h` readout; the sim bar edits per-circuit values through a
+Loop picker (registry props `circuit.<i>.<key>`).
+
 Implementation: `js/sim.js` (`computeNetwork`, `netBranchLaw`,
 `netSolveBranchFlow`, `netIllinois`, `netBranchDeriv`); D5 shim
-routing in `computeSystem`; locks §97–§125 in `tests/test-logic.js`.
+routing in `computeSystem`; locks §97–§127 in `tests/test-logic.js`.
 
 ---
 

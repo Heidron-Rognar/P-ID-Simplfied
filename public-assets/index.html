@@ -95,11 +95,16 @@
   <section class="canvas-panel">
     <svg id="canvas" role="application" aria-label="P and ID drawing sheet"></svg>
     <div class="simbar" id="simbar" aria-label="Live simulation">
-      <button id="btn-sim-toggle" type="button" aria-pressed="false" title="Live single-circuit hydraulics: Manual = one stated flow through every completed pipe; Solve with pump = operating point from pump curve ∩ system curve (series pumps or supported parallel section). Dash speed ∝ velocity (scaled). Not a general network solver yet.">▶ Live sim</button>
+      <button id="btn-sim-toggle" type="button" aria-pressed="false" title="Live single-circuit hydraulics: Manual = one stated flow through every completed pipe; Solve with pump = operating point from pump curve ∩ system curve (series pumps or supported parallel section). Dash speed ∝ velocity (scaled). Multi-loop drawings solve nodally per circuit; pick a Loop above to edit its scenario.">▶ Live sim</button>
       <label>Mode
         <select id="sim-mode" aria-label="Simulation mode">
           <option value="manual" selected>Manual flow</option>
           <option value="solve">Solve with pump</option>
+        </select>
+      </label>
+      <label>Loop
+        <select id="sim-circuit" aria-label="Circuit to edit (All loops edits the drawing-global scenario)" title="Per-circuit scenario editing (Stage C3): pick a loop to edit its fluid, temperature, glycol, flow and pressure; All loops edits the drawing-global defaults every circuit inherits.">
+          <option value="global" selected>All loops (global)</option>
         </select>
       </label>
       <label>Units
@@ -179,11 +184,11 @@
 <script src="js/psychrolib.js?v=20270101-p5-v2"></script>
 <script src="js/fluids.js?v=20270101-p5-v9"></script>
 <script src="js/equipment.js?v=20270101-qa-v9"></script>
-<script src="js/sim.js?v=20270101-p5-v25"></script>
+<script src="js/sim.js?v=20270101-p5-v31"></script>
 <script src="js/deps.js?v=20270101-qa-v3"></script>
 <script src="js/graph.js?v=20261231-graph-v2"></script>
 <script src="js/scheduler.js?v=20270101-qa-v2"></script>
 <script src="js/adapter.js?v=20270101-p4-v10"></script>
-<script src="js/app.js?v=20270101-p5-v25"></script>
+<script src="js/app.js?v=20270101-p5-v31"></script>
 </body>
 </html>

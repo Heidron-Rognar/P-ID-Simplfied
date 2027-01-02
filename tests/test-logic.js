@@ -4779,9 +4779,9 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v25/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v31/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v3/.test(idx70) &&
-  /js\/sim\.js\?v=20270101-p5-v25/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v9/.test(idx70) &&
+  /js\/sim\.js\?v=20270101-p5-v31/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v9/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
   !/parseFloat\(row\.querySelector/.test(appSrc70),
@@ -5230,7 +5230,7 @@ var cssSrc77 = fs70.readFileSync(__dirname + '/../css/style.css', 'utf8');
 ok(/<select id="sim-units"/.test(idx70) && /<option value="imperial">Imperial<\/option>/.test(idx70) &&
   /pid-display-system/.test(appSrc77) && /DISPLAY_IMPERIAL = \{ '°C': '°F', 'm³\/h': 'gpm', 'kPa': 'psi', 'kW': 'hp', 'm': 'ft', 'mm': 'in', 'm\/s': 'ft\/s' \}/.test(appSrc77) &&
   /DISPLAY_METRIC = \{ 'gpm\/√psi': 'm³\/h\/√bar' \}/.test(appSrc77) &&
-  /imperial: \{ min: 0, max: 880, step: 2 \}/.test(appSrc77) && /imperial: \{ min: 32, max: 194, step: 1 \}/.test(appSrc77),
+  /imperial: \{ min: 0, max: 880, step: 2 \}/.test(appSrc77) && /imperial: \{ min: -58, max: 212, step: 1 \}/.test(appSrc77) /* QA39: imperial temp domain widened to -58..212 °F (-50..100 °C) */,
   'sim-bar Units toggle exists with a persisted preference; imperial maps and shaved slider bounds declared (slice-4 wiring lock)');
 ok(/function dispUnitFor\(canonicalUnit\)/.test(appSrc77) && /function toCanonicalValue\(v, canonicalUnit\)/.test(appSrc77) &&
   /adapter\.getScenarioValue\(name, readUnit\)/.test(appSrc77) &&
@@ -5560,7 +5560,7 @@ ok(/window\.PID_FLUIDS\.elevationFromPressurePa\(kpa \* 1000\)/.test(appSrc82) &
   /reflectPressureMirror\('pressureKpa'/.test(appSrc82) &&
   /function strictInputVal\(el\)/.test(appSrc82),
   'listeners keep Pressure <-> Elevation mirrors consistent via ISA helpers; strict parse (P7-09 lock)');
-ok(/js\/app\.js\?v=20270101-p5-v25/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
+ok(/js\/app\.js\?v=20270101-p5-v31/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
   idx82.indexOf('101.325 kPa by default') >= 0,
   'app cache tag bumped for the new widgets; readout documents the sea-level default (P7-10 lock)');
 
@@ -5768,8 +5768,8 @@ ok(/constraints: \{ min: 10, max: 2000 \}/.test(appSrc85) &&
   idx85.indexOf('id="sim-pressure" min="10" max="2000"') >= 0 &&
   FLUIDS.elevationFromPressurePa(2000000).ok === false,
   'loop-pressure cap is 2000 kPa (widget, registry, ranges); pressurized loops have no ISA elevation mirror (P10-05)');
-ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v25') >= 0 &&
-  idx85.indexOf('js/sim.js?v=20270101-p5-v25') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
+ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v31') >= 0 &&
+  idx85.indexOf('js/sim.js?v=20270101-p5-v31') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
   idx85.indexOf('js/fluids.js?v=20270101-p5-v8') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v9') === -1 &&
   idx85.indexOf('js/sim.js?v=20270101-p5-v4') === -1 && idx85.indexOf('js/sim.js?v=20270101-p5-v2"') === -1 && /* quoted: the v20 tag must not trip the v2 guard by prefix */ idx85.indexOf('js/sim.js?v=20270101-p5-v1"') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
   'cache tags follow content for fluids/app/sim/psychrolib (P10-04)');
@@ -5862,8 +5862,8 @@ var dead86 = FLUIDS.properties('water', { temperatureC: 212, pressurePa: 2000000
 ok(dead86.ok === false && /0\.5 K from 212 °C/.test(dead86.error) &&
   FLUIDS.properties('water', { temperatureC: 150 }).ok === false,
   'above-table-range error explains the saturation deadband when pressure is stated (P11-06)');
-ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v25') >= 0 &&
-  idx86.indexOf('js/sim.js?v=20270101-p5-v25') >= 0,
+ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v31') >= 0 &&
+  idx86.indexOf('js/sim.js?v=20270101-p5-v31') >= 0,
   'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
 
@@ -5966,7 +5966,7 @@ ok(appSrc88.indexOf("'r134a'") >= 0 && appSrc88.indexOf("'r507a'") >= 0 &&
   idx88.indexOf('value="refrigerant"') === -1 &&
   (fluidsSrc88.match(/fluid\.coolpropName/g) || []).length >= 4,
   'UI offers the registered refrigerants grouped; generic refrigerant option retired (P13-06)');
-ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx88.indexOf('js/app.js?v=20270101-p5-v25') >= 0,
+ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx88.indexOf('js/app.js?v=20270101-p5-v31') >= 0,
   'cache tags bumped for slice-4 fluids/app (P13-06)');
 
 /* §89 QA5 audit fixes on PR #48 (2027-01-01): the saturation guard
@@ -6114,7 +6114,7 @@ var idx90 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var css90 = fs70.readFileSync(__dirname + '/../css/style.css', 'utf8');
 ok(idx90.indexOf('id="sim-fluid-note"') >= 0 && appSrc90.indexOf('refreshFluidNote') >= 0 &&
   appSrc90.indexOf('f.warning') >= 0 && css90.indexOf('#sim-fluid-note') >= 0 &&
-  idx90.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx90.indexOf('js/app.js?v=20270101-p5-v25') >= 0 &&
+  idx90.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx90.indexOf('js/app.js?v=20270101-p5-v31') >= 0 &&
   idx90.indexOf('css/style.css?v=20270101-p4-v5') >= 0,
   'warning line wired in UI (note element + refreshFluidNote + CSS); cache tags bumped (P15-06)');
 
@@ -6278,7 +6278,7 @@ ok(graph95m.components.length === 1 && graph95m.graph.edges.length === 5 &&
 var scope95 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx95 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(scope95.indexOf('8831.57') >= 0 && scope95.indexOf('10.6132') >= 0 && scope95.indexOf('CONFIRMED') >= 0 &&
-  idx95.indexOf('js/sim.js?v=20270101-p5-v25') >= 0,
+  idx95.indexOf('js/sim.js?v=20270101-p5-v31') >= 0,
   'mesh golden recorded pre-implementation; decisions D1-D5 confirmed; sim tag bumped (P20-02)');
 
 /* §96 QA9 stress follow-ups (2027-01-01): Appendix A golden was
@@ -6298,7 +6298,7 @@ ok(simSrc96.indexOf('focusEdgeCount') >= 0 && simSrc96.indexOf('pathEdgeSet') >=
   simSrc96.indexOf('pathEdges.length > compEdges()') === -1 && simSrc96.indexOf('pathEdges.indexOf') === -1,
   'walkFrom hoisted: edge count once + Set membership, no per-step rescans (P21-02)');
 var idx96 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx96.indexOf('js/sim.js?v=20270101-p5-v25') >= 0,
+ok(idx96.indexOf('js/sim.js?v=20270101-p5-v31') >= 0,
   'sim cache tag bumped for QA9-01 (P21-03)');
 
 
@@ -6401,7 +6401,7 @@ ok(guard97.ok && near97(q97(guard97, 'm1'), 10.6102) &&
 
 var idx97 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var scope97 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
-ok(idx97.indexOf('js/sim.js?v=20270101-p5-v25') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
+ok(idx97.indexOf('js/sim.js?v=20270101-p5-v31') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
   scope97.indexOf('Appendix B') >= 0,
   'sim cache tag p5-v3; segment/uneven goldens recorded in scope Appendix B (P22-08)');
 
@@ -6541,7 +6541,7 @@ ok(rev98.ok && (rev98.warnings || []).join(' ').indexOf('opposite the pump disch
 
 var scope98 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx98 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx98.indexOf('js/sim.js?v=20270101-p5-v25') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
+ok(idx98.indexOf('js/sim.js?v=20270101-p5-v31') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
   scope98.indexOf('fixed-flow') >= 0 && scope98.indexOf('QA10') >= 0,
   'sim cache tag p5-v4; scope §7 records PD/netPa/QA10 rules (P23-13)');
 
@@ -6602,7 +6602,7 @@ ok(simSrc99.indexOf('central difference cancelled at a fold') === -1 &&
 var bugs99 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/bugs.md', 'utf8');
 var wf99 = fs70.readFileSync(__dirname + '/../.github/workflows/pr-verification-protocol.yml', 'utf8');
 var idx99 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx99.indexOf('js/sim.js?v=20270101-p5-v25') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
+ok(idx99.indexOf('js/sim.js?v=20270101-p5-v31') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
   bugs99.indexOf('QA11-04') >= 0 && wf99.indexOf('intentional') >= 0,
   'sim tag p5-v6; QA11 registry entries; workflow opened-only trigger documented intentional (QA11-07) (P24-06)');
 
@@ -6734,7 +6734,7 @@ ok(idx100.indexOf('id="sim-glycol" min="0" max="57"') >= 0 &&
   idx100.indexOf('id="sim-temp" min="-50" max="100"') >= 0 &&
   asm100.indexOf('Water only today') === -1 && asm100.indexOf('EG/PG glycol') >= 0 && asm100.indexOf('Water and EG/PG glycol') >= 0 /* QA23 heading */ &&
   fml100.indexOf('contribute constant head') === -1 && fml100.indexOf('contribute NO head') >= 0 &&
-  idx100.indexOf('js/sim.js?v=20270101-p5-v25') >= 0,
+  idx100.indexOf('js/sim.js?v=20270101-p5-v31') >= 0,
   'glycol slider capped at the correlation-safe 57 vol%; temp slider -50..100; A6/A23/A14/A27 + F16 drift corrected; sim tag p5-v6 (QA12) (P25-10)');
 
 var regS100 = reg58();
@@ -6791,7 +6791,7 @@ var smoke102 = fs70.readFileSync(__dirname + '/smoke-wasm.mjs', 'utf8');
 var research102 = fs70.readFileSync(__dirname + '/../Research.md', 'utf8');
 var idx102 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(appSrc102.indexOf("fmtTrimVal(toDisplayValue(10, 'mm'))") >= 0 &&
-  idx102.indexOf('js/app.js?v=20270101-p5-v25') >= 0,
+  idx102.indexOf('js/app.js?v=20270101-p5-v31') >= 0,
   'route-length default display uses the 3dp trim (no unrounded 0.393701 in/unit); app tag p5-v9 (QA13-01) (P27-01)');
 ok(smoke102.indexOf("await import('../js/coolprop.js')") >= 0 &&
   smoke102.indexOf('MODULE_TYPELESS_PACKAGE_JSON') >= 0 &&
@@ -7360,9 +7360,15 @@ var singleSysCirc115 = SIM.computeSystem(loopItems113('a', 'P1'), loopEls113('P1
   Object.assign({}, topoBase, { solveOperatingPoint: true, circuits: { 0: egPar115 } }));
 var singleSysPlain115 = SIM.computeSystem(loopItems113('a', 'P1'), loopEls113('P1', 50),
   Object.assign({}, topoBase, { solveOperatingPoint: true }));
-ok(singleSysCirc115.ok && (singleSysCirc115.warnings || []).some(function (w) { return /not applied on this single-circuit drawing/.test(w); }) &&
-  Math.abs(singleSysCirc115.operatingPoint.flowM3h - singleSysPlain115.operatingPoint.flowM3h) < 1e-12,
-  'single-circuit computeSystem warns params.circuits is D5-not-applied; result identical to the plain legacy solve (QA26) (P40-08)');
+/* C3 (QA37): the D5 shim is retired — stated per-circuit overrides now
+ * solve nodally on single-circuit drawings too, in both modes. The old
+ * P40-08 'warns not applied + identical legacy result' lock is superseded:
+ * plain (no circuits stated) single-circuit results stay bit-identical
+ * through the legacy path; stated overrides apply. */
+ok(singleSysCirc115.ok && singleSysCirc115.circuitSummaries && singleSysCirc115.circuitSummaries[0].fluidId === 'ethylene-glycol' &&
+  !(singleSysCirc115.warnings || []).some(function (w) { return /single-circuit drawing/.test(w); }) &&
+  !singleSysPlain115.circuitSummaries && singleSysPlain115.operatingPoint,
+  'single-circuit SYS with stated circuits solves nodally with the override applied (no D5 warning); unstated stays the plain legacy solve (QA37 supersedes P40-08)');
 var appSrc115 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
 ok(appSrc115.indexOf('cs.glycolVolPct != null') >= 0,
   'loops readout renders an explicit 0% glycol instead of treating 0 as absent (bot low-2) (P40-09)');
@@ -7384,15 +7390,16 @@ ok(arrBad116.ok && (arrBad116.warnings || []).some(function (w) { return /circui
   'array-form circuits: primitive/array entries warn ignored; null holes stay silent (bot 87caddf low-1) (P41-01)');
 var singleSysBad116 = SIM.computeSystem(loopItems113('a', 'P1'), loopEls113('P1', 50),
   Object.assign({}, topoBase, { solveOperatingPoint: true, circuits: { 0: 'bad' } }));
-ok(singleSysBad116.ok && (singleSysBad116.warnings || []).some(function (w) { return /not applied on this single-circuit drawing/.test(w); }),
-  'single-circuit SYS D5 warning triggers on malformed circuits entries too (bot 87caddf low-2) (P41-02)');
+ok(singleSysBad116.ok && (singleSysBad116.warnings || []).some(function (w) { return /circuits\[0\] ignored/.test(w); }) &&
+  !(singleSysBad116.warnings || []).some(function (w) { return /single-circuit drawing/.test(w); }),
+  'single-circuit SYS malformed circuit entries warn as ignored (never a blanket D5 notice) (QA37 supersedes P41-02)');
 var circStripCount116 = 0, circStripAt116 = 0;
 while ((circStripAt116 = simSrc109.indexOf("k !== 'circuits'", circStripAt116)) >= 0) { circStripCount116++; circStripAt116 += 12; }
 ok(circStripCount116 >= 2,
   'reporting copies strip the circuits table before computeConnections (grouped + dup-id paths) (bot 87caddf low-3) (P41-03)');
 var appSrc116 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(appSrc116.indexOf("cs.fluidId !== 'water'") >= 0 && appSrc116.indexOf('cs.index + 1') >= 0,
-  'loops readout: glycol % suppressed on plain water; loop numbering uses the true circuit index (bot 87caddf low-4) (P41-04)');
+ok(appSrc116.indexOf("cs.fluidId === 'ethylene-glycol'") >= 0 && appSrc116.indexOf('cs.index + 1') >= 0,
+  'loops readout: glycol % only on glycol fluids (QA39: never on water/refrigerants); loop numbering uses the true circuit index (bot 87caddf low-4, updated QA39) (P41-04)');
 
 
 /* §117 Bot PASS-WITH-NOTES follow-ups on 352f242 (2027-01-01):
@@ -7421,8 +7428,10 @@ ok(simSrc109.indexOf('circuitRecords[circuits[0].index]') >= 0,
   'loopRhoG51 keys the recorded rhoG by circuits[0].index (bot 3476810 low-1) (P43-01)');
 var undefSys118 = SIM.computeSystem(loopItems113('a', 'P1'), loopEls113('P1', 50),
   Object.assign({}, topoBase, { solveOperatingPoint: true, circuits: { 0: undefined } }));
-ok(undefSys118.ok && (undefSys118.warnings || []).some(function (w) { return /not applied on this single-circuit drawing/.test(w); }),
-  'explicit-undefined circuits key triggers the SYS D5 warning like any stated key (bot 3476810 low-2) (P43-02)');
+ok(undefSys118.ok && !undefSys118.circuitSummaries &&
+  !(undefSys118.warnings || []).some(function (w) { return /single-circuit drawing/.test(w); }) &&
+  (undefSys118.warnings || []).some(function (w) { return /circuits\[0\] ignored/.test(w); }),
+  'explicit-undefined circuits key is a no-op entry: single-circuit SYS stays on the bit-identical legacy path and warns exactly like NET (QA38 supersedes P43-02)');
 ok(simSrc109.indexOf("if (k !== 'circuits') pBase[k] = params[k];") >= 0,
   'pBase strips circuits at construction so fallback reporting copies stay clean (bot 3476810 low-3) (P43-03)');
 
@@ -7454,8 +7463,9 @@ var badCircType120 = SIM.computeNetwork(twoItems113, twoEls113, Object.assign({}
 var badCircTypeSys120 = SIM.computeSystem(loopItems113('a', 'P1'), loopEls113('P1', 50),
   Object.assign({}, topoBase, { solveOperatingPoint: true, circuits: 42 }));
 ok(badCircType120.ok && (badCircType120.warnings || []).some(function (w) { return /params\.circuits ignored/.test(w); }) &&
-  badCircTypeSys120.ok && (badCircTypeSys120.warnings || []).some(function (w) { return /not applied on this single-circuit drawing/.test(w); }),
-  'non-object params.circuits (string/number) warns ignored in NET and trips the SYS D5 warning (bot c2dce04 low-1) (P45-01)');
+  badCircTypeSys120.ok && (badCircTypeSys120.warnings || []).some(function (w) { return /params\.circuits ignored/.test(w); }) &&
+  !(badCircTypeSys120.warnings || []).some(function (w) { return /single-circuit drawing/.test(w); }),
+  'non-object params.circuits (string/number) warns ignored identically in NET and SYS; the retired D5 warning never fires (QA37 supersedes P45-01)');
 var strTemp120 = SIM.computeNetwork(twoItems113, twoEls113, Object.assign({}, topoBase, { circuits: { 1: { temperatureC: '10' } } }));
 var strTempSys120 = SIM.computeSystem(twoItems113, twoEls113, Object.assign({}, topoBase, { circuits: { 1: { temperatureC: '10' } } }));
 var strGly120 = SIM.computeNetwork(twoItems113, twoEls113, Object.assign({}, topoBase, { circuits: { 1: { fluidId: 'ethylene-glycol', glycolVolPct: '40' } } }));
@@ -7694,6 +7704,216 @@ ok(dupNet125.ok && dupNet125.circuitSummaries.length === 2 && dupGhost125 && dup
   'duplicate-ID path: unconnected item under deferred invalid globals solves clean (grouped-path parity) (bot Low-2) (P50-02)');
 ok(simSrc109.indexOf('ov.flowM3h === null') < 0 && simSrc109.indexOf('ov.pressurePa === null') < 0,
   'redundant explicit-null restore branches removed (copy loop inherits) (bot Low-3) (P50-03)');
+
+/* §126 Stage C3 integration (QA37, 2027-01-01): per-circuit scenario
+ * editing is live end-to-end — computeSystem routes nodally whenever
+ * params.circuits is stated (both modes, single-circuit included; the
+ * D5 shim warning is retired), circuitSummaries expose stated-flow
+ * readouts and the Stage D coupling-port stub (boundaryNodes), and
+ * the app edits per-circuit values through a Loop picker into
+ * registry props circuit.<i>.<key> with per-circuit traceability. */
+var singleMan126 = SIM.computeSystem(loopItems113('a', 'P1'), loopEls113('P1', 50),
+  Object.assign({}, topoBase, { circuits: { 0: { temperatureC: 45, fluidId: 'ethylene-glycol', glycolVolPct: 40 } } }));
+var singleSov126 = SIM.computeSystem(loopItems113('a', 'P1'), loopEls113('P1', 50),
+  Object.assign({}, topoBase, { solveOperatingPoint: true, circuits: { 0: egPar115 } }));
+ok(singleMan126.ok && singleMan126.circuitSummaries && singleMan126.circuitSummaries[0].fluidId === 'ethylene-glycol' &&
+  singleMan126.circuitSummaries[0].temperatureC === 45 && singleMan126.circuitSummaries[0].boundary === 'pump-circulation' &&
+  singleSov126.ok && singleSov126.circuitSummaries && singleSov126.circuitSummaries[0].fluidId === 'ethylene-glycol' &&
+  isFinite(singleSov126.operatingPoint.flowM3h),
+  'stated per-circuit overrides apply on single-circuit drawings in BOTH modes via nodal routing (pump circuits stay pump-circulation per D2) (QA37) (P51-01)');
+var pumplessEls126 = [{ uid: 'CHA', symbolId: 'chiller', tag: 'CHA' }, { uid: 'CHB', symbolId: 'chiller', tag: 'CHB' }];
+var pumplessItems126 = [tEdge('r1', 'CHA', 'out', 'CHB', 'in', 5), tEdge('r2', 'CHB', 'out', 'CHA', 'in', 5)];
+var pumplessSys126 = SIM.computeSystem(pumplessItems126, pumplessEls126,
+  Object.assign({}, topoBase, { circuits: { 0: { flowM3h: 5 } } }));
+var pumplessNet126 = SIM.computeNetwork(pumplessItems126, pumplessEls126,
+  Object.assign({}, topoBase, { circuits: { 0: { flowM3h: 5 } } }));
+ok(pumplessSys126.ok && pumplessSys126.circuitSummaries && pumplessSys126.circuitSummaries[0].flowM3h === 5 &&
+  pumplessSys126.circuitSummaries[0].boundary === 'stated-flow' && (pumplessSys126.circuitSummaries[0].pumps || []).length === 0 &&
+  pumplessNet126.ok && pumplessNet126.circuitSummaries[0].flowM3h === 5 &&
+  JSON.stringify(pumplessSys126.circuitSummaries[0].boundaryNodes) === JSON.stringify(pumplessNet126.circuitSummaries[0].boundaryNodes) &&
+  pumplessSys126.circuitSummaries[0].boundaryNodes.length >= 1,
+  'pump-less circuit with a stated per-circuit flow solves in SYS and NET; both expose the named boundary nodes (coupling-port stub) (QA37) (P51-02)');
+var twoCirc126 = SIM.computeSystem(twoItems113, twoEls113, Object.assign({}, topoBase, { circuits: { 1: egPar115 } }));
+ok(twoCirc126.ok && twoCirc126.circuitSummaries.length === 2 &&
+  twoCirc126.circuitSummaries.every(function (cs) { return Array.isArray(cs.boundaryNodes) && cs.boundaryNodes.length >= 1; }) &&
+  twoCirc126.circuitSummaries[1].fluidId === 'ethylene-glycol' && twoCirc126.circuitSummaries[0].fluidId === 'water',
+  'multi-circuit summaries each carry named boundaryNodes for Stage D coupling; overrides stay on their own circuit (QA37) (P51-03)');
+var appSrc126 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+var idxHTML126 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
+ok(idxHTML126.indexOf('id="sim-circuit"') >= 0 && appSrc126.indexOf('buildCircuitParamsC3') >= 0 &&
+  appSrc126.indexOf('circuitOverridesC3') >= 0 && appSrc126.indexOf("'circuit.' + simScopeC2") >= 0 &&
+  appSrc126.indexOf('registerScenarios') >= 0 && appSrc126.indexOf('circuit.<i>') >= 0 &&
+  appSrc126.indexOf('ΣΔp') >= 0 && appSrc126.indexOf("no pump' + (cs.flowM3h") >= 0,
+  'app: Loop picker + per-circuit overrides assembled into params.circuits, registered as circuit.<i>.<key> scenarios, ΣΔp/stated-flow readout (QA37) (P51-04)');
+ok(simSrc109.indexOf('not applied on this single-circuit drawing') < 0 &&
+  (simSrc109.split('circuitsStatedC2').length - 1) >= 4 && simSrc109.indexOf('Stated per-circuit overrides were not applied') >= 0,
+  'the D5 shim warning is retired from computeSystem; stated-circuits nodal routing is present in both modes (QA37) (P51-05)');
+
+
+
+/* §127 Ultra QA audit fixes on c2dcd6d (QA38, 2027-01-01): glycol
+ * switch commits concentration; SYS refusals surface system.error;
+ * single-circuit headline flow is the solved flow; drawing lifecycle
+ * resets per-circuit state; units/isolation repaint in circuit
+ * scope; registry refusals restore overrides; circuit.<i>.* writes
+ * fold into the sim; no-op circuits entries never leave the legacy
+ * path; pump-less rings split by injection pair (documented). */
+var appSrc127 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(appSrc127.indexOf("value === 'ethylene-glycol'") >= 0 && appSrc127.indexOf('ovC3.glycolVolPct = gC3') >= 0 &&
+  appSrc127.indexOf('rrC3.ok === false') >= 0 && appSrc127.indexOf('delete ovC3[name]') >= 0 &&
+  appSrc127.indexOf('circuit\\.(\\d+)\\.(.+)') >= 0 && appSrc127.indexOf("ovE3[cKeyC3] === cValC3") >= 0,
+  'circuit fluid switch to EG/PG commits the displayed glycol concentration; registry refusals restore the override; programmatic circuit.<i>.<key> writes fold into the sim (QA38 F1/F7) (P52-01)');
+ok(appSrc127.indexOf("system.error || (result && result.error) || 'Simulation failed.'") >= 0 &&
+  appSrc127.indexOf('readout.textContent = result.error') < 0,
+  'computeSystem refusals paint system.error in the readout, never a blank bar via the placeholder pipe (QA38 F2) (P52-02)');
+var f3Sys127 = SIM.computeSystem(loopItems113('a', 'P1'), loopEls113('P1', 50),
+  Object.assign({}, topoBase, { circuits: { 0: { temperatureC: 45 } } }));
+var f3Net127 = SIM.computeNetwork(loopItems113('a', 'P1'), loopEls113('P1', 50),
+  Object.assign({}, topoBase, { circuits: { 0: { temperatureC: 45 } } }));
+var f3Pl127 = SIM.computeSystem(pumplessItems126, pumplessEls126, Object.assign({}, topoBase, { circuits: { 0: { flowM3h: 25 } } }));
+ok(f3Sys127.ok && f3Sys127.pipe.flowM3h === f3Sys127.circuitSummaries[0].flowM3h && f3Sys127.pipe.flowM3h > 20 &&
+  f3Net127.ok && f3Net127.pipe.flowM3h === f3Net127.circuitSummaries[0].flowM3h &&
+  f3Pl127.ok && f3Pl127.pipe.flowM3h === 25 && f3Pl127.circuitSummaries[0].flowM3h === 25,
+  'single-circuit headline pipe.flowM3h is the solved flow (pump-circulation or per-circuit stated), never the unused global slider value, in NET and SYS (QA38 F3) (P52-03)');
+ok(appSrc127.indexOf('function resetCircuitStateC3()') >= 0 &&
+  appSrc127.indexOf("resetCircuitStateC3(); if (simLive) refreshLiveSim(); } }; /* QA38: no per-circuit") >= 0 &&
+  appSrc127.indexOf('resetCircuitStateC3(); if (simLive) refreshLiveSim(); /* QA38: stale readout') >= 0 &&
+  appSrc127.indexOf('circuitOverridesC3 = remappedC3') >= 0 && appSrc127.indexOf('lastCircuitSigsC3') >= 0 &&
+  appSrc127.indexOf('pickerLoopsC3') >= 0 && appSrc127.indexOf('circuitComponentsOf') >= 0,
+  'Clear/Load/autosave reset per-circuit state and refresh a live sim; picker falls back to piped components; overrides remap by node signature and prune (QA38 F4/F8b) (P52-04)');
+ok(appSrc127.indexOf("simScopeC2 === 'global' && inv && inv.ok") >= 0 &&
+  appSrc127.indexOf('eoIn3.disabled = true') >= 0 &&
+  appSrc127.indexOf("reflectScenario('siteElevationM'); return;") >= 0 &&
+  appSrc127.indexOf("if (simScopeC2 !== 'global') loadScopeWidgetsC3(); /* QA38") >= 0 &&
+  appSrc127.indexOf("(spec.unit === 'kPa' || spec.unit === 'm') ? fmtTrimVal(dvC3)") >= 0 &&
+  appSrc127.indexOf('{ min: -50, max: 100 }') >= 0 && appSrc127.indexOf('{ min: 0, max: 57 }') >= 0,
+  'units switch repaints circuit widgets with trimmed numbers; ISA mirror is global-only in circuit scope (elevation disabled, pressure never writes site elevation, invalid snaps back); circuit constraints match widget ranges (QA38 F5/F6/F7) (P52-05)');
+var thetaItems127 = [
+  tEdge('t1', 'el11', 'out', 'el1', 'suction', 5), tEdge('t2', 'el1', 'discharge', 'el10', 'in', 5),
+  tEdge('b1a', 'el10', 'out', 'el2', 'in', 2.5), tEdge('b1b', 'el2', 'out', 'el11', 'in', 2.5),
+  tEdge('b2a', 'el10', 'out', 'el3', 'in', 2.5), tEdge('b2b', 'el3', 'out', 'el11', 'in', 2.5) ];
+var thetaEls127 = [
+  { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1' },
+  { uid: 'el2', symbolId: 'chiller', tag: 'CH' },
+  { uid: 'el3', symbolId: 'heat-exchanger', tag: 'HX' },
+  { uid: 'el10', symbolId: 'tee', tag: 'J1' }, { uid: 'el11', symbolId: 'tee', tag: 'J2' } ];
+var thetaNoop127 = SIM.computeSystem(thetaItems127, thetaEls127, Object.assign({}, topoBase, { solveOperatingPoint: true, circuits: { 0: undefined } }));
+var thetaOor127 = SIM.computeSystem(thetaItems127, thetaEls127, Object.assign({}, topoBase, { solveOperatingPoint: true, circuits: { 99: { temperatureC: 30 } } }));
+var thetaApp127 = SIM.computeSystem(thetaItems127, thetaEls127, Object.assign({}, topoBase, { solveOperatingPoint: true, circuits: { 0: { temperatureC: 30 } } }));
+var comps127 = SIM.circuitComponentsOf(thetaItems127, thetaEls127);
+var ring127 = SIM.computeNetwork(
+  [tEdge('e1', 'CH1', 'out', 'B1', 'in', 5), tEdge('e2', 'B1', 'out', 'HX1', 'in', 5), tEdge('e3', 'HX1', 'out', 'CH1', 'in', 5)],
+  [{ uid: 'CH1', symbolId: 'chiller', tag: 'CH1' }, { uid: 'B1', symbolId: 'gate-valve', tag: 'B1' }, { uid: 'HX1', symbolId: 'heat-exchanger', tag: 'HX1' }],
+  Object.assign({}, topoBase, { circuits: { 0: { flowM3h: 25 } } }));
+var ringFlows127 = {};
+(ring127.pipe ? ring127.pipe.results : []).forEach(function (rr) { ringFlows127[rr.id] = rr.flowM3h; });
+ok(thetaNoop127.ok && !thetaNoop127.circuitSummaries && Math.abs(thetaNoop127.operatingPoint.flowM3h - 39.0703) < 0.02 &&
+  thetaOor127.ok && !thetaOor127.circuitSummaries &&
+  (thetaOor127.warnings || []).some(function (w) { return /circuits\[99\] ignored — drawing has 1 circuit/.test(w); }) &&
+  thetaApp127.ok && thetaApp127.circuitSummaries &&
+  comps127.length === 1 && comps127[0].branchCount === 6 && comps127[0].nodes.join(',') === 'el1,el2,el3,el10,el11' &&
+  ring127.ok && Math.abs(ringFlows127.e1 - ringFlows127.e2) < 1e-6 && ringFlows127.e3 > ringFlows127.e1 &&
+  (ring127.warnings || []).some(function (w) { return /injected at CH1 and extracted at HX1/.test(w); }),
+  'no-op/out-of-range circuits entries keep the legacy theta solve bit-identical (out-of-range warns); applicable entries route nodally; components export matches engine order; pump-less ring splits by the named injection pair (QA38 F8) (P52-06)');
+
+
+/* §128 Ultra QA re-audit fixes on ac7a600 (QA39, 2027-01-01):
+ * instance parseScenarioPropertyId export (subscriber gate was
+ * dead at runtime); signature-first override remap running BEFORE
+ * the solve; refusal snap-back repaint; sub-zero widget/constraint
+ * domains; glycol badge only on glycol fluids + stale-override
+ * clearing; adapter purges drawing-scoped circuit.* scenarios on
+ * loadDrawing. Execution locks run the real adapter instance —
+ * source greps alone missed the dead-subscriber defect. */
+var appSrc128 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+var ad128 = ADAPTER.createAdapter();
+ad128.attach(fakeEditor62([{ uid: 'el1', symbolId: 'chiller' }]));
+ad128.registerScenarios([
+  { name: 'circuit.0.temperatureC', label: 'Loop 1 temperature', unit: '°C', value: 20, constraints: { min: -50, max: 100 } },
+  { name: 'temperatureC', label: 'Fluid temperature', unit: '°C', value: 20, constraints: { min: -50, max: 100 } }]);
+var names128 = ad128.scenarioProperties().map(function (r) { var p = ad128.parseScenarioPropertyId(r.id); return p && p.name; }).filter(Boolean);
+var setNeg128 = ad128.setScenarioValue('temperatureC', -10);
+ok(typeof ad128.parseScenarioPropertyId === 'function' &&
+  names128.indexOf('circuit.0.temperatureC') >= 0 && names128.indexOf('temperatureC') >= 0 &&
+  setNeg128 && setNeg128.ok === true && ad128.getScenarioValue('temperatureC', '°C') === -10 &&
+  appSrc128.indexOf('adapter.parseScenarioPropertyId') >= 0,
+  'adapter INSTANCE exports parseScenarioPropertyId (subscriber gate live); circuit.<i>.* round-trips through it; sub-zero writes register under the widened constraints (QA39 F1/F4 execution lock) (P53-01)');
+ad128.loadDrawing(fakeEditor62([{ uid: 'el9', symbolId: 'chiller' }]));
+var namesAfter128 = ad128.scenarioProperties().map(function (r) { var p = ad128.parseScenarioPropertyId(r.id); return p && p.name; }).filter(Boolean);
+ok(namesAfter128.indexOf('circuit.0.temperatureC') < 0 && namesAfter128.indexOf('temperatureC') >= 0,
+  'loadDrawing purges drawing-scoped circuit.<i>.* scenarios while drawing-global scenarios survive (QA39 F5b execution lock) (P53-02)');
+var remapSeg128 = appSrc128.slice(appSrc128.indexOf('function remapCircuitOverridesC3'), appSrc128.indexOf('function remapCircuitOverridesC3') + 1600);
+var syncSeg128 = appSrc128.slice(appSrc128.indexOf('function syncScenario'), appSrc128.indexOf('function syncScenario') + 2600);
+ok(remapSeg128.indexOf('Object.keys(lastCircuitSigsC3)') < remapSeg128.indexOf('lastCircuitSigsC3[cs.index] == null') &&
+  appSrc128.indexOf('remapCircuitOverridesC3(pickerLoopsC3(null, items, simElements))') >= 0 &&
+  appSrc128.indexOf('remapCircuitOverridesC3(pickerLoopsC3(null, items, simElements))') <
+    appSrc128.indexOf('window.PID_SIM.computeSystem(items, simElements') &&
+  syncSeg128.indexOf('loadScopeWidgetsC3();') >= 0 &&
+  appSrc128.indexOf("cs.fluidId === 'ethylene-glycol' || cs.fluidId === 'propylene-glycol'") >= 0 &&
+  appSrc128.indexOf('delete ovC3.glycolVolPct') >= 0 && appSrc128.indexOf('delete ovE3.glycolVolPct') >= 0 &&
+  appSrc128.indexOf('metric: { min: -50, max: 100, step: 1 }') >= 0 &&
+  appSrc128.indexOf('constraints: { min: -50, max: 100 }') >= 0 && appSrc128.indexOf('constraints: { min: 0, max: 57 }') >= 0,
+  'signature-first remap runs before computeSystem (deleting Loop 1 cannot overwrite Loop 2); circuit refusals repaint widgets; glycol badge/clearing is glycol-fluid-only; widget + global constraint domains are sub-zero capable (QA39 F2/F3/F4/F5a) (P53-03)');
+
+
+/* §129 Conditional-pass follow-ups on 7e5ae0a (QA40, 2027-01-01):
+ * registry mirrors remapped overrides after loop deletion
+ * (adapter.unregisterScenario + syncCircuitRegistryC3 pushed
+ * values, vanished-index purge, occupant-change stale-key drop);
+ * seed-registration echoes suppressed in the subscriber so
+ * effective seeds never fold into phantom explicit overrides;
+ * #sim-fluid DOM handler repaints circuit widgets (glycol
+ * commit/clear visible immediately). */
+var appSrc129 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+var ad129 = ADAPTER.createAdapter();
+ad129.attach(fakeEditor62([{ uid: 'el1', symbolId: 'chiller' }]));
+ad129.registerScenarios([
+  { name: 'circuit.0.temperatureC', label: 'Loop 1 temperature', unit: '°C', value: 45, constraints: { min: -50, max: 100 } },
+  { name: 'circuit.1.temperatureC', label: 'Loop 2 temperature', unit: '°C', value: 70, constraints: { min: -50, max: 100 } },
+  { name: 'temperatureC', label: 'Fluid temperature', unit: '°C', value: 20, constraints: { min: -50, max: 100 } }]);
+var un129 = ad129.unregisterScenario('circuit.1.temperatureC');
+var names129 = ad129.scenarioProperties().map(function (r) { var p = ad129.parseScenarioPropertyId(r.id); return p && p.name; }).filter(Boolean);
+var push129 = ad129.setScenarioValue('circuit.0.temperatureC', 70);
+ok(un129 && un129.ok === true && un129.existed === true &&
+  names129.indexOf('circuit.1.temperatureC') < 0 && names129.indexOf('circuit.0.temperatureC') >= 0 &&
+  names129.indexOf('temperatureC') >= 0 &&
+  ad129.getScenarioValue('circuit.1.temperatureC', '°C') === null &&
+  push129 && push129.ok === true && ad129.getScenarioValue('circuit.0.temperatureC', '°C') === 70 &&
+  typeof ad129.unregisterScenario === 'function',
+  'adapter.unregisterScenario deletes state + live property (vanished-circuit purge primitive); surviving props read pushed remap values (QA40 F1 execution lock) (P54-01)');
+var syncSeg129 = appSrc129.slice(appSrc129.indexOf('function syncCircuitRegistryC3'), appSrc129.indexOf('function syncCircuitRegistryC3') + 1800);
+ok(appSrc129.indexOf('circuitSeedingC3 = true') >= 0 && appSrc129.indexOf('if (circuitSeedingC3) return;') >= 0 &&
+  appSrc129.indexOf('syncCircuitRegistryC3(loops, remappedC3, prevSigsC3, newSigsC3)') >= 0 &&
+  syncSeg129.indexOf('adapter.unregisterScenario') >= 0 &&
+  syncSeg129.indexOf('occupantChanged') >= 0 && syncSeg129.indexOf('registeredCircuitsC3[oi] = false') >= 0 &&
+  appSrc129.indexOf("if (simScopeC2 !== 'global') loadScopeWidgetsC3(); /* QA40") >= 0,
+  'remap syncs registry (push active values, purge vanished indices, drop occupant-changed stale keys); seed echoes suppressed in subscriber; fluid DOM handler repaints circuit widgets (QA40 F1/F2) (P54-02)');
+
+
+/* §130 Refusal-path picker deadlock (QA41, 2027-01-01): on
+ * system.ok === false the picker refresh must still run (from
+ * piped components) before the early return, so scope snap-back
+ * and Loop options track topology during error states. */
+var appSrc130 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+var failSeg130 = appSrc130.slice(appSrc130.indexOf('if (!system.ok) {'), appSrc130.indexOf('if (!system.ok) {') + 900);
+ok(failSeg130.indexOf('refreshCircuitPickerC3(null, items, simElements)') >= 0 &&
+  failSeg130.indexOf('refreshCircuitPickerC3(null, items, simElements)') < failSeg130.indexOf('return;') &&
+  appSrc130.indexOf('refreshCircuitPickerC3(system.circuitSummaries, items, simElements)') >= 0,
+  'refusal path refreshes the picker from components before returning (scope/options never trap on a phantom loop during errors); success path unchanged (QA41) (P55-01)');
+
+
+/* §131 Same-index occupant shift (QA42, 2027-01-01): deleting the
+ * selected Loop 1 (index 0) shifts Loop 2 into index 0; scope
+ * stays '0' so the picker must repaint scoped widgets when the
+ * scoped circuit's signature changed, not only on scope resets. */
+var appSrc131 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+var remapSeg131 = appSrc131.slice(appSrc131.indexOf('function remapCircuitOverridesC3'), appSrc131.indexOf('function remapCircuitOverridesC3') + 1600);
+var pickerSeg131 = appSrc131.slice(appSrc131.indexOf('function refreshCircuitPickerC3'), appSrc131.indexOf('function refreshCircuitPickerC3') + 1400);
+ok(remapSeg131.indexOf('prevSigsC3[simScopeC2] !== newSigsC3[simScopeC2]') >= 0 &&
+  remapSeg131.indexOf('scopeOccupantChangedC3 = true') >= 0 &&
+  pickerSeg131.indexOf("else if (scopeOccupantChangedC3 && simScopeC2 !== 'global') loadScopeWidgetsC3();") >= 0 &&
+  pickerSeg131.indexOf('scopeOccupantChangedC3 = false;') >= 0,
+  'remap flags scoped-circuit occupant changes; picker repaints scoped widgets on same-index shift (and clears the flag) (QA42) (P56-01)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

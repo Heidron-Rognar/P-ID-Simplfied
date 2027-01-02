@@ -200,6 +200,10 @@ enforce that choice. ΔT measurement sensitivity is high: at 5 K ΔT a
 | Pipe Δp, bend Δp, component Δp | **Affected** | ✅ | above + K/Cv/β | F4, F6–F9, F17 |
 | Branch flows, operating point | **Affected** | ✅ | topology + pump curves (F15/F16) | Solve mode; manual mode flow is Input |
 | Totals ΣΔp, net pressure | **Affected** | ✅ | all of the above | Readout headline figures |
+| Per-circuit scenario overrides `circuit.<i>.<key>` (fluid, T, glycol, flow, pressure, roughness, bend-K) | User Input (scenario, per circuit) | ✅ | sim-bar Loop picker; registry props `circuit.<i>.<key>` | Stage C3 (F22/A51): each piped component carries its own fluid state; inherit drawing-global defaults unless overridden (glycol-switch commits its concentration, QA38) |
+| `params.circuits` routing (D5 shim) | — (solver routing) | ✅ | applicable overrides only (QA38) | Stated applicable overrides solve nodally in both modes incl. single-circuit; unstated/no-op drawings keep bit-identical legacy results |
+| Circuit boundary nodes (`boundaryNodes`) | **Affected** | ✅ stub | circuit pumps / imposed injections | Named coupling ports for Stage D thermal links (F22); no duty math yet |
+| Site elevation → ISA ambient pressure | User Input (drawing-global) | ✅ | pressure in global scope only | Site altitude, not a loop property: editing loop pressure in circuit scope never writes it (QA38) |
 
 **Constants:** Haaland coefficients 1.8/3.7/6.9/1.11 (F3); orifice
 Cd = 0.61 (F9); Cv conversions 4.40287 gpm per m³/h and 6894.757 Pa/psi

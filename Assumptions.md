@@ -1208,3 +1208,30 @@ single-circuit drawings. PD relief/back-driven advisories are
 judged per single-loop circuit in multi-circuit drawings,
 in the flow direction. Zero-circuit drawings refuse deferred
 invalid globals instead of succeeding with an invalid fluid.
+
+*Addendum (Stage C3, QA37):* the D5 single-circuit shim is
+retired — stated `params.circuits` overrides now apply through
+`computeSystem` on single-circuit drawings in both modes (nodal
+routing); drawings without stated overrides keep bit-identical
+legacy results. The sim bar's Loop picker edits per-circuit
+fluid/T/glycol/flow/pressure/roughness/bend-K into
+`params.circuits` and registry props `circuit.<i>.<key>` (the
+app's existing traceability surface; the Phase-3 scheduler has
+never carried sim calculations). Loop pressure is per-circuit;
+site elevation stays drawing-global (it is a site altitude, not
+a loop property — its ISA readout blanks in circuit scope).
+
+*Addendum (Ultra QA audit, QA38):* only applicable overrides route
+a single-circuit drawing nodally — no-op `params.circuits`
+entries (`undefined`/empty/out-of-range) never leave the legacy
+path and warn exactly as `computeNetwork` warns them. In circuit
+scope the ISA mirror is fully decoupled: loop pressure edits
+never write the global site elevation, and the elevation control
+is disabled (it is a site property). Pump-less stated-flow
+circuits are through-flow injection pairs between the first and
+last elements: a closed ring splits between the two joining
+paths (uniform circulation requires a head element); the warning
+names both nodes. The nodal solver does not yet charge
+branch-end tee junction K (legacy F17 paths do) — a C1b-era gap
+affecting `computeNetwork` theta/tee topologies; unstated
+single-circuit legacy results are unaffected.

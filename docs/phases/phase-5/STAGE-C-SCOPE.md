@@ -163,6 +163,33 @@ registry gains per-circuit parameter groups (see §5 C3).
   inspector consume `computeNetwork` directly (shim retired).
 - **Coupling-port stub only:** circuits expose named boundary nodes
   where Stage D will attach HX/chiller thermal links. No duty math.
+  **Landed (§126 P51, QA37):** Loop picker + per-circuit editing
+  (fluid/T/glycol/flow/pressure/roughness/bend-K) into
+  `params.circuits` and registry props `circuit.<i>.<key>` with
+  per-circuit traceability (the app's scenario registry is its
+  traceability surface — the Phase-3 scheduler never carried sim
+  calculations); `computeSystem` routes nodally whenever circuits
+  are stated (both modes, single-circuit included — D5 shim
+  retired, unstated results bit-identical); `boundaryNodes`
+  coupling-port stub on every summary; per-loop ΣΔp/boundary/
+  stated-flow readout. Loop pressure is per-circuit; site
+  elevation remains drawing-global by design (site altitude, not
+  a loop property). Acceptance met browser-independently
+  (locks + smoke); browser click-through still pending its runner.
+  Ultra QA audit fixes landed as QA38 (§127 P52): glycol-switch
+  concentration commit, `system.error` readout, solved-flow
+  headline, drawing-lifecycle resets + signature remapping,
+  units/ISA scope isolation, registry-refusal restore +
+  `circuit.<i>.*` subscriber folding, applicable-only routing
+  trigger, picker component fallback. Re-audit fixes QA39 (§128
+  P53): instance parse export revives the subscriber, pre-solve
+  signature-first remap, refusal snap-back, sub-zero domains,
+  glycol-badge scoping + adapter circuit-prop purge. Conditional
+  pass follow-ups QA40 (§129 P54): remap-time registry sync +
+  seed-echo suppression + fluid-handler repaint. QA41 (§130 P55):
+  picker refreshes from components on the refusal path too. QA42
+  (§131 P56): scoped widgets repaint on same-index occupant
+  shifts after deletions.
 
 ## 5. Non-goals (explicit)
 

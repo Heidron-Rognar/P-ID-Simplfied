@@ -758,6 +758,121 @@ filed here — they are the calculation layer Phase 5 builds on.)
 - Redundant explicit-null restore branches removed.
 - Test locks: §125 P50-01..03. Commit: this commit.
 
+### QA37 — Stage C3 integration (per-circuit editing UI; D5 shim retired)
+- `computeSystem` routes nodally whenever `params.circuits` is
+  stated — both modes, single-circuit included; the QA26 D5
+  "not applied on this single-circuit drawing" warning is
+  retired (malformed `params.circuits` warns identically in NET
+  and SYS; nodal-failure fallback on a single circuit notes the
+  stated overrides were not applied). Unstated drawings keep
+  bit-identical legacy results (P51-01 plain-path arm).
+- `circuitSummaries`: pump-less stated-flow `flowM3h` readout;
+  `boundaryNodes` coupling-port stub (pump nodes / injection
+  nodes; no duty math — Stage D).
+- App: Loop picker in the sim bar; per-circuit
+  fluid/T/glycol/flow/pressure/roughness/bend-K editing routed
+  into circuit overrides + registry props `circuit.<i>.<key>`
+  (seeded from each circuit's effective state); loop pressure
+  per-circuit, elevation stays site-global (readout blanks in
+  circuit scope); readout shows per-loop ΣΔp, boundary kind and
+  pump-less stated flows.
+- Old locks P40-08/P41-02/P43-02/P45-01 rewritten to the C3
+  semantics; new locks §126 P51-01..05. Suite 911/0, smoke PASS.
+- Test locks: §126 P51-01..05. Commit: this commit.
+
+### QA38 — Ultra QA audit fixes on c2dcd6d (CHANGES REQUESTED → addressed)
+- F1 CRITICAL: switching a loop to EG/PG commits the displayed
+  glycol concentration into the circuit override (A51 clearing no
+  longer strips it into a refusal).
+- F2 CRITICAL: SYS refusals paint `system.error` (placeholder pipe
+  error was blanking the readout).
+- F3 HIGH: single-circuit `pipe.flowM3h` is the solved flow in NET
+  and SYS (never the unused slider value); single-loop boundary
+  kind shown in the readout.
+- F4 HIGH: Clear / Load / autosave reset all per-circuit state
+  (overrides, registrations, signatures, scope, picker) and refresh
+  a live sim on load; overrides remap by node-set signature when
+  circuits shift and prune when they vanish.
+- F5 HIGH: units switch repaints circuit-scope widgets (trimmed
+  number formatting, no stepMismatch).
+- F6 HIGH: ISA mirror decoupled in circuit scope — pressure never
+  writes global siteElevationM; elevation control disabled there;
+  invalid inputs snap back.
+- F7 MEDIUM: registry refusals restore the circuit override;
+  programmatic `circuit.<i>.<key>` writes fold into overrides +
+  widgets + live sim; circuit constraints align to widget ranges
+  (temp −50…100, glycol 0…57).
+- F8 MEDIUM/LOW: only applicable overrides route single-circuit
+  drawings nodally (no-op entries stay bit-identical legacy, warn
+  like NET); Loop picker lists components via new
+  `PID_SIM.circuitComponentsOf` before any override exists;
+  pump-less ring injection-pair split documented (uniform
+  circulation is unattainable without a head element — first/
+  last-element pair kept, warning names both nodes); nodal
+  branch-end tee-K gap documented (attempted fix reverted: tee
+  port-pair K semantics differ by path role, needs its own
+  golden-backed change).
+- Test locks: §127 P52-01..06. Commit: this commit.
+
+### QA39 — Ultra QA re-audit fixes on ac7a600
+- F1 HIGH: `parseScenarioPropertyId` exported on the adapter
+  instance — the registry.subscribe gate in app.js was dead at
+  runtime (zero listeners ever attached; P52-01's source grep
+  could not see it). Execution lock now runs a real instance.
+- F2 HIGH: override remap is signature-first (index fallback only
+  for never-recorded indices) and runs BEFORE computeSystem in
+  refreshLiveSimNow — deleting Loop 1 no longer copies its
+  overrides onto the surviving loop in the same solve.
+- F3 HIGH: circuit-scope registry refusal repaints scope widgets
+  (snap-back) before returning false.
+- F4 MEDIUM-HIGH: SCENARIO_WIDGETS temperature ranges widened to
+  -50..100 °C / -58..212 °F and global registerScenarios
+  constraints aligned (temp -50..100, glycol 0..57) — sub-zero
+  loops enterable in every scope.
+- F5 MEDIUM: glycol % badge only on EG/PG fluids; switching a
+  loop to a non-glycol fluid clears its glycol override (sync +
+  subscriber paths); adapter purges drawing-scoped circuit.<i>.*
+  scenarios in applyModel(clearFirst) so Load/Clear cannot
+  resurrect them (drawing-global scenarios still survive, B0-5).
+- Test locks: §128 P53-01..03 (execution-based). Commit: this commit.
+
+### QA40 — Conditional-pass follow-ups on 7e5ae0a
+- F1 MEDIUM: registry now mirrors remapped overrides —
+  `syncCircuitRegistryC3` runs inside the remap: pushes active
+  `circuit.<i>.*` values, unregisters vanished circuits' props,
+  drops stale keys at occupant-changed indices (new adapter
+  instance method `unregisterScenario`). Seed-registration
+  subscriber echoes are suppressed (`circuitSeedingC3`) so
+  effective seeds never fold into phantom explicit overrides.
+- F2 LOW-MEDIUM: `#sim-fluid` change handler repaints circuit
+  widgets — EG→r134a→EG glycol commit/clear is visible in
+  `#sim-glycol` immediately.
+- Test locks: §129 P54-01..02. Commit: this commit.
+
+### QA41 — Refusal-path picker deadlock (conditional pass on c5e021a)
+- On `system.ok === false`, `refreshLiveSimNow` returned before
+  `refreshCircuitPickerC3`, leaving `#sim-circuit` listing a
+  deleted loop and `simScopeC2` trapped on a phantom index —
+  edits then wrote to a nonexistent circuit with no recovery
+  path. The refusal branch now refreshes the picker from piped
+  components (`refreshCircuitPickerC3(null, items, simElements)`)
+  before returning: options track topology, a vanished selected
+  index snaps scope to global, and registrations stay current
+  during error states (also covers Live-Sim-on into an already
+  refusing drawing).
+- Test locks: §130 P55-01. Commit: this commit.
+
+### QA42 — Same-index occupant shift repaint (conditional pass on d2e7848)
+- Deleting the selected Loop 1 ('0') shifts Loop 2 into index
+  '0'; scope stayed '0' (`want === simScopeC2`) so the picker
+  skipped `loadScopeWidgetsC3()` and widgets kept showing the
+  deleted loop's values while solver/registry used the
+  survivor's. The remap now flags scoped-circuit signature
+  changes (`scopeOccupantChangedC3`); the picker repaints scoped
+  widgets on same-index occupant shifts (vanish/global snap-back
+  unchanged).
+- Test locks: §131 P56-01. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports
