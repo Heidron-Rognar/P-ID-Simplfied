@@ -1319,3 +1319,41 @@ required supply airflow (F23).
   derived from occupancy, lighting or equipment schedules. No envelope or
   solar model and no code-compliance check (ASHRAE 55/62.1). Infiltration
   is not modelled as a separate term.
+
+## A53. Stage D2a dry cooling coil — counterflow ε-NTU, dry-coil validity (2027-01-02)
+
+Stage D2a (`STAGE-D-SCOPE.md` §4, decision S4 = NTU–effectiveness, confirmed
+2027-01-02) adds the dry (sensible-only) cooling coil (F24).
+
+- **Geometry (A53a, revised D2b).** The dry coil is cross-flow with one fluid
+  mixed (water in tubes, mixed per row; air unmixed), the standard finned-coil
+  arrangement. This replaces the earlier counterflow approximation. The
+  both-unmixed arrangement is not modelled (later slice).
+- **Conductance.** UA is a user input (W/K). No correlation for UA from
+  geometry is assumed.
+- **Water side.** Water density and cp are supplied by the caller (from the
+  fluid layer, or explicitly). The coil engine does not read a water table.
+  The golden uses cp = 4190 J/(kg·K) explicitly.
+- **Dry/wet regime (A53b, VERIFY).** The coil is dry when the water inlet is at
+  or above the entering-air dew point (or RH = 0). Below it, the wet model
+  applies: enthalpy-potential contact-factor with the coil surface taken as
+  saturated at the water inlet (apparatus dew point). This is an approximation.
+  Its known limits: (i) the dry and wet results differ at the dew point (wet
+  includes latent duty, so the duty steps up as the water inlet crosses the
+  dew point); (ii) the sensible/latent split is approximate; (iii) the ADP is
+  taken at the water inlet rather than solved from the coil's surface-temperature
+  profile. Validate against manufacturer coil data before design use.
+- **Humidity.** In a dry coil the humidity ratio passes through unchanged.
+  The latent duty is zero by construction, and the sensible duty is the
+  total duty.
+- **Dry-air and missing-dew-point gate (QA63).** RH = 0 is dry air, so the
+  wet-coil check is skipped. If RH > 0 and `airProperties` returns no dew
+  point, the coil is refused rather than compared against 0 °C.
+- **Water freeze gate (A53c).** A water inlet at or below the freeze point is
+  refused. The freeze point defaults to 0 °C (plain water) and can be supplied
+  by the caller for glycol or brine (`water.freezePointC`). The freeze point is
+  a caller input, not a fluid-table lookup, so a wrong value is the caller's
+  responsibility.
+- **Honesty.** Invalid geometry, flows and states refuse explicitly. A coil
+  with no cooling driving force refuses. The energy balance is reported as a
+  residual rather than assumed.
