@@ -703,6 +703,27 @@ filed here — they are the calculation layer Phase 5 builds on.)
   C2-06 polish deferred to C3.
 - Test locks: §121 P46-01..08. Commit: this commit.
 
+### QA33 — Bot CHANGES REQUESTED on c896f5c (High + Medium)
+- **High (fixed):** PD required-rise sign was traversal-signed;
+  with loop flow against branch traversal (reachable by
+  element/item ordering alone) relief and back-driven verdicts
+  flipped. Now flow-direction: losses − loopSgn × traversal-
+  signed centrifugal rise (identical values at loopSgn +1, so
+  all QA20/QA21 locks unchanged). Reversed-traversal locks:
+  PD-only relief, aiding<loss silent, over-aiding back-driven,
+  reversed multi-PD combined rise.
+- **Medium Path B (fixed):** zero-circuit drawings refuse
+  deferred invalid globals (were ok:true with
+  `pipe.fluid.ok === false`).
+- **Medium Path A (fixed):** unconnected-item reporting group
+  uses benign defaults under deferred invalid globals (valid
+  overriding circuits solve in NET and SYS — SYS manual
+  placeholder retries sanitized); circuit-group reporting
+  refusals carry `paramError`.
+- **Low:** explicit-null per-circuit `pressurePa` is
+  absent-valued like sibling overrides.
+- Test locks: §122 P47-01..07. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

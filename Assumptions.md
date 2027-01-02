@@ -1205,4 +1205,6 @@ circuit 0's override. Pump rises/powers reported by
 values do not block fully-overriding circuits (refusals name
 the circuit); `pipe.fluid` is the single circuit's fluid on
 single-circuit drawings. PD relief/back-driven advisories are
-judged per single-loop circuit in multi-circuit drawings.
+judged per single-loop circuit in multi-circuit drawings,
+in the flow direction. Zero-circuit drawings refuse deferred
+invalid globals instead of succeeding with an invalid fluid.

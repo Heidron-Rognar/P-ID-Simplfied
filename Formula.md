@@ -665,14 +665,16 @@ bit-identical legacy (D5). Reported pump rises/powers in
 `componentDpPa`, `pumpRisePa`, `netPa`, `headM`, `systemHeadM`,
 `shaftPowerKw`); the PD relief/back-driven judgement (QA12/QA20/
 QA21) runs on every single-loop circuit, not only single-circuit
-drawings. Invalid drawing-global fluid/K values defer when
+drawings — judged in the flow direction (losses − loop-sign ×
+traversal-signed centrifugal rise), orientation-independent.
+Invalid drawing-global fluid/K values defer when
 `params.circuits` is stated (per-circuit refusals name the
 circuit); a stated per-circuit `pressurePa` must be finite > 0
 and unrecognized override keys warn (QA32).
 
 Implementation: `js/sim.js` (`computeNetwork`, `netBranchLaw`,
 `netSolveBranchFlow`, `netIllinois`, `netBranchDeriv`); D5 shim
-routing in `computeSystem`; locks §97–§121 in `tests/test-logic.js`.
+routing in `computeSystem`; locks §97–§122 in `tests/test-logic.js`.
 
 ---
 
