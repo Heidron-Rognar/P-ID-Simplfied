@@ -202,7 +202,10 @@ registry gains per-circuit parameter groups (see §5 C3).
   Ultra QA): tee-only branch-end charging restored (non-tee
   junction equipment excluded with named warnings); per-leg
   head-walk drops; no duplicated readout notices; null net
-  rendered honestly.
+  rendered honestly. QA47 (§135 P60, Ultra QA round 3):
+  pump-domain-anchored branch inversion (points curves with
+  minQ>0 solve nodally); common-flow scalar operating point for
+  series pumps; canonical downstream-face interior heads.
 
 ## 5. Non-goals (explicit)
 

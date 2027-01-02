@@ -648,6 +648,11 @@ at rated flow, $dQ/dH=0$) splitting the circuit into pressure-zone
 islands with independent datums; the island injection balance against
 the PD cut flow is checked explicitly, and interior heads across a
 sole-bridge PD branch are left unreported (no common datum).
+Interior `heads[uid]` is the head at the element's downstream
+(flow-exit) face — for a pump in its solved flow direction, its
+discharge face — independent of branch traversal orientation
+(QA47); branch inversion anchors at each branch's evaluable
+pump domain, so depicted curves with minQ > 0 solve nodally.
 Terminology: *theta* topology = two junctions joined by three
 internally disjoint paths (the legacy manual pattern solver, F16) —
 a graph term, not a typo. Explicit refusals (`ok:false`, never

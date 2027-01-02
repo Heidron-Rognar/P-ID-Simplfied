@@ -974,6 +974,25 @@ filed here — they are the calculation layer Phase 5 builds on.)
   duplication/net/junction-warning executions (23 checks).
   Commit: this commit.
 
+### QA47 — Ultra QA round-3 fixes (2 HIGH, 1 MEDIUM, 1 LOW)
+- HIGH-1: `netSolveBranchFlow` anchored at Q=0 unconditionally —
+  depicted ('points') curves with minQ>0 aborted every nodal
+  solve (legacy solved). Inversion now anchors each side at the
+  branch pump-domain [domLo, domHi] (range intersection).
+- HIGH-2: multi-pump/multi-loop nodal operating points render
+  `Q=0.00 · H(eq)=0.0` via dsp(null) and mislabel as series. App
+  labels network solves as such, renders per-pump flows, omits
+  null H(eq); engine now reports the common scalar flow for
+  single-circuit equal-flow (series) pumps in operatingPoint,
+  circuit summary and headline (multi-circuit stays null).
+- MEDIUM: interior `heads[uid]` flipped suction/discharge with
+  traversal sign. Canonicalized to the downstream (flow-exit)
+  face — traversal-independent; documented in Formula F22.
+- LOW: pump-less ring at stated flow 0 skipped the redundant
+  nodal attempt (direct zero-flow refusal).
+- Test locks: §135 P60-01..06, DOM solve-network-label execution
+  (25 checks). Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

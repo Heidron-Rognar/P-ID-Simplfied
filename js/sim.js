@@ -1026,24 +1026,41 @@
       var law = netBranchLaw(branch, Q, ctx, false);
       return law.invalid ? NaN : law.dropPa - dH;
     }
-    var g0 = g(0);
-    if (!Number.isFinite(g0)) return null;
-    if (g0 === 0) return 0;
+    /* QA47 (Ultra QA HIGH-1): anchor each side at the branch's
+     * evaluable pump domain [domLo, domHi] (intersection of curve
+     * ranges over branch pumps) instead of assuming Q=0 is always
+     * in-domain — a depicted ('points') curve starting at minQ>0
+     * has no head at 0, and the old unconditional g(0) aborted
+     * every nodal solve on such branches while legacy solved. */
+    var domLo47 = 0, domHi47 = Infinity;
+    branch.evalUids.forEach(function (uid47) {
+      var rr47 = ctx.graph.resolved[uid47];
+      if (!rr47 || !isPumpResolved(rr47) || rr47.type.kind !== 'pump-curve') return;
+      var rng47 = EQUIP.pumpCurveRange(rr47.values);
+      if (!rng47) return;
+      if (rng47.minQ > domLo47) domLo47 = rng47.minQ;
+      if (rng47.maxQ < domHi47) domHi47 = rng47.maxQ;
+    });
+    if (domLo47 > domHi47) return null; /* pump ranges in this branch do not overlap */
     var B = Math.max(1, Math.abs(scaleHint) || 1);
     /* A branch containing a pump against the traversal can be
      * non-monotone (two roots — QA10): collect one root per side and
      * prefer the branch-consistent one (nearest the last iterate,
      * else the pump-direction side). */
     function findSide(dirSign) {
-      var lastQ = 0, lastG = g0, q = B;
-      /* QA20-03 warm start: seed from the last accepted iterate (branch.lastQ is committed only on accepted steps) — the root is usually within a hair of it, so bracket [0, seed] or continue the ladder from |seed| instead of re-climbing from 0 on every Newton evaluation. */
+      var qAnchor = dirSign * domLo47;
+      var gAnchor = g(qAnchor);
+      if (!Number.isFinite(gAnchor)) return null;
+      if (gAnchor === 0) return qAnchor;
+      var lastQ = qAnchor, lastG = gAnchor, q = Math.max(B, domLo47);
+      /* QA20-03 warm start: seed from the last accepted iterate (branch.lastQ is committed only on accepted steps) — the root is usually within a hair of it, so bracket [anchor, seed] or continue the ladder from |seed| instead of re-climbing from the anchor on every Newton evaluation. */
       var seed20 = branch.lastQ;
-      if (Number.isFinite(seed20) && dirSign * seed20 > 0) {
+      if (Number.isFinite(seed20) && dirSign * seed20 > 0 && Math.abs(seed20) >= domLo47) {
         var gs20 = g(seed20);
         if (gs20 === 0) return seed20;
         if (Number.isFinite(gs20)) {
-          if ((g0 < 0) !== (gs20 < 0)) {
-            var sr20 = netIllinois(g, Math.min(0, seed20), Math.max(0, seed20));
+          if ((gAnchor < 0) !== (gs20 < 0)) {
+            var sr20 = netIllinois(g, Math.min(qAnchor, seed20), Math.max(qAnchor, seed20));
             if (Number.isFinite(sr20)) return sr20;
           } else { lastQ = seed20; lastG = gs20; q = Math.max(B, Math.abs(seed20) * 2); }
         }
@@ -1784,9 +1801,18 @@
           var eDrop = sgn2 * (det.pipes[si2 - 1] ? det.pipes[si2 - 1].dropPa : 0);
           var isLast = si2 === b.seq.length - 1;
           if (!isLast) {
-            curH = curH - eDrop - (elemDrop[node] || 0);
+            var beforeElemH47 = curH - eDrop;
+            curH = beforeElemH47 - (elemDrop[node] || 0);
+            /* QA47 (Ultra QA MEDIUM): heads[uid] is canonicalized to the
+             * element's DOWNSTREAM (flow-exit) face — traversal-exit
+             * when Q>0, traversal-entry (beforeElemH) when Q<0 — so a
+             * pump's reported head is its discharge-side head in the
+             * solved flow direction regardless of arbitrary DFS branch
+             * orientation. (Previously the same physical head flipped
+             * suction/discharge with traversal sign.) */
+            var storeH47 = sgn2 < 0 ? beforeElemH47 : curH;
             /* QA20-05: across a sole-bridge PD branch into another pressure-zone island the datum is independent — interior heads there stay unpopulated (null) instead of mixing two unrelated 0 Pa datums. */
-            if (compHeads[node] == null && !(pdNodes.length && islandOf[b.from] !== islandOf[b.to])) compHeads[node] = curH;
+            if (compHeads[node] == null && !(pdNodes.length && islandOf[b.from] !== islandOf[b.to])) compHeads[node] = storeH47;
           }
         }
       });
@@ -2176,12 +2202,23 @@
     /* C2 review (M1): loop heads divide by the single circuit's RECORDED rhoG, never the mutable shared ctx — order-independent by construction (multi-circuit heads are null anyway). */
     var loopRhoG51 = singleLoop && circuits[0] && circuitRecords[circuits[0].index] && circuitRecords[circuits[0].index].props ? circuitRecords[circuits[0].index].props.densityKgM3 * EQUIP.G : ctx.rhoG; /* QA29: recorded index, parity with QA28 */
     var opPumps = pumpUidsW;
+    /* QA47 (HIGH-2 related): on a single circuit whose pumps all carry
+     * one common flow (series pumps), that flow IS the scalar operating
+     * flow — previously null unless exactly one pump existed, leaving
+     * circuitSummaries/pipe.flowM3h/headline stale. Multi-circuit or
+     * unequal parallel pump flows stay null (per-pump flows ride
+     * pumpFlows / summaries; the app renders those, never 0). */
+    var opCommonFlow47 = null;
+    if (opPumps.length && circuits.length === 1) {
+      var f0_47 = pumpFlowsW[opPumps[0]];
+      if (opPumps.every(function (u47) { return Math.abs((pumpFlowsW[u47] || NaN) - f0_47) <= 1e-9 * Math.max(1, Math.abs(f0_47)); })) opCommonFlow47 = f0_47;
+    }
     var operatingPoint = {
       solved: opPumps.length > 0, topology: 'network', case: null,
       pumps: opPumps.slice(), pumpUid: opPumps.join(', '), pumpFlows: pumpFlowsW,
       source: opPumps.length ? 'network' : null,
-      flowM3h: opPumps.length === 1 ? pumpFlowsW[opPumps[0]] : null,
-      totalFlowM3h: opPumps.length === 1 ? pumpFlowsW[opPumps[0]] : null,
+      flowM3h: opCommonFlow47,
+      totalFlowM3h: opCommonFlow47,
       branchFlowsM3h: null,
       headM: headMOk ? loopSgn * pumpRiseTotal / loopRhoG51 : null,
       systemHeadM: headMOk ? (totalDp + compDpTotal) / loopRhoG51 : null,
@@ -2205,8 +2242,8 @@
       var rhoS = rec.props ? rec.props.densityKgM3 : props.densityKgM3;
       var loopOkS = !!loopBrS && !hasPDS;
       return { index: cci, nodes: cc.nodes, pumps: pumpsC, pumpFlows: pfC,
-        flowM3h: pumpsC.length === 1 && pumpFlowsW[pumpsC[0]] != null ? pumpFlowsW[pumpsC[0]]
-          : (cc.boundary === 'stated-flow' && rec.params && Number.isFinite(+rec.params.flowM3h) && +rec.params.flowM3h > 0 ? +rec.params.flowM3h : null), /* QA37: pump-less stated-flow display */
+        flowM3h: (pumpsC.length >= 1 && pumpsC.every(function (u47) { return pumpFlowsW[u47] != null && Math.abs(pumpFlowsW[u47] - pumpFlowsW[pumpsC[0]]) <= 1e-9 * Math.max(1, Math.abs(pumpFlowsW[pumpsC[0]])); }) ? pumpFlowsW[pumpsC[0]]
+          : (cc.boundary === 'stated-flow' && rec.params && Number.isFinite(+rec.params.flowM3h) && +rec.params.flowM3h > 0 ? +rec.params.flowM3h : null)), /* QA37 pump-less stated-flow display; QA47: series pumps share one common flow */
         boundary: cc.boundary || null,
         /* QA37: named boundary nodes — Stage D coupling-port stub (no duty
          * math in C3): pump nodes for pump-circulation circuits, injection
@@ -2357,6 +2394,7 @@
       if (compR2.some(function (n) { return isPumpResolved(bgR2.graph.resolved[n]); })) return;
       pumplessRingC2 = true;
     })();
+    if (pumplessRingC2 && !(params.flowM3h > 0)) pumplessRingC2 = false; /* QA47 (LOW): at stated flow 0 the nodal attempt can only fail for a missing boundary and fall through to the zero-flow refusal — skip the redundant work (solve flow>0 and manual stated>0 still route) */
     var multiNetWarnC2 = null;
     /* QA37 (Stage C3): stated per-circuit overrides now route nodally in
      * BOTH modes on single-circuit drawings too (the QA26 D5-not-applied

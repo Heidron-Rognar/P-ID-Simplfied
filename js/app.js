@@ -728,11 +728,17 @@
     if (system.operatingPoint && system.operatingPoint.solved) {
       var op = system.operatingPoint;
       var opLabel = op.topology === 'parallel-section' ? 'solved parallel-section operating point'
+        : op.topology === 'network' ? 'solved network operating point' /* QA47 (HIGH-2): nodal multi-pump/multi-loop solves are networks, not a series point — never mislabelled */
         : (op.pumps && op.pumps.length > 1 ? 'solved series operating point (' + op.pumps.length + ' pumps)' : 'solved operating point');
-      var opSource = op.source === 'points' ? 'depicted curve' : op.source === 'mixed' ? 'mixed pump curves'
+      var opSource = op.topology === 'network' ? 'nodal network' : op.source === 'points' ? 'depicted curve' : op.source === 'mixed' ? 'mixed pump curves'
         : op.source === 'pd-fixed-flow' ? 'PD fixed flow' : op.source === 'pd-constant' ? 'PD constant rise' : 'parametric curve'; /* APP-01: PD model is fixed-flow (A14); 'pd-fixed-flow' must not fall through to 'parametric curve' */
-      text += ' · ⚙ ' + opLabel + ': Q' + (op.topology === 'parallel-section' ? ' total ' : '=') + dsp(op.flowM3h, 'm³/h', 2) +
-        ' · H(eq)=' + dsp(op.headM, 'm', 1) +
+      /* QA47 (HIGH-2): flowM3h/headM are null when no single scalar Q/H
+       * exists (multi-loop / unequal parallel pumps) — dsp(null) used
+       * to print Q=0.00 · H(eq)=0.0. Render per-pump flows instead. */
+      var opFlowText47 = op.flowM3h != null ? ('Q' + (op.topology === 'parallel-section' ? ' total ' : '=') + dsp(op.flowM3h, 'm³/h', 2))
+        : (op.pumpFlows ? 'pump flows ' + Object.keys(op.pumpFlows).map(function (u47) { return u47 + ' ' + dsp(op.pumpFlows[u47], 'm³/h', 2); }).join(', ') : 'Q —');
+      text += ' · ⚙ ' + opLabel + ': ' + opFlowText47 +
+        (op.headM != null ? ' · H(eq)=' + dsp(op.headM, 'm', 1) : '') +
         (op.branchFlowsM3h ? ' · branches ' + op.branchFlowsM3h.map(function (f) { return dsp(f, 'm³/h', 2); }).join(' / ') : '') +
         ' (' + opSource + ')';
     } else if (system.branchFlowsM3h) {

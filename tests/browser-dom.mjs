@@ -128,6 +128,7 @@ async function caseBootLive() {
       (readout(ctx.d).match(/no cooling tower/gi) || []).length === 1, readout(ctx.d).slice(0, 200));
     check('null net (#QA46 LOW): branched-network net renders as em-dash, never net 0.0 kPa',
       /net — \(no single-loop balance\)/.test(readout(ctx.d)) && !/net 0\.0 kPa/.test(readout(ctx.d)));
+
     check('boot-live: zero console/page errors', ctx.errors.length === 0, ctx.errors.join('; '));
   } finally { ctx.w.close(); ctx.server.close(); }
 }
@@ -250,7 +251,22 @@ async function caseSolveRefusedAndRing() {
   } finally { ctx.w.close(); ctx.server.close(); }
 }
 
-const cases = [caseBootLive, caseProgrammaticWrite, caseGlycolCommit, caseRefusalSnapback, caseUnitsRepaint, caseRefusalPicker, caseClearReset, caseSolveRefusedAndRing];
+async function caseSolveNetworkLabel() {
+  const ctx = await boot(twoLoopSeed());
+  try {
+    const mode = ctx.d.getElementById('sim-mode');
+    mode.value = 'solve'; fire(ctx.w, mode, 'change');
+    ctx.d.getElementById('btn-sim-toggle').click();
+    await waitFor('network operating point segment', () => /operating point/.test(readout(ctx.d)));
+    check('network operating point (#QA47 HIGH-2): labelled network (not series), per-pump flows rendered, no Q=0.00 / H(eq)=0.0',
+      /solved network operating point/.test(readout(ctx.d)) && /pump flows P1/.test(readout(ctx.d)) &&
+      !/Q=0\.00/.test(readout(ctx.d)) && !/H\(eq\)=0\.0/.test(readout(ctx.d)) &&
+      !/solved series operating point/.test(readout(ctx.d)), readout(ctx.d).slice(0, 600));
+    check('solve-network-label: zero console/page errors', ctx.errors.length === 0, ctx.errors.join('; '));
+  } finally { ctx.w.close(); ctx.server.close(); }
+}
+
+const cases = [caseBootLive, caseProgrammaticWrite, caseGlycolCommit, caseRefusalSnapback, caseUnitsRepaint, caseRefusalPicker, caseClearReset, caseSolveRefusedAndRing, caseSolveNetworkLabel];
 for (const c of cases) {
   try { await c(); } catch (e) { failures++; console.log('FAIL  ' + c.name + ' threw: ' + (e && e.message)); }
 }
