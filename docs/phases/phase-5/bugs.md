@@ -446,6 +446,20 @@ filed here — they are the calculation layer Phase 5 builds on.)
   (100 KB harness cap; manual full-scope QA covers the rest).
 - Test locks: §103 P28-01..04. Commit: this commit.
 
+### QA15 — Gemini bot review round 2 (PASS WITH NOTES) follow-ups
+- L1: `netBranchLaw` now rejects non-finite loss sums as invalid
+  (no pin-able `fixedQOk` on overflow). L2: per-branch `seqIdxOf`
+  precomputed in `finishBranch` (O(1) law evals). L3: `loadJSON`
+  guards a missing `equipApi.valueInRange`. L4: `systemIssues`
+  comment aligned to the electrical-only filter. L5: same-port
+  pump wiring warns (contradictory, treated reversed).
+- M1 (stale PR description): rewritten via API after the bot
+  snapshot; head now described at 814/0 (§104; this commit 819/0).
+- L6 (informational, `q *= 4` ladder on steep reversed-pump
+  branches): no failing fixture reproduced — kept on the C2/C3
+  fuzz watchlist, not a confirmed defect.
+- Test locks: §104 P29-01..05. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

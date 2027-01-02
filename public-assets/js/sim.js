@@ -882,7 +882,7 @@
     for (var i = 0; i < branch.evalUids.length; i++) {
       var uid = branch.evalUids[i], res = ctx.graph.resolved[uid];
       if (!res) continue;
-      var seqIdx = branch.seq.indexOf(uid);
+      var seqIdx = (branch.seqIdxOf && branch.seqIdxOf[uid] != null) ? branch.seqIdxOf[uid] : branch.seq.indexOf(uid); /* Bot QA L2: O(1) via finishBranch precompute */
       var inSi = seqIdx > 0 ? seqIdx - 1 : (branch.cycle ? branch.statics.length - 1 : -1);
       var outSi = seqIdx < branch.seq.length - 1 ? seqIdx : (branch.cycle ? 0 : -1);
       if (isPumpResolved(res)) {
@@ -935,6 +935,11 @@
           velPipeId: bestSi >= 0 ? branch.statics[bestSi].item.id : null, velSi: bestSi,
           vels: vels, seqIdx: seqIdx });
       }
+    }
+    /* Bot QA L1: an overflowed/non-finite sum must be invalid, never
+     * a pin-able fixedQOk=true with an infinite drop. */
+    if (!Number.isFinite(pipeLoss) || !Number.isFinite(compLoss) || !Number.isFinite(pumpRisePa)) {
+      return { invalid: 'branch law non-finite at Q=' + Q + ' m³/h (pipe loss ' + pipeLoss + ', component loss ' + compLoss + ', pump rise ' + pumpRisePa + ')' };
     }
     var out = { dropPa: sgn * (pipeLoss + compLoss) - pumpRisePa,
       pipeLossPa: pipeLoss, compLossPa: compLoss, pumpRisePa: pumpRisePa };
@@ -1233,6 +1238,8 @@
       /* Assemble branches. */
       var branches = [], visited = new Set();
       function finishBranch(b) {
+        b.seqIdxOf = Object.create(null);
+        b.seq.forEach(function (u9, i9) { if (b.seqIdxOf[u9] == null) b.seqIdxOf[u9] = i9; });
         b.statics = b.edges.map(function (it) { return staticByItem.get(it); });
         b.fixedQ = null; b.fixedQOk = undefined; b.fixedQErr = null;
         b.pumpPref = 0; b.lastQ = undefined;
@@ -1703,8 +1710,11 @@
      * discharge ports (or two suction ports) faces the pumps against
      * each other; the downstream pump is traversed backwards. */
     var hhAtEl = Object.create(null);
+    var portCountAtEl = Object.create(null);
     graph.edges.forEach(function (e) {
       var pa = endpointPort(e.item, e.from), pb = endpointPort(e.item, e.to);
+      if (pa) (portCountAtEl[e.from] = portCountAtEl[e.from] || Object.create(null))[pa] = ((portCountAtEl[e.from] || {})[pa] || 0) + 1;
+      if (pb) (portCountAtEl[e.to] = portCountAtEl[e.to] || Object.create(null))[pb] = ((portCountAtEl[e.to] || {})[pb] || 0) + 1;
       if (pa && pa === pb && (pa === 'discharge' || pa === 'suction')) {
         hhAtEl[e.from] = pa; hhAtEl[e.to] = pa;
         warnings.push(e.from + ' ↔ ' + e.to + ': ' + pa + '-to-' + pa +
@@ -1769,6 +1779,11 @@
           warnings.push(el.uid + ' (' + res.type.id + '): solution flow is opposite the pump discharge direction — the pump curve is evaluated at |Q| (reverse-flow operation is approximate in the network solver).');
         }
         if (de.pump && !ev.skipped) {
+          var pc9 = portCountAtEl[el.uid] || {};
+          if ((pc9.discharge || 0) >= 2 || (pc9.suction || 0) >= 2) {
+            warnings.push(el.uid + ' (' + res.type.id + '): entered and left via the same named port (' +
+              ((pc9.discharge || 0) >= 2 ? 'discharge' : 'suction') + ') — contradictory pump wiring; treated as reversed (rise subtracts). Reconnect suction→discharge.');
+          }
           if (res.type.kind === 'pump-curve' && (res.values.curveSource || 'parametric') === 'parametric' &&
               typeof res.values.shutoffRatio === 'number' && res.values.shutoffRatio === 1) {
             warnings.push(el.uid + ' (' + res.type.id + '): flat pump curve (shutoff ratio 1.0) — constant head at every flow with no runout limit; the operating flow is set only by the system. Real centrifugal pumps curve down toward zero head (ratio > 1).');

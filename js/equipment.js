@@ -446,9 +446,10 @@
       var conns = Array.isArray(connections) ? connections : [];
       var connected = Object.create(null);
       conns.forEach(function (c) {
-        /* QA12: an electrical (or other non-hydraulic) line does not
-         * hydraulically connect its endpoints — a chiller tied only
-         * by an electrical connection must not count as connected. */
+        /* QA12: an electrical line does not hydraulically connect
+         * its endpoints — a chiller tied only by an electrical
+         * connection must not count as connected. (Other systems
+         * are piped fluids and do count.) */
         if (!c || c.system === 'electrical') return;
         if (c.fromEl != null) connected[c.fromEl] = true;
         if (c.toEl != null) connected[c.toEl] = true;

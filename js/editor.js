@@ -1118,7 +1118,8 @@
                 delete el.eng[k]; engDropped++;
                 return;
               }
-              if (!(typeof v === 'number' && Number.isFinite(v) && equipApi.valueInRange(k, v))) {
+              if (!(typeof v === 'number' && Number.isFinite(v) &&
+                  (typeof equipApi.valueInRange !== 'function' || equipApi.valueInRange(k, v)))) { /* Bot QA L3: partial-quick stubs may lack valueInRange */
                 delete el.eng[k]; engDropped++;
               }
             });
