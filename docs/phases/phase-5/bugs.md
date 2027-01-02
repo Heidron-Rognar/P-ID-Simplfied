@@ -814,6 +814,28 @@ filed here — they are the calculation layer Phase 5 builds on.)
   golden-backed change).
 - Test locks: §127 P52-01..06. Commit: this commit.
 
+### QA39 — Ultra QA re-audit fixes on ac7a600
+- F1 HIGH: `parseScenarioPropertyId` exported on the adapter
+  instance — the registry.subscribe gate in app.js was dead at
+  runtime (zero listeners ever attached; P52-01's source grep
+  could not see it). Execution lock now runs a real instance.
+- F2 HIGH: override remap is signature-first (index fallback only
+  for never-recorded indices) and runs BEFORE computeSystem in
+  refreshLiveSimNow — deleting Loop 1 no longer copies its
+  overrides onto the surviving loop in the same solve.
+- F3 HIGH: circuit-scope registry refusal repaints scope widgets
+  (snap-back) before returning false.
+- F4 MEDIUM-HIGH: SCENARIO_WIDGETS temperature ranges widened to
+  -50..100 °C / -58..212 °F and global registerScenarios
+  constraints aligned (temp -50..100, glycol 0..57) — sub-zero
+  loops enterable in every scope.
+- F5 MEDIUM: glycol % badge only on EG/PG fluids; switching a
+  loop to a non-glycol fluid clears its glycol override (sync +
+  subscriber paths); adapter purges drawing-scoped circuit.<i>.*
+  scenarios in applyModel(clearFirst) so Load/Clear cannot
+  resurrect them (drawing-global scenarios still survive, B0-5).
+- Test locks: §128 P53-01..03 (execution-based). Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

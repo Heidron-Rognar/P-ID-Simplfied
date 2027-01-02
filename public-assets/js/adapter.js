@@ -542,6 +542,8 @@
       var failures = 0;
       if (clearFirst) {
         harvestScenarioValues();
+        /* QA39 (audit F5b): per-circuit scenario props (circuit.<i>.<key>, Stage C3) are drawing-scoped — purge them so a previous drawing's circuit registrations never re-register onto the new sheet. Drawing-global scenarios survive by design (B0-5, below). */
+        Object.keys(scenarioState).forEach(function (nmPurge) { if (/^circuit\.\d+\./.test(nmPurge)) delete scenarioState[nmPurge]; });
         registry.clear();
         /* Scenario inputs are app-level (B0-5): re-register them
          * with their preserved values so a drawing load never
@@ -1352,7 +1354,8 @@
       setScenarioValue: setScenarioValue,
       getScenarioValue: getScenarioValue,
       getScenarioState: getScenarioState,
-      scenarioProperties: scenarioProperties
+      scenarioProperties: scenarioProperties,
+      parseScenarioPropertyId: parseScenarioPropertyId /* QA39 (audit F1): the app's registry.subscribe gate checks this on the instance — without it no scenario reactivity was ever attached */
     };
   }
 

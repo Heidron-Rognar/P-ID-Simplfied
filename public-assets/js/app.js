@@ -549,26 +549,31 @@
     }
     return [];
   }
-  function refreshCircuitPickerC3(summaries, items, elements) {
-    var loops = pickerLoopsC3(summaries, items, elements);
-    /* QA38 (audit F4): remap overrides by node-set signature so indices
-     * that shift when a loop is deleted keep their values, and prune
-     * circuits that no longer exist (never solve with stale indices). */
+  function remapCircuitOverridesC3(loops) {
+    /* QA38/QA39 (audit F4/F2): remap overrides by node-set signature so
+     * indices that shift when a loop is deleted keep their values, and
+     * prune circuits that no longer exist. Signature matching runs
+     * FIRST (QA39: an index-first pass copied a deleted Loop 1's
+     * overrides onto the surviving loop that shifted into index 0);
+     * the index fallback applies only to indices never recorded. */
     var remappedC3 = Object.create(null), newSigsC3 = Object.create(null);
+    loops.forEach(function (cs) { newSigsC3[cs.index] = (cs.nodes || []).slice().sort().join('|'); });
     loops.forEach(function (cs) {
-      var sigC3 = (cs.nodes || []).slice().sort().join('|');
-      newSigsC3[cs.index] = sigC3;
-      if (circuitOverridesC3[cs.index] && remappedC3[cs.index] == null) remappedC3[cs.index] = circuitOverridesC3[cs.index];
-    });
-    loops.forEach(function (cs) {
-      if (remappedC3[cs.index] != null) return;
       var sigC3 = newSigsC3[cs.index];
       Object.keys(lastCircuitSigsC3).forEach(function (oldIdx) {
         if (lastCircuitSigsC3[oldIdx] === sigC3 && circuitOverridesC3[oldIdx] && remappedC3[cs.index] == null) remappedC3[cs.index] = circuitOverridesC3[oldIdx];
       });
     });
+    loops.forEach(function (cs) {
+      if (remappedC3[cs.index] != null) return;
+      if (lastCircuitSigsC3[cs.index] == null && circuitOverridesC3[cs.index]) remappedC3[cs.index] = circuitOverridesC3[cs.index];
+    });
     circuitOverridesC3 = remappedC3;
     lastCircuitSigsC3 = newSigsC3;
+  }
+  function refreshCircuitPickerC3(summaries, items, elements) {
+    var loops = pickerLoopsC3(summaries, items, elements);
+    remapCircuitOverridesC3(loops);
     lastSummariesC3 = loops;
     ensureCircuitScenariosC3(loops.map(function (cs) { return cs.index; }));
     var sel = $('sim-circuit');
@@ -609,6 +614,7 @@
       return { uid: el.uid, symbolId: el.symbolId, symbolName: sym ? sym.name : '', engType: el.engType,
         eng: el.eng, tag: el.tag, label: el.label };
     });
+    remapCircuitOverridesC3(pickerLoopsC3(null, items, simElements)); /* QA39: remap BEFORE the solve so a deletion this turn already carries the surviving circuits' own overrides */
     var system = window.PID_SIM.computeSystem(items, simElements, {
       fluidId: scenarioString('fluidId', $('sim-fluid').value),
       /* Slice 4: the temp/flow sliders are display-valued, so
@@ -699,7 +705,7 @@
         var fl = cs.pumps && cs.pumps.length ? cs.pumps.map(function (u) {
           return Number.isFinite(cs.pumpFlows[u]) ? u + ' ' + dsp(cs.pumpFlows[u], 'm³/h', 2) : u + ' —';
         }).join(', ') : ('no pump' + (cs.flowM3h != null ? ' · stated ' + dsp(cs.flowM3h, 'm³/h', 2) : '')); /* C3: pump-less stated-flow display */
-        var fluidLbl = cs.fluidId + (cs.glycolVolPct != null && cs.fluidId !== 'water' ? ' ' + simFmt(cs.glycolVolPct, 0) + '%' : '') + /* QA26/QA27: explicit 0% glycol renders (0 is falsy); a % on plain water is noise */
+        var fluidLbl = cs.fluidId + ((cs.fluidId === 'ethylene-glycol' || cs.fluidId === 'propylene-glycol') && cs.glycolVolPct != null ? ' ' + simFmt(cs.glycolVolPct, 0) + '%' : '') + /* QA26/QA27 + QA39: explicit 0% renders on glycol fluids; never a % badge on water/refrigerants */
           (cs.temperatureC != null ? ' ' + fmtScenarioVal(toDisplayValue(cs.temperatureC, '°C')) + ' ' + dispUnitFor('°C') : ''); /* QA28: temperature in active display units, like the main readout */
         return 'Loop ' + (cs.index != null ? cs.index + 1 : csi + 1) + ' (' + fluidLbl + '): ' + fl + ' · ΣΔp ' + dsp(((cs.pipeDpPa || 0) + (cs.componentDpPa || 0)) / 1000, 'kPa', 1) + ' · ' + cs.boundary; /* QA27 index + C3 per-loop totals from circuitSummaries */
       }).join(' | ');
@@ -779,7 +785,7 @@
   var SCENARIO_WIDGETS = {
     fluidId: { widget: 'sim-fluid' },
     temperatureC: { widget: 'sim-temp', output: 'sim-temp-out', unit: '°C',
-      ranges: { metric: { min: 0, max: 90, step: 1 }, imperial: { min: 32, max: 194, step: 1 } },
+      ranges: { metric: { min: -50, max: 100, step: 1 }, imperial: { min: -58, max: 212, step: 1 } }, /* QA39 (audit F4): widget domain matches index.html (-50..100 °C = -58..212 °F) so sub-zero loops are enterable in both systems */
       format: function (v) { return fmtScenarioVal(v) + ' ' + dispUnitFor('°C'); } },
     glycolVolPct: { widget: 'sim-glycol', output: 'sim-glycol-out', unit: 'vol%',
       format: function (v) { return fmtScenarioVal(v) + ' ' + dispUnitFor('vol%'); } },
@@ -899,6 +905,7 @@
         try { rrC3 = adapter.setScenarioValue('circuit.' + simScopeC2 + '.' + name, value); } catch (e) { rrC3 = null; }
         if (rrC3 && rrC3.ok === false) { /* QA38 (audit F7): registry refusal (constraints/type) restores the override — the sim never solves with a value the registry rejected */
           if (hadC3) ovC3[name] = prevC3; else delete ovC3[name];
+          loadScopeWidgetsC3(); /* QA39 (audit F3): snap the widget back to the effective value — never leave refused text on screen */
           return false;
         }
       }
@@ -912,6 +919,8 @@
           ovC3.glycolVolPct = gC3;
           if (adapter && adapter.setScenarioValue) { try { adapter.setScenarioValue('circuit.' + simScopeC2 + '.glycolVolPct', gC3); } catch (e) {} }
         }
+      } else if (name === 'fluidId' && ovC3.glycolVolPct != null && value !== 'ethylene-glycol' && value !== 'propylene-glycol') {
+        delete ovC3.glycolVolPct; /* QA39 (audit F5a): no stale glycol % rides onto water/refrigerant loops */
       }
       return true;
     }
@@ -1002,9 +1011,9 @@
           constraints: { enum: ['water', 'ethylene-glycol', 'propylene-glycol', 'brine', 'r134a', 'r410a', 'r407c', 'r404a', 'r507a', 'r32', 'r22', 'r12', 'r152a', 'r290', 'r600a', 'r717', 'r1234yf', 'r1234ze-e', 'r1233zd-e'] } },
         { name: 'temperatureC', label: 'Fluid temperature', unit: '°C',
           value: bootCanonicalSeeds.temperatureC != null ? bootCanonicalSeeds.temperatureC : toCanonicalValue(+$('sim-temp').value, '°C'),
-          constraints: { min: 0, max: 90 } },
+          constraints: { min: -50, max: 100 } }, /* QA39: align with the widget domain (sub-zero capable) */
         { name: 'glycolVolPct', label: 'Glycol concentration', unit: 'vol%', value: $('sim-glycol') ? +$('sim-glycol').value : 30,
-          constraints: { min: 0, max: 60 } },
+          constraints: { min: 0, max: 57 } }, /* QA39: align with #sim-glycol max (57 vol% ≈ 60 mass% EG limit) */
         { name: 'flowM3h', label: 'Volumetric flow', unit: 'm³/h',
           value: bootCanonicalSeeds.flowM3h != null ? bootCanonicalSeeds.flowM3h : toCanonicalValue(+$('sim-flow').value, 'm³/h'),
           constraints: { min: 0, max: 200 } },
@@ -1050,6 +1059,7 @@
           var ovE3 = circuitOverridesC3[cIdxC3] || (circuitOverridesC3[cIdxC3] = {});
           if (ovE3[cKeyC3] === cValC3) return;
           ovE3[cKeyC3] = cValC3;
+          if (cKeyC3 === 'fluidId' && cValC3 !== 'ethylene-glycol' && cValC3 !== 'propylene-glycol') delete ovE3.glycolVolPct; /* QA39: non-glycol switch drops any stale glycol override */
           if (cKeyC3 === 'fluidId' && (cValC3 === 'ethylene-glycol' || cValC3 === 'propylene-glycol') && ovE3.glycolVolPct == null) {
             var gE3 = null;
             try { gE3 = adapter.getScenarioValue('circuit.' + cIdxC3 + '.glycolVolPct', 'vol%'); } catch (e) { gE3 = null; }

@@ -181,7 +181,10 @@ registry gains per-circuit parameter groups (see §5 C3).
   headline, drawing-lifecycle resets + signature remapping,
   units/ISA scope isolation, registry-refusal restore +
   `circuit.<i>.*` subscriber folding, applicable-only routing
-  trigger, picker component fallback.
+  trigger, picker component fallback. Re-audit fixes QA39 (§128
+  P53): instance parse export revives the subscriber, pre-solve
+  signature-first remap, refusal snap-back, sub-zero domains,
+  glycol-badge scoping + adapter circuit-prop purge.
 
 ## 5. Non-goals (explicit)
 
