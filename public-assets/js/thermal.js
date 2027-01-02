@@ -60,7 +60,7 @@
     if (!dc) return { ok: false, error: label + ': air state could not be characterised (non-physical density/cp).' };
     return { ok: true, temperatureC: r.temperatureC, relativeHumidity: r.relativeHumidity,
       pressurePa: r.pressurePa, humidityRatioKgKg: r.humidityRatioKgKg, enthalpyJkg: r.enthalpyJkg,
-      densityKgM3: dc.rho, cpJkgK: dc.cp, pvPa: dc.pvPa };
+      densityKgM3: dc.rho, cpJkgK: dc.cp, pvPa: dc.pvPa, dewPointC: r.dewPointC };
   }
 
   /* roomLoads(input)
@@ -163,7 +163,55 @@
     };
   }
 
-  var api = { roomLoads: roomLoads, airDensityAndCp: airDensityAndCp, constants: {
+  /* Stage D2a — dry (sensible-only) cooling coil, ε-NTU (F24, S4).
+   * input = {
+   *   air:   { temperatureC, relativeHumidity, pressurePa?, flowM3h },  // entering air, volume at entering state
+   *   water: { temperatureC, massFlowKgS, cpJkgK },                     // entering chilled water (fluid supplied by caller)
+   *   uaWperK                                                           // coil overall conductance, W/K
+   * }
+   * Counterflow ε-NTU (A53). Water-side fluid properties are supplied by
+   * the caller, so the engine stays pure. A coil whose water inlet is
+   * below the entering-air dew point would condense: refused as wet
+   * (not modelled in D2a). Energy balance is checked between the two
+   * sides. */
+  function coilDry(input) {
+    var air, water, ua;
+    try {
+      if (!input || typeof input !== 'object') return { ok: false, error: 'coilDry needs an input object.' };
+      air = input.air; water = input.water; ua = input.uaWperK;
+      if (!air || !water) return { ok: false, error: 'coilDry needs air and water.' };
+      air = { temperatureC: air.temperatureC, relativeHumidity: air.relativeHumidity, pressurePa: air.pressurePa, flowM3h: air.flowM3h };
+      water = { temperatureC: water.temperatureC, massFlowKgS: water.massFlowKgS, cpJkgK: water.cpJkgK };
+    } catch (e) { return { ok: false, error: 'coilDry input could not be read (throwing property access).' }; }
+    if (!finite(air.flowM3h) || air.flowM3h <= 0) return { ok: false, error: 'coil air.flowM3h must be a finite number > 0 (m³/h).' };
+    if (!finite(water.massFlowKgS) || water.massFlowKgS <= 0) return { ok: false, error: 'coil water.massFlowKgS must be a finite number > 0 (kg/s).' };
+    if (!finite(water.cpJkgK) || water.cpJkgK <= 0) return { ok: false, error: 'coil water.cpJkgK must be a finite number > 0 (J/(kg·K)).' };
+    if (!finite(water.temperatureC)) return { ok: false, error: 'coil water.temperatureC must be a finite number (°C).' };
+    if (!finite(ua) || ua <= 0) return { ok: false, error: 'coil uaWperK must be a finite number > 0 (W/K).' };
+    var P = air.pressurePa != null ? air.pressurePa : DEFAULT_P;
+    var A = evalAir('coil entering air', { temperatureC: air.temperatureC, relativeHumidity: air.relativeHumidity, pressurePa: P });
+    if (!A.ok) return A;
+    if (!(water.temperatureC < A.temperatureC)) return { ok: false, error: 'coil has no cooling driving force: water inlet ' + water.temperatureC + ' °C is not below entering air ' + A.temperatureC + ' °C.' };
+    if (water.temperatureC < A.dewPointC) return { ok: false, error: 'wet coil refused (not modelled in D2a): water inlet ' + water.temperatureC + ' °C is below the entering-air dew point ' + A.dewPointC.toFixed(2) + ' °C, so the coil would condense; the latent/wet model is a later slice.' };
+    var ma = air.flowM3h / 3600 * A.densityKgM3 / (1 + A.humidityRatioKgKg);   // kg_da/s
+    var Ca = ma * A.cpJkgK;                                                    // W/K, air side
+    var Cw = water.massFlowKgS * water.cpJkgK;                                 // W/K, water side
+    var Cmin = Math.min(Ca, Cw), Cmax = Math.max(Ca, Cw);
+    var Cr = Cmin / Cmax, NTU = ua / Cmin;
+    var eps = Cr < 1 ? (1 - Math.exp(-NTU * (1 - Cr))) / (1 - Cr * Math.exp(-NTU * (1 - Cr))) : NTU / (1 + NTU);
+    var Q = eps * Cmin * (A.temperatureC - water.temperatureC);                // W, sensible, cooling positive
+    var airOut = A.temperatureC - Q / Ca, waterOut = water.temperatureC + Q / Cw;
+    var qAir = ma * A.cpJkgK * (A.temperatureC - airOut), qWater = water.massFlowKgS * water.cpJkgK * (waterOut - water.temperatureC);
+    return { ok: true,
+      air: { inletC: A.temperatureC, outletC: airOut, humidityRatioKgKg: A.humidityRatioKgKg, massFlowKgS: ma, dewPointInC: A.dewPointC },
+      water: { inletC: water.temperatureC, outletC: waterOut, massFlowKgS: water.massFlowKgS },
+      dutyW: Q, sensibleDutyW: Q, latentDutyW: 0,
+      effectiveness: eps, ntu: NTU, capacityRatio: Cr, Cmin: Cmin, Cmax: Cmax,
+      energyBalanceResidualW: qAir - qWater,
+      model: 'dry-coil ε-NTU counterflow (A53)' };
+  }
+
+  var api = { roomLoads: roomLoads, coilDry: coilDry, airDensityAndCp: airDensityAndCp, constants: {
     R_DA: R_DA, R_V: R_V, EPS: EPS, CP_DA: CP_DA, CP_V: CP_V } };
   global.PID_THERMAL = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -1319,3 +1319,30 @@ required supply airflow (F23).
   derived from occupancy, lighting or equipment schedules. No envelope or
   solar model and no code-compliance check (ASHRAE 55/62.1). Infiltration
   is not modelled as a separate term.
+
+## A53. Stage D2a dry cooling coil — counterflow ε-NTU, dry-coil validity (2027-01-02)
+
+Stage D2a (`STAGE-D-SCOPE.md` §4, decision S4 = NTU–effectiveness, confirmed
+2027-01-02) adds the dry (sensible-only) cooling coil (F24).
+
+- **Geometry.** Counterflow ε-NTU is used as the coil model. This is an
+  assumption: a finned cross-flow coil has a different ε. It is stated here,
+  not silently substituted. Cross-flow geometry is a later slice.
+- **Conductance.** UA is a user input (W/K). No correlation for UA from
+  geometry is assumed.
+- **Water side.** Water density and cp are supplied by the caller (from the
+  fluid layer, or explicitly). The coil engine does not read a water table.
+  The golden uses cp = 4190 J/(kg·K) explicitly.
+- **Dry-coil validity (VERIFY).** A coil is dry when the water inlet is at or
+  above the entering-air dew point. Under this approximation the coldest
+  surface sits near the water inlet and is treated as the water inlet
+  temperature. Below that, the coil would condense and is refused as a wet
+  coil. This is approximate, and it means most chilled-water coils (7 °C
+  water against room-air dew points above 7 °C) are refused by D2a. Wet and
+  latent coil behaviour is the D2b decision.
+- **Humidity.** In a dry coil the humidity ratio passes through unchanged.
+  The latent duty is zero by construction, and the sensible duty is the
+  total duty.
+- **Honesty.** Invalid geometry, flows and states refuse explicitly. A coil
+  with no cooling driving force refuses. The energy balance is reported as a
+  residual rather than assumed.

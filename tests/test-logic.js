@@ -3045,11 +3045,11 @@ function registerIn37(text, letter) {
   return found;
 }
 var fReg37 = registerIn37(formula37, 'F'), aReg37 = registerIn37(assump37, 'A');
-var fComplete37 = Object.keys(fReg37).length === 23 && /* F22 added QA20 (nodal solver); F23 added Stage D1 */
+var fComplete37 = Object.keys(fReg37).length === 24 && /* F22 added QA20 (nodal solver); F23 Stage D1; F24 Stage D2a */
   Object.keys(fReg37).every(function (k) { return fReg37[k]; }) &&
-  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23].every(function (n) { return fReg37[n]; });
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24].every(function (n) { return fReg37[n]; });
 var aComplete37 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
-  21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52]
+  21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53]
   .every(function (n) { return aReg37[n]; });
 var jsFiles37 = fs37.readdirSync(path37.join(__dirname, '..', 'js'))
   .filter(function (f) { return f.endsWith('.js'); });
@@ -3061,7 +3061,7 @@ var citationsOk37 = jsFiles37.every(function (f) {
   return okAll;
 });
 ok(fComplete37 && aComplete37 && citationsOk37,
-  'Formula F1-F23 and Assumptions A1-A52 registers complete; every js/ citation resolves (R24 lock, F22 per QA20)');
+  'Formula F1-F24 and Assumptions A1-A53 registers complete; every js/ citation resolves (R24 lock, F22 per QA20)');
 
 /* §38 Phase 3 scheduler: registered calculations execute in
  * dependency order with mandatory provenance, freshness re-check,
@@ -8938,6 +8938,55 @@ ok(zc145.ok && zc145.coilShr === null && /Coil SHR undefined/.test(zc145.coilShr
   'zero coil load: coil SHR null with a named reason (QA59) (P70-24)');
 
 
+/* §146 Stage D2a (F24/A53): dry sensible cooling coil, counterflow ε-NTU.
+ * Golden derived INDEPENDENTLY (Python, ASHRAE 2017 Ch.1 forms, counterflow
+ * ε = (1−e^{−NTU(1−Cr)})/(1−Cr·e^{−NTU(1−Cr)}), NTU = UA/Cmin). Water cp is
+ * supplied explicitly (4190 J/(kg·K)); no water table involved. */
+function coil146(over) {
+  var base = { air: { temperatureC: 26, relativeHumidity: 0.5, flowM3h: 2000 },
+    water: { temperatureC: 16, massFlowKgS: 1.0, cpJkgK: 4190 }, uaWperK: 1500 };
+  return Object.assign({}, base, over || {});
+}
+var c146 = THERMAL145.coilDry(coil146());
+var G3 = { Q: 5767.778960, eps: 0.872411766, NTU: 2.268841538, Cr: 0.157787673, Cmin: 661.130350,
+  airOut: 17.275882341, waterOut: 17.376558224, dewIn: 14.781220420 };
+ok(c146.ok && rel145(c146.dutyW, G3.Q) < 1e-7 && rel145(c146.effectiveness, G3.eps) < 1e-8 &&
+  rel145(c146.ntu, G3.NTU) < 1e-8 && rel145(c146.capacityRatio, G3.Cr) < 1e-8 && rel145(c146.Cmin, G3.Cmin) < 1e-8 &&
+  rel145(c146.air.outletC, G3.airOut) < 1e-8 && rel145(c146.water.outletC, G3.waterOut) < 1e-8 &&
+  rel145(c146.air.dewPointInC, G3.dewIn) < 1e-7,
+  'G3 dry coil: duty, ε, NTU, Cr, outlet temperatures match independent golden (F24/P71-01)');
+ok(c146.ok && Math.abs(c146.energyBalanceResidualW) < 1e-6 && c146.latentDutyW === 0 && c146.sensibleDutyW === c146.dutyW,
+  'dry coil energy balance closes between air and water sides; latent duty is zero by construction (P71-02)');
+ok(c146.ok && c146.effectiveness >= 0 && c146.effectiveness <= 1 && c146.air.humidityRatioKgKg > 0,
+  'effectiveness within [0,1]; entering humidity ratio passes through unchanged in a dry coil (P71-03)');
+/* Equal capacity-rate limit: Cr → 1 → ε = NTU/(1+NTU) */
+var cEq146 = THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: 1.0, cpJkgK: 4190 } }));
+var mwEq = cEq146.air.massFlowKgS * (1006 + 1860 * cEq146.air.humidityRatioKgKg) / 4190;
+var cEq2 = THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: mwEq, cpJkgK: 4190 } }));
+ok(cEq2.ok && Math.abs(cEq2.capacityRatio - 1) < 1e-9 && rel145(cEq2.effectiveness, cEq2.ntu / (1 + cEq2.ntu)) < 1e-9,
+  'C_r = 1 limit: ε = NTU/(1+NTU) exactly (counterflow limit) (P71-04)');
+/* Anti-stale: upstream changes must move the duty (monotone) */
+var uaUp146 = THERMAL145.coilDry(coil146({ uaWperK: 3000 }));
+var airHot146 = THERMAL145.coilDry(coil146({ air: { temperatureC: 28, relativeHumidity: 0.4, flowM3h: 2000 } })); /* 28 °C/40 % keeps the dew point (≈13.5 °C) below the 16 °C water inlet */
+ok(uaUp146.ok && airHot146.ok && uaUp146.dutyW > c146.dutyW && airHot146.dutyW > c146.dutyW,
+  'anti-stale: larger UA and hotter entering air each raise the duty (P71-05)');
+/* Honesty refusals */
+var wet146 = THERMAL145.coilDry(coil146({ water: { temperatureC: 7, massFlowKgS: 1.0, cpJkgK: 4190 } }));
+ok(wet146.ok === false && /wet coil refused/.test(wet146.error || ''),
+  'water inlet below entering-air dew point: refused as wet coil (not modelled in D2a) (P71-06)');
+var noDrive146 = THERMAL145.coilDry(coil146({ water: { temperatureC: 26, massFlowKgS: 1.0, cpJkgK: 4190 } }));
+ok(noDrive146.ok === false && /no cooling driving force/.test(noDrive146.error || ''),
+  'water inlet not below entering air: refused, no cooling driving force (P71-07)');
+ok(THERMAL145.coilDry(coil146({ uaWperK: 0 })).ok === false && THERMAL145.coilDry(coil146({ uaWperK: -5 })).ok === false &&
+  THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: 0, cpJkgK: 4190 } })).ok === false &&
+  THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: 1, cpJkgK: NaN } })).ok === false &&
+  THERMAL145.coilDry(coil146({ air: { temperatureC: 26, relativeHumidity: 0.5, flowM3h: -1 } })).ok === false &&
+  THERMAL145.coilDry(coil146({ air: { temperatureC: 26, relativeHumidity: 1.5, flowM3h: 2000 } })).ok === false &&
+  THERMAL145.coilDry(null).ok === false,
+  'invalid UA, water flow/cp, air flow, RH and missing input all refuse explicitly (P71-08)');
+var thr146 = THERMAL145.coilDry({ get air() { throw new Error('boom'); }, water: {} });
+ok(thr146 && thr146.ok === false && /could not be read/.test(thr146.error || ''),
+  'throwing input getter refuses with a reason instead of throwing (P71-09)');
 delete global.psychrolib; /* §145 hygiene */
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

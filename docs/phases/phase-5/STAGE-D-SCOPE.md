@@ -1,8 +1,8 @@
 # Stage D scope — thermal / energy-balance modules + room design conditions (2027-01-02)
 
 **Status: SCOPED 2027-01-02; decisions S1–S6 CONFIRMED (all recommended
-options). D1 landed (engine only — `js/thermal.js`, F23/A52, §145 P70-01…13).
-D2–D5 not started.**
+options). D1 landed (engine only — `js/thermal.js`, F23/A52, §145 P70-01…28; merged PR #58).
+D2a dry coil landed (engine only, F24/A53, §146 P71-01…09). D2b wet/latent coil and D3–D5 not started.**
 This document defines the slice; the scoping commit carried no code. Roadmap context: Stages A–C are landed (Stage C closed by C3,
 §126 P51 and the QA38–QA56 follow-ups). Stage D is the thermal stage
 that Stage C deliberately stopped short of (`STAGE-C-SCOPE.md` §5, §7:

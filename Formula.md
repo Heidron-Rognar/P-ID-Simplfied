@@ -837,6 +837,53 @@ locks §145 in `tests/test-logic.js`.
 
 ---
 
+## F24. Dry (sensible-only) cooling coil, ε-NTU (`PID_THERMAL.coilDry`, Stage D2a) — Implemented
+
+Counterflow ε-NTU model (A53) for the air side and the chilled-water side.
+Fluid properties for the water side are supplied by the caller.
+
+Air side: mass flow from the entering volume flow, at the entering state,
+$\dot m_a = \dot V_a/3600\cdot\rho_a/(1+W_a)$, with humid heat capacity
+$C_a = \dot m_a\,c_{p,h}$ (F23 basis). Water side: $C_w = \dot m_w\,c_{p,w}$.
+
+$$C_{min}=\min(C_a,C_w),\quad C_{max}=\max(C_a,C_w),\quad C_r=\frac{C_{min}}{C_{max}},\quad NTU=\frac{UA}{C_{min}}$$
+
+$$\varepsilon = \begin{cases}\dfrac{1-e^{-NTU(1-C_r)}}{1-C_r\,e^{-NTU(1-C_r)}} & C_r<1\\[2ex] \dfrac{NTU}{1+NTU} & C_r=1\end{cases}$$
+
+Sensible duty (cooling positive):
+
+$$Q = \varepsilon\,C_{min}\,(T_{a,in}-T_{w,in})$$
+
+Outlet temperatures: $T_{a,out} = T_{a,in} - Q/C_a$, $T_{w,out} = T_{w,in} + Q/C_w$.
+The energy balance is checked between the two sides (residual reported).
+The humidity ratio is unchanged (dry coil).
+
+**Dry-coil validity (A53).** The coil is treated as dry if the water inlet
+temperature is at or above the entering-air dew point. Otherwise it would
+condense and is refused as a wet coil (latent and wet-coil model not in
+D2a). This is an approximation: the coldest surface sits near the water
+inlet, so the water-inlet criterion is the governing check.
+
+**Golden (independent, Python, ASHRAE 2017 Ch.1 forms):** entering air 26 °C
+at 50 % RH, 2000 m³/h; water 16 °C at 1.0 kg/s, cp 4190 J/(kg·K); UA 1500 W/K.
+$\dot m_a=0.64468$ kg/s, $C_a=661.13$ W/K, $C_r=0.15779$, NTU = 2.26884,
+ε = 0.872412, Q = 5767.78 W, air out 17.2759 °C, water out 17.3766 °C,
+entering-air dew point 14.781 °C (dry). Locked to 1e-7 to 1e-8 relative
+(§146 P71-01); energy balance residual < 1e-6 W (P71-02).
+
+**Refusals:** missing air/water; throwing getters; non-positive air flow,
+water flow or water cp; non-finite water temperature; non-positive UA;
+invalid air RH; water inlet not below entering air (no cooling driving force);
+water inlet below the entering-air dew point (wet coil, not modelled in D2a).
+
+Not in F24 (later slices): wet and latent coil model (D2b, needs a decision),
+cross-flow geometry, glycol water side, coil capacity rating, and room/port UI
+(D5).
+
+Implementation: `js/thermal.js` (`coilDry`); locks §146 in `tests/test-logic.js`.
+
+---
+
 *Update rule: any change to calculation code must add/revise the matching
 F-entry here (and the matching A-entry in `Assumptions.md`) in the same
 commit. See `AGENTS.md` §4.*
