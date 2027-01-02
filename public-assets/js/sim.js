@@ -1767,10 +1767,23 @@
           walkCandidate48(function (bb48, bi48) { var sf48 = seedFlow48(bb48); return sf48 == null ? bq0[bi48] : clampFlowToDomain48(bb48, ctx, sf48); }),
           flatH48];
         function attemptNewton48(H0_48) {
+          /* QA49 (Ultra QA HIGH-1): branch.lastQ is shared mutable state —
+           * accepted steps commit it (QA20-03 warm-start seeds), and
+           * netSolveBranchFlow's root preference flips on its sign. A
+           * FAILED attempt that drove a pump branch negative therefore
+           * poisoned every later attempt and bisect48() (whose residual
+           * jumped across the reverse-root discontinuity and locked
+           * onto it). Snapshot on entry; restore on every failure exit
+           * so attempts are isolated. */
+          var snapQ48 = normalBranches.map(function (b) { return b.lastQ; });
+          function fail48() {
+            normalBranches.forEach(function (b, bi) { b.lastQ = snapQ48[bi]; });
+            return null;
+          }
           var HA48 = Object.create(null);
           junctions.forEach(function (j) { HA48[j] = H0_48[j] || 0; });
           var curA48 = residuals(HA48, true);
-          if (!curA48.ok) return null;
+          if (!curA48.ok) return fail48();
           for (var itA48 = 0; itA48 < 100; itA48++) {
             var curMaxA48 = maxAbs(curA48.r);
             if (curMaxA48 <= tol) return { H: HA48, bq: curA48.bq };
@@ -1791,7 +1804,7 @@
               if (ivA48 != null) { JA48[ivA48][ivA48] += gpA48; if (iuA48 != null) JA48[ivA48][iuA48] -= gpA48; }
             }
             var stepA48 = netSolveLinear(JA48, curA48.r.map(function (v) { return -v; }));
-            if (!stepA48) return null;
+            if (!stepA48) return fail48();
             var lambdaA48 = 1, acceptedA48 = false;
             for (var lsA48 = 0; lsA48 <= 30; lsA48++) {
               var HnA48 = Object.create(null);
@@ -1805,9 +1818,9 @@
               }
               lambdaA48 /= 2;
             }
-            if (!acceptedA48) return null;
+            if (!acceptedA48) return fail48();
           }
-          return maxAbs(curA48.r) <= tol ? { H: HA48, bq: curA48.bq } : null;
+          return maxAbs(curA48.r) <= tol ? { H: HA48, bq: curA48.bq } : fail48();
         }
         function bisect48() {
           var u48 = unknowns[0];
@@ -1852,7 +1865,12 @@
             if (rm48 === 0) { lo48 = hi48 = mid48; break; }
             if (!Number.isFinite(rm48)) { hi48 = mid48; continue; }
             if (rLo48 * rm48 <= 0) hi48 = mid48; else { lo48 = mid48; rLo48 = rm48; }
-            if (hi48 - lo48 <= 1e-7 * Math.max(1, Math.abs(mid48))) break;
+            /* QA49: stop on residual size, not just width — dR/dH can be
+             * steep enough that a 1e-7-relative width still leaves the
+             * residual above the acceptance threshold (minQ=5 parallel
+             * depicted stalled at r=-2.7e-6 vs a 2e-6 gate). */
+            if (Math.abs(rm48) <= 1e-11 * Math.max(1, scaleHint)) { lo48 = hi48 = mid48; break; }
+            if (hi48 - lo48 <= 1e-10 * Math.max(1, Math.abs(mid48))) break;
           }
           var Hf48 = Object.create(null);
           junctions.forEach(function (j) { Hf48[j] = flatH48[j]; });
@@ -1877,7 +1895,15 @@
           if (att48 && att48.budget) { compErr = budgetMsg20; return; }
           if (att48) solved48 = att48;
         }
-        if (!solved48 && unknowns.length === 1 && ctx.evals <= 600000) solved48 = bisect48();
+        /* QA49 (HIGH-1): bisect scans residuals at many heads — branch
+         * root preference must stay pumpPref-consistent across the whole
+         * scan (a stale negative lastQ flips selection to the reverse
+         * root mid-scan and the residual jumps discontinuously). Reset
+         * to the domain-clamped warm-start flows first. */
+        if (!solved48 && unknowns.length === 1 && ctx.evals <= 600000) {
+          normalBranches.forEach(function (b, bi) { b.lastQ = clampFlowToDomain48(b, ctx, bq0[bi]); });
+          solved48 = bisect48();
+        }
         if (!solved48) {
           if (ctx.evals > 600000) { compErr = budgetMsg20; return; }
           var diag20 = null;
@@ -2371,17 +2397,31 @@
      * circuitSummaries/pipe.flowM3h/headline stale. Multi-circuit or
      * unequal parallel pump flows stay null (per-pump flows ride
      * pumpFlows / summaries; the app renders those, never 0). */
-    var opCommonFlow47 = null;
+    /* QA49 (Ultra QA HIGH-2): equal pump flows collapse to a scalar
+     * operating flow ONLY for SERIES pumps — pumps sharing one branch
+     * (interiorDetail branch identity). Identical parallel pumps carry
+     * equal branch flows that are not the system total; collapsing
+     * them reported half the real flow as flowM3h/totalFlowM3h/
+     * headline. Parallel case: scalar stays null (per-pump flows ride
+     * pumpFlows), totalFlowM3h is the pump-flow sum. */
+    function sameBranch49(list49) {
+      if (!list49.length) return false;
+      var b0_49 = interiorDetail[list49[0]] && interiorDetail[list49[0]].branch;
+      return !!b0_49 && list49.every(function (u49) { var d49 = interiorDetail[u49]; return d49 && d49.branch === b0_49; });
+    }
+    var opCommonFlow47 = null, opTotalFlow49 = null;
     if (opPumps.length && circuits.length === 1) {
       var f0_47 = pumpFlowsW[opPumps[0]];
-      if (opPumps.every(function (u47) { return Math.abs((pumpFlowsW[u47] || NaN) - f0_47) <= 1e-9 * Math.max(1, Math.abs(f0_47)); })) opCommonFlow47 = f0_47;
+      var eq47 = opPumps.every(function (u47) { return Math.abs((pumpFlowsW[u47] || NaN) - f0_47) <= 1e-9 * Math.max(1, Math.abs(f0_47)); });
+      if (eq47 && sameBranch49(opPumps)) opCommonFlow47 = f0_47;
+      opTotalFlow49 = opPumps.reduce(function (acc49, u49) { return acc49 + (pumpFlowsW[u49] || 0); }, 0);
     }
     var operatingPoint = {
       solved: opPumps.length > 0, topology: 'network', case: null,
       pumps: opPumps.slice(), pumpUid: opPumps.join(', '), pumpFlows: pumpFlowsW,
       source: opPumps.length ? 'network' : null,
       flowM3h: opCommonFlow47,
-      totalFlowM3h: opCommonFlow47,
+      totalFlowM3h: opCommonFlow47 != null ? opCommonFlow47 : opTotalFlow49,
       branchFlowsM3h: null,
       headM: headMOk ? loopSgn * pumpRiseTotal / loopRhoG51 : null,
       systemHeadM: headMOk ? (totalDp + compDpTotal) / loopRhoG51 : null,
@@ -2405,7 +2445,7 @@
       var rhoS = rec.props ? rec.props.densityKgM3 : props.densityKgM3;
       var loopOkS = !!loopBrS && !hasPDS;
       return { index: cci, nodes: cc.nodes, pumps: pumpsC, pumpFlows: pfC,
-        flowM3h: (pumpsC.length >= 1 && pumpsC.every(function (u47) { return pumpFlowsW[u47] != null && Math.abs(pumpFlowsW[u47] - pumpFlowsW[pumpsC[0]]) <= 1e-9 * Math.max(1, Math.abs(pumpFlowsW[pumpsC[0]])); }) ? pumpFlowsW[pumpsC[0]]
+        flowM3h: (pumpsC.length >= 1 && sameBranch49(pumpsC) && pumpsC.every(function (u47) { return pumpFlowsW[u47] != null && Math.abs(pumpFlowsW[u47] - pumpFlowsW[pumpsC[0]]) <= 1e-9 * Math.max(1, Math.abs(pumpFlowsW[pumpsC[0]])); }) ? pumpFlowsW[pumpsC[0]] /* QA49 HIGH-2: same-branch (series) only — parallel equal flows stay null */
           : (cc.boundary === 'stated-flow' && rec.params && Number.isFinite(+rec.params.flowM3h) && +rec.params.flowM3h > 0 ? +rec.params.flowM3h : null)), /* QA37 pump-less stated-flow display; QA47: series pumps share one common flow */
         boundary: cc.boundary || null,
         /* QA37: named boundary nodes — Stage D coupling-port stub (no duty

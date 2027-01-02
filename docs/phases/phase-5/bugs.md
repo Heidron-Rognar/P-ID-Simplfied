@@ -1021,6 +1021,30 @@ filed here — they are the calculation layer Phase 5 builds on.)
   the operating-point segment carry the information.
 - Test locks: §136 P61-01..08, DOM headline check (28 checks).
 
+### QA49 — Ultra QA round-5 fixes (2 HIGH, 1 LOW note)
+- HIGH-1: failed attemptNewton48 candidates committed negative
+  branch.lastQ values onto shared branches; netSolveBranchFlow's
+  root preference flipped on the sign, so bisect48()'s residual
+  jumped across the reverse-root discontinuity and bisected onto
+  it — equal parallel depicted pumps failed for minQ 5/8/9/10
+  while legacy solved. Fix: snapshot/restore lastQ per Newton
+  attempt (failures fully isolated), pumpPref-consistent lastQ
+  reset before bisect48(), and a residual-based bisection stop
+  (width-only stopping stalled above the acceptance gate).
+- HIGH-2: opCommonFlow47 collapsed equal pump flows to a scalar
+  operating flow without distinguishing series from parallel —
+  identical parallel pumps reported one branch flow (half the
+  real total) as operatingPoint.flowM3h/totalFlowM3h, circuit
+  summary flow and headline. Fix: scalar collapse only for
+  same-branch (series) pumps via interiorDetail branch identity;
+  parallel totals are pump-flow sums with null scalar (per-pump
+  flows ride pumpFlows).
+- LOW (note, no code change): totals.pumpRisePa sums all pumps
+  (2 x 188 = 376 kPa on the parallel fixture) beside net — ;
+  consistent with totals.pipeDpPa summing all pipes — verified
+  honest pairing, left as-is.
+- Test locks: §137 P62-01..04. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

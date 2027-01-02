@@ -213,6 +213,12 @@ registry gains per-circuit parameter groups (see §5 C3).
   parallel and series depicted networks and parallel-parametric
   trunks solve nodally; pure-ring datum stores its downstream
   face; multi-loop headline omits the null-scalar token.
+  QA49 (§137 P62, Ultra QA round 5): Newton attempts isolated
+  (branch.lastQ snapshot/restore + pumpPref-consistent bisect
+  reset + residual-based bisection stop) — equal parallel
+  depicted pumps solve across the minQ sweep; scalar operating
+  flow collapses only for same-branch series pumps (parallel
+  totals are pump-flow sums, scalar null).
 
 ## 5. Non-goals (explicit)
 
