@@ -659,11 +659,12 @@ defaultDiameterMm); geometry scale stays drawing-global. Results
 carry `circuitSummaries` (per-circuit pumps, flows, fluid, boundary
 kind). `computeSystem` routes multi-circuit drawings to the nodal
 solver in both modes (D1/D2); single-circuit patterns remain
-bit-identical legacy (D5).
+bit-identical legacy (D5). Reported pump rises/powers in
+`computeNetwork` use each circuit's own density (QA26).
 
 Implementation: `js/sim.js` (`computeNetwork`, `netBranchLaw`,
 `netSolveBranchFlow`, `netIllinois`, `netBranchDeriv`); D5 shim
-routing in `computeSystem`; locks §97–§113 in `tests/test-logic.js`.
+routing in `computeSystem`; locks §97–§115 in `tests/test-logic.js`.
 
 ---
 

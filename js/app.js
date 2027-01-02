@@ -524,7 +524,7 @@
         var fl = cs.pumps && cs.pumps.length ? cs.pumps.map(function (u) {
           return Number.isFinite(cs.pumpFlows[u]) ? u + ' ' + dsp(cs.pumpFlows[u], 'm³/h', 2) : u + ' —';
         }).join(', ') : 'no pump';
-        var fluidLbl = cs.fluidId + (cs.glycolVolPct ? ' ' + simFmt(cs.glycolVolPct, 0) + '%' : '') +
+        var fluidLbl = cs.fluidId + (cs.glycolVolPct != null ? ' ' + simFmt(cs.glycolVolPct, 0) + '%' : '') + /* QA26: explicit 0% glycol must render (0 is falsy) */
           (cs.temperatureC != null ? ' ' + simFmt(cs.temperatureC, 0) + '°C' : '');
         return 'Loop ' + (csi + 1) + ' (' + fluidLbl + '): ' + fl;
       }).join(' | ');

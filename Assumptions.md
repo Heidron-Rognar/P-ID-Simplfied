@@ -1196,4 +1196,8 @@ editing UI arrives in Stage C3). Geometry scale
 (`scaleMmPerUnit`, hence pipe lengths) remains drawing-global. A
 per-circuit `fluidId` override away from the drawing fluid clears
 any inherited glycol concentration. Unpiped spare elements are not
-circuits and never affect routing or readouts.
+circuits and never affect routing or readouts. On a
+single-circuit drawing, `computeSystem`'s D5 legacy path does not
+apply `params.circuits` (it warns); `computeNetwork` applies
+circuit 0's override. Pump rises/powers reported by
+`computeNetwork` use each circuit's own density.

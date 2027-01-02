@@ -1147,7 +1147,11 @@
       var raw = params.circuits;
       if (!raw || typeof raw !== 'object') return;
       if (Array.isArray(raw)) raw.forEach(function (o, i) { if (o && typeof o === 'object') circOverridesC2[i] = o; });
-      else Object.keys(raw).forEach(function (k) { var nn = parseInt(k, 10); if (Number.isFinite(nn) && String(nn) === k && raw[k] && typeof raw[k] === 'object') circOverridesC2[nn] = raw[k]; });
+      else Object.keys(raw).forEach(function (k) {
+        var nn = parseInt(k, 10);
+        if (Number.isFinite(nn) && String(nn) === k && raw[k] && typeof raw[k] === 'object') circOverridesC2[nn] = raw[k];
+        else warnings.push('params.circuits[' + k + '] ignored — circuit keys must be integers naming an override object (QA26: non-integer keys and non-object entries are never silently dropped).');
+      });
     })();
     Object.keys(circOverridesC2).forEach(function (k) {
       if (+k < 0 || +k >= bg.components.length) warnings.push('params.circuits[' + k + '] ignored — drawing has ' + bg.components.length + ' circuit(s).');
@@ -1870,6 +1874,8 @@
           ' connection (' + e.id + ') — head-to-head plumbing: the downstream pump is reversed and its rise subtracts (signed); the pumps fight, they do not add heads. Check the pump orientation.');
       }
     });
+    var circuitIdxByUidC2 = Object.create(null);
+    circuits.forEach(function (cc2, cci2) { cc2.nodes.forEach(function (n2) { if (circuitIdxByUidC2[n2] == null) circuitIdxByUidC2[n2] = cci2; }); });
     var components = [], compDpTotal = 0, pumpRiseTotal = 0, hasPD = false;
     var pumpUidsW = [], pumpFlowsW = Object.create(null);
     els.forEach(function (el) {
@@ -1908,8 +1914,15 @@
       if (isPumpResolved(res) || !de.ev) {
         var velHere = de.velSi != null && de.velSi >= 0 && detRec.branch.statics[de.velSi]
           ? velByIndexR[detRec.branch.statics[de.velSi].itemIndex] : null;
+        /* QA26: reported pump rise/power must use the pump's OWN circuit
+         * density — the drawing-global props density under/over-reports
+         * Δp = ρgH and shaft power whenever a circuit override changes
+         * the fluid (flows were always solved per-circuit correctly). */
+        var cciRep = circuitIdxByUidC2[el.uid];
+        var rhoRep = cciRep != null && circuitRecords[cciRep] && circuitRecords[cciRep].props
+          ? circuitRecords[cciRep].props.densityKgM3 : props.densityKgM3;
         var ev = EQUIP.evaluateComponent(res.type.id, res.values, {
-          flowM3h: aQ2, densityKgM3: props.densityKgM3,
+          flowM3h: aQ2, densityKgM3: rhoRep,
           velocityMps: velHere });
         Object.keys(ev).forEach(function (k) { entry[k] = ev[k]; });
         if (ev.skipped) warnings.push(el.uid + ' (' + res.type.id + '): ' + ev.skipReason + '.');
@@ -2087,6 +2100,15 @@
     /* Only components with pipes (≥2 nodes) count as circuits for routing — unpiped spares never trigger phantom loops (A51). */
     var multiCircuitC2 = buildNetworkGraph(items, elements).components.filter(function (c) { return c.length >= 2; }).length > 1;
     var multiNetWarnC2 = null;
+    /* QA26: a single-circuit drawing stays on the D5 legacy path, which
+     * does not apply params.circuits at all — say so instead of silently
+     * evaluating the drawing-global fluid/boundary (computeNetwork does
+     * apply circuit 0's override and warns on out-of-range keys). */
+    var circuitsIgnoredC2 = null;
+    if (!multiCircuitC2 && params.circuits && typeof params.circuits === 'object' &&
+        Object.keys(params.circuits).some(function (k) { return params.circuits[k] && typeof params.circuits[k] === 'object'; })) {
+      circuitsIgnoredC2 = 'params.circuits overrides are not applied on this single-circuit drawing (D5 legacy scoping) — the drawing-global fluid/boundary parameters are used; use computeNetwork or a multi-circuit drawing for per-circuit overrides (per-circuit editing UI arrives in Stage C3).';
+    }
     if (injSupplied20 || multiCircuitC2 ||
         (!params.solveOperatingPoint && topo.unsupportedReason && topo.hasBranching && !topo.kind &&
           topo.unsupportedReason.indexOf('junction element') !== 0)) {
@@ -2798,7 +2820,7 @@
     });
     var completenessIssues = (EQUIP && EQUIP.systemIssues) ? EQUIP.systemIssues(elements, items) : [];
     return { ok: true, pipe: finalRes.pipe, components: finalRes.components,
-      warnings: finalRes.warnings.concat(multiNetWarnC2 ? [multiNetWarnC2] : [], hhWarnsM, completenessIssues.map(function (i) { return i.text; })),
+      warnings: finalRes.warnings.concat(multiNetWarnC2 ? [multiNetWarnC2] : [], circuitsIgnoredC2 ? [circuitsIgnoredC2] : [], hhWarnsM, completenessIssues.map(function (i) { return i.text; })),
       systemIssues: completenessIssues,
       totals: totalsOut, operatingPoint: operatingPoint, branchFlowsM3h: branchFlowsM3h,
       flowSignsByConnection: flowSignsForTopology(topo, items) };

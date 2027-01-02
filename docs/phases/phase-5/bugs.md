@@ -604,6 +604,26 @@ filed here — they are the calculation layer Phase 5 builds on.)
 - Assumptions A51 records C2 multi-circuit semantics.
 - Test locks: §114 P39-01..07. Commit: this commit.
 
+### QA26 — Tertiary calculation audit of the C2 head (2fef4bb)
+- **Medium (fixed):** multi-circuit *reported* pump rises/powers
+  were re-evaluated at the drawing-global density, under/over-
+  reporting Δp = ρgH and shaft power by the density ratio on any
+  circuit whose fluid override differs from the global (flows,
+  pipes and passive components were already per-circuit correct;
+  per-circuit energy balance was off by −5,542 Pa on the probe).
+  Reporting now uses each element's own circuit density.
+- Bot PASS-WITH-NOTES Lows closed: array-form `params.circuits`,
+  per-circuit minorK/defaultDiameterMm refusal parity, SYS
+  multi-circuit fallback warning, non-integer circuit keys warn,
+  0% glycol readout renders, doc lock-ranges §97–§115.
+- Single-circuit `computeSystem` now warns that `params.circuits`
+  is D5-not-applied instead of silently using global parameters.
+- Verified clean: branch law per-circuit fluid swap, pipe/result
+  grouping, component (de.ev) path, calc.js Haaland/laminar blend
+  vs independent Darcy calc, EG/PG/hot-water cross-checks vs
+  single-circuit solves, stated-flow pump-less circuit.
+- Test locks: §115 P40-01..09. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports
