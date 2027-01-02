@@ -1186,3 +1186,25 @@ co-simulation is an explicit stretch goal only if justified by
 use. Breakdown prediction must never be presented as the
 simulator's raw output: predicted life = duty × named life model,
 with the model cited (Formula.md/Assumptions.md same-commit rule).
+
+## A51. Multi-circuit drawings — per-circuit fluids and boundaries (Stage C2)
+
+Each disconnected pipe component is its own circuit (D1) and is
+simulated in the same solve with its own fluid state and boundary
+(`params.circuits` overrides in `computeNetwork`; per-circuit
+editing UI arrives in Stage C3). Geometry scale
+(`scaleMmPerUnit`, hence pipe lengths) remains drawing-global. A
+per-circuit `fluidId` override away from the drawing fluid clears
+any inherited glycol concentration. Unpiped spare elements are not
+circuits and never affect routing or readouts. On a
+single-circuit drawing, `computeSystem`'s D5 legacy path does not
+apply `params.circuits` (it warns); `computeNetwork` applies
+circuit 0's override. Pump rises/powers reported by
+`computeNetwork` use each circuit's own density. When
+`params.circuits` is stated, invalid drawing-global fluid/K
+values do not block fully-overriding circuits (refusals name
+the circuit); `pipe.fluid` is the single circuit's fluid on
+single-circuit drawings. PD relief/back-driven advisories are
+judged per single-loop circuit in multi-circuit drawings,
+in the flow direction. Zero-circuit drawings refuse deferred
+invalid globals instead of succeeding with an invalid fluid.

@@ -569,6 +569,195 @@ filed here — they are the calculation layer Phase 5 builds on.)
   Commit: this commit. Bot loop closed here — human QA approval
   of `aec276e` governs; further bot Lows become backlog notes.
 
+### QA24 — Stage C2 multi-circuit landed
+- `computeNetwork`: `params.circuits[i]` per-circuit fluid/boundary
+  overrides (fluidId, temperatureC, glycolVolPct, pressurePa,
+  flowM3h, roughnessMm, minorK, bendK, defaultDiameterMm; geometry
+  scale stays drawing-global). Statics + ctx fluid fields are
+  per-circuit; reporting groups pipes by circuit. Results carry
+  `circuitSummaries` (pumps/flows/fluid/boundary per circuit).
+- `computeSystem`: multi-circuit drawings route nodally in both
+  modes (D1/D2); nodal failure falls back to legacy with a warning
+  (hard error only when injections stated, QA20-07 preserved).
+  R10 refusal + SIM-04 scoping locks updated to C2 semantics.
+- App: live readout lists loops when >1 circuit (minimal readout;
+  per-circuit editing UI + scheduler = C3).
+- Test locks: §113 P38-01..08. Commit: this commit.
+
+### QA25 — Gemini bot review of PR #54 (CHANGES REQUESTED) follow-ups
+- M1 (refuted as stated, hardened): multi-circuit heads are null
+  in both fluid orders (`singleLoop` requires exactly one
+  circuit); loop heads now divide by the circuit's recorded rhoG
+  instead of the mutable shared ctx.
+- M2 (fixed): invalid `params.circuits` values hard-refuse by
+  circuit name in `computeSystem` too; legacy fallback is only
+  for solver/topology failures.
+- M3 (refuted as stated, hardened): unpiped spares (valve/pump/
+  self-loop/floating/dangling variants probed) never formed
+  components; routing now counts only ≥2-node components and
+  the readout filters zero-branch summaries.
+- L4/L5/L6 (fixed): negative circuit keys warn; fluidId override
+  clears inherited glycolVolPct; explicit flowM3h/fluidId
+  validated per circuit. L7: internal `_fields` stripped before
+  `computeConnections`; dup-id cross-fluid coverage added.
+  (Global `defDia` is not dead — `zeroFlowRecord` fallback.)
+- Assumptions A51 records C2 multi-circuit semantics.
+- Test locks: §114 P39-01..07. Commit: this commit.
+
+### QA26 — Tertiary calculation audit of the C2 head (2fef4bb)
+- **Medium (fixed):** multi-circuit *reported* pump rises/powers
+  were re-evaluated at the drawing-global density, under/over-
+  reporting Δp = ρgH and shaft power by the density ratio on any
+  circuit whose fluid override differs from the global (flows,
+  pipes and passive components were already per-circuit correct;
+  per-circuit energy balance was off by −5,542 Pa on the probe).
+  Reporting now uses each element's own circuit density.
+- Bot PASS-WITH-NOTES Lows closed: array-form `params.circuits`,
+  per-circuit minorK/defaultDiameterMm refusal parity, SYS
+  multi-circuit fallback warning, non-integer circuit keys warn,
+  0% glycol readout renders, doc lock-ranges §97–§115.
+- Single-circuit `computeSystem` now warns that `params.circuits`
+  is D5-not-applied instead of silently using global parameters.
+- Verified clean: branch law per-circuit fluid swap, pipe/result
+  grouping, component (de.ev) path, calc.js Haaland/laminar blend
+  vs independent Darcy calc, EG/PG/hot-water cross-checks vs
+  single-circuit solves, stated-flow pump-less circuit.
+- Test locks: §115 P40-01..09. Commit: this commit.
+
+### QA27 — Bot PASS-WITH-NOTES follow-ups on 87caddf
+- Array-form `params.circuits` non-object entries warn ignored
+  (null/sparse holes stay silent, preserving P40-04).
+- Single-circuit SYS D5 warning now triggers on any stated
+  `params.circuits` entry, malformed included.
+- `circuits` table stripped from `computeConnections` reporting
+  copies (grouped + dup-id paths).
+- Loops readout: no glycol % on plain water; loop numbers use
+  the true circuit index. Pump-less stated-flow display deferred
+  to C3 (accepted for C2).
+- Test locks: §116 P41-01..04. Commit: this commit.
+
+### QA28 — Bot PASS-WITH-NOTES follow-ups on 352f242
+- Object-form `params.circuits` array values warn ignored
+  (parity with the array form).
+- Loops readout temperature uses display-unit conversion
+  (`toDisplayValue`/`dispUnitFor`) instead of hardcoded °C.
+- `circuitIdxByUidC2`/`circuitSummaries` key `circuitRecords`
+  by the recorded component index (`cc.index`), not push
+  position (latent until a component could be skipped).
+- Test locks: §117 P42-01..03. Commit: this commit.
+
+### QA29 — Bot PASS-WITH-NOTES follow-ups on 3476810
+- `loopRhoG51` keys `circuitRecords` by `circuits[0].index`.
+- Single-circuit SYS D5 warning triggers on any stated
+  `params.circuits` key, explicit `undefined` included
+  (parity with computeNetwork awareness).
+- `pBase` strips `circuits` at construction (all reporting
+  copy paths covered).
+- Test locks: §118 P43-01..03. Commit: this commit.
+
+### QA30 — Bot PASS-WITH-NOTES follow-ups on 43df575
+- `computeNetwork` flags stated-parameter refusals with
+  structured `paramError: true` (circuit-params and per-circuit
+  fluid-property failures); `computeSystem` branches on the flag
+  (error-prefix regex kept as backstop) so refusal parity no
+  longer depends on message wording.
+- `circuitParamsOf` strips the `circuits` table into
+  per-circuit params at the source.
+- Double `buildNetworkGraph` on routed SYS calls: accepted
+  as-is (trivial vs solve cost; revisit at C3 routing).
+- Test locks: §119 P44-01..02. Commit: this commit.
+
+### QA31 — Bot PASS-WITH-NOTES follow-ups on c2dce04
+- Non-object truthy `params.circuits` (string/number/boolean)
+  warns `params.circuits ignored` in `computeNetwork` and trips
+  the single-circuit SYS D5 warning.
+- String-numeric leak claim refuted by probe: string
+  `temperatureC`/`glycolVolPct` refuse by circuit name with
+  `paramError` in NET and SYS (global path identical); nothing
+  reaches `circuitSummaries`. Locked as P45-02 parity.
+- Dup-ID zero-flow `defDia` claim refuted by construction:
+  `zeroFlowRecord` prefers the per-circuit static
+  (`stZ.diameterMm`, built for every graph edge with the
+  circuit `_defDia`); the global fallback is unreachable on
+  graph edges.
+- Test locks: §120 P45-01..02. Commit: this commit.
+
+### QA32 — Gemini Hydrogen re-audit follow-ups on 04c8acf
+- **C2b-01 (fixed):** PD relief/back-driven judgement now runs
+  per single-loop circuit in multi-circuit drawings (was gated
+  on the global singleLoop, silently skipping relief warnings
+  whenever 2+ circuits existed). Single-circuit wording/values
+  unchanged.
+- **C2-02 (fixed):** `circuitSummaries` carry per-circuit
+  `pipeDpPa`/`componentDpPa`/`pumpRisePa`/`netPa`/`headM`/
+  `systemHeadM`/`shaftPowerKw`; sums equal the global totals.
+- **C2-03 (fixed):** invalid drawing-global fluid/K values
+  defer when `params.circuits` is stated — full overrides
+  solve, inherited invalids refuse by circuit name;
+  single-circuit `pipe.fluid` is the circuit's fluid.
+- **C2-04 (fixed):** stated per-circuit `pressurePa` must be
+  finite > 0 (refuses by circuit name); unknown override keys
+  warn by name (`scaleMmPerUnit` noted drawing-global).
+- C2-05 accepted-as-designed (whole-drawing legacy fallback
+  with named warning — never-partial-numbers policy);
+  C2-06 polish deferred to C3.
+- Test locks: §121 P46-01..08. Commit: this commit.
+
+### QA33 — Bot CHANGES REQUESTED on c896f5c (High + Medium)
+- **High (fixed):** PD required-rise sign was traversal-signed;
+  with loop flow against branch traversal (reachable by
+  element/item ordering alone) relief and back-driven verdicts
+  flipped. Now flow-direction: losses − loopSgn × traversal-
+  signed centrifugal rise (identical values at loopSgn +1, so
+  all QA20/QA21 locks unchanged). Reversed-traversal locks:
+  PD-only relief, aiding<loss silent, over-aiding back-driven,
+  reversed multi-PD combined rise.
+- **Medium Path B (fixed):** zero-circuit drawings refuse
+  deferred invalid globals (were ok:true with
+  `pipe.fluid.ok === false`).
+- **Medium Path A (fixed):** unconnected-item reporting group
+  uses benign defaults under deferred invalid globals (valid
+  overriding circuits solve in NET and SYS — SYS manual
+  placeholder retries sanitized); circuit-group reporting
+  refusals carry `paramError`.
+- **Low:** explicit-null per-circuit `pressurePa` is
+  absent-valued like sibling overrides.
+- Test locks: §122 P47-01..07. Commit: this commit.
+
+### QA34 — Bot CHANGES REQUESTED on 44d8157 (Mediums + Low)
+- **Medium-1 (fixed):** the QA33 sanitized manual placeholder
+  no longer feeds fabricated defaults into the legacy fallback:
+  provenance is tracked (`usedSanManualC2`) and a non-paramError
+  nodal failure then refuses with the original manual error.
+- **Medium-2 (refuted as stated, hardened):** the stated repro
+  aborts the whole solve ok:false (pump-less no-boundary sets
+  compErr) and unpiped spares are not graph components, so
+  `circuits[0].index !== 0` with ok:true is unreachable today;
+  `pipe.fluid` now keys by `circuits[0].index` anyway (QA28
+  parity), locked on the reachable spare variant.
+- **Low (fixed):** explicit-null per-circuit `flowM3h`/
+  `pressurePa` inherit the drawing-global values.
+- Test locks: §123 P48-01..03. Commit: this commit.
+
+### QA35 — Bot PASS-WITH-NOTES follow-ups on 521d65c
+- Uniform explicit-null rule: `null` inherits the
+  drawing-global value for every per-circuit override key
+  (copy loop now skips nulls); `fluidId: null` remains the
+  documented exception (refuses by circuit name).
+- Sanitized-placeholder provenance extended to the sibling
+  SYS refusal returns (injections + paramError): they carry
+  the original manual `pipe`, never fabricated defaults.
+- Test locks: §124 P49-01..03. Commit: this commit.
+
+### QA36 — Bot PASS-WITH-NOTES follow-ups on c397727
+- Explicit-null `glycolVolPct` no longer cross-inherits onto a
+  switched fluid (A51 clearing rule takes precedence over
+  uniform-null inheritance; same-fluid null still inherits).
+- Duplicate-ID reporting path sanitizes unconnected items
+  under deferred invalid globals (parity with grouped path).
+- Redundant explicit-null restore branches removed.
+- Test locks: §125 P50-01..03. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

@@ -1105,22 +1105,34 @@
     items = safeArray(items);
     elements = safeArray(elements);
     var warnings = [];
+    /* QA32 (C2-03): when per-circuit overrides are stated, invalid
+     * DRAWING-GLOBAL fluid/K values must not block circuits that fully
+     * override them — per-circuit validation below refuses by circuit
+     * name instead (inherited invalid values still refuse, better named). */
+    var circuitsPresentC2 = !!(params.circuits && typeof params.circuits === 'object' && Object.keys(params.circuits).length > 0);
+    var deferredGlobalErrC2 = null; /* QA33: first deferred invalid-global error, for empty-drawing refusal */
     var props = FLUIDS.properties(params.fluidId || 'water', { temperatureC: params.temperatureC,
       concentration: params.glycolVolPct != null ? strictNum(params.glycolVolPct) / 100 : undefined,
       pressurePa: params.pressurePa != null ? strictNum(params.pressurePa) : undefined });
-    if (!props.ok) return { ok: false, error: props.error, warnings: warnings };
+    if (!props.ok && !circuitsPresentC2) return { ok: false, error: props.error, warnings: warnings };
     /* Stated-parameter rules identical to computeConnections. */
     var statedMinorK = params.minorK == null ? 0 : strictNum(params.minorK);
-    if (!Number.isFinite(statedMinorK) || statedMinorK < 0) {
+    if ((!Number.isFinite(statedMinorK) || statedMinorK < 0) && !circuitsPresentC2) {
       return { ok: false, error: 'minorK (stated ΣK) must be a finite number ≥ 0.', warnings: warnings };
     }
     var statedBendK = params.bendK == null ? 0 : strictNum(params.bendK);
-    if (!Number.isFinite(statedBendK) || statedBendK < 0) {
+    if ((!Number.isFinite(statedBendK) || statedBendK < 0) && !circuitsPresentC2) {
       return { ok: false, error: 'bendK (route-bend loss coefficient) must be a finite number ≥ 0.', warnings: warnings };
     }
     var statedRoughness = params.roughnessMm == null ? undefined : strictNum(params.roughnessMm);
-    if (statedRoughness !== undefined && (!Number.isFinite(statedRoughness) || statedRoughness < 0)) {
+    if (statedRoughness !== undefined && (!Number.isFinite(statedRoughness) || statedRoughness < 0) && !circuitsPresentC2) {
       return { ok: false, error: 'roughnessMm (stated pipe roughness) must be a finite number ≥ 0.', warnings: warnings };
+    }
+    if (circuitsPresentC2) {
+      if (!props.ok) deferredGlobalErrC2 = props.error;
+      else if (!Number.isFinite(statedMinorK) || statedMinorK < 0) deferredGlobalErrC2 = 'minorK (stated ΣK) must be a finite number ≥ 0.';
+      else if (!Number.isFinite(statedBendK) || statedBendK < 0) deferredGlobalErrC2 = 'bendK (route-bend loss coefficient) must be a finite number ≥ 0.';
+      else if (statedRoughness !== undefined && (!Number.isFinite(statedRoughness) || statedRoughness < 0)) deferredGlobalErrC2 = 'roughnessMm (stated pipe roughness) must be a finite number ≥ 0.';
     }
     /* Elements: skip uid-less entries (QA10 — prevents the
      * byUid["undefined"] coercion), dedupe UIDs first-wins (the graph
@@ -1139,9 +1151,77 @@
     });
     var bg = buildNetworkGraph(items, els);
     var graph = bg.graph, adjacency = graph.adjacency, resolved = graph.resolved, byUid = graph.byUid;
-    var ctx = { graph: graph, params: params, densityKgM3: props.densityKgM3,
-      dynamicViscosityPaS: props.dynamicViscosityPaS, statedRoughness: statedRoughness,
-      rhoG: props.densityKgM3 * EQUIP.G, evals: 0, pumpProblems: Object.create(null) };
+    /* Stage C2 (D3): params.circuits[i] (array or index-keyed object)
+     * overrides the drawing-global params for circuit i (component
+     * order). Geometry scale (scaleMmPerUnit) stays drawing-global. */
+    var circOverridesC2 = Object.create(null);
+    (function parseCircuitsC2() {
+      var raw = params.circuits;
+      if (raw == null) return;
+      if (typeof raw !== 'object') { warnings.push('params.circuits ignored — it must be an array or index-keyed object of per-circuit overrides.'); return; } /* QA31 */
+      if (Array.isArray(raw)) raw.forEach(function (o, i) {
+        if (o == null) return; /* sparse holes/null entries stay silent (P40-04) */
+        if (typeof o === 'object' && !Array.isArray(o)) circOverridesC2[i] = o;
+        else warnings.push('params.circuits[' + i + '] ignored — circuit entries must be override objects (QA27).');
+      });
+      else Object.keys(raw).forEach(function (k) {
+        var nn = parseInt(k, 10);
+        if (Number.isFinite(nn) && String(nn) === k && raw[k] && typeof raw[k] === 'object' && !Array.isArray(raw[k])) circOverridesC2[nn] = raw[k]; /* QA28: arrays are not override objects (either form) */
+        else warnings.push('params.circuits[' + k + '] ignored — circuit keys must be integers naming an override object (QA26: non-integer keys and non-object entries are never silently dropped).');
+      });
+    })();
+    Object.keys(circOverridesC2).forEach(function (k) {
+      if (+k < 0 || +k >= bg.components.length) warnings.push('params.circuits[' + k + '] ignored — drawing has ' + bg.components.length + ' circuit(s).');
+    });
+    function circuitParamsOf(ci) {
+      var out = {};
+      Object.keys(params).forEach(function (k) { if (k !== 'circuits') out[k] = params[k]; }); /* QA30: per-circuit params carry no circuits table */
+      var ov = circOverridesC2[ci] || {};
+      ['fluidId', 'temperatureC', 'glycolVolPct', 'pressurePa', 'flowM3h', 'roughnessMm', 'minorK', 'bendK', 'defaultDiameterMm'].forEach(function (k) {
+        if (ov[k] != null) out[k] = ov[k]; /* QA35: explicit null inherits the drawing-global value for every key (uniform rule; fluidId null still refuses below) */
+      });
+      /* QA32 (C2-04): unrecognized override keys warn by name (typos like
+       * `tempreatureC` must not silently evaluate the global value);
+       * scaleMmPerUnit stays drawing-global. */
+      Object.keys(ov).forEach(function (k) {
+        if (['fluidId', 'temperatureC', 'glycolVolPct', 'pressurePa', 'flowM3h', 'roughnessMm', 'minorK', 'bendK', 'defaultDiameterMm'].indexOf(k) < 0) {
+          warnings.push('circuit ' + (ci + 1) + ': params.circuits[' + ci + '].' + k + ' ignored — not a per-circuit key' +
+            (k === 'scaleMmPerUnit' ? ' (scaleMmPerUnit is drawing-global — set it at the drawing level).' : '.'));
+        }
+      });
+      if (ov.fluidId !== undefined && (typeof ov.fluidId !== 'string' || ov.fluidId.trim() === '')) {
+        return { error: 'circuit ' + (ci + 1) + ': fluidId must be a non-empty string.' };
+      }
+      /* A fluidId override away from the drawing fluid must not inherit its glycol concentration. */
+      if (ov.fluidId !== undefined && ov.glycolVolPct == null && ov.fluidId !== params.fluidId) delete out.glycolVolPct; /* QA36: explicit null glycol does not cross-inherit onto a different fluid (A51), uniform-null rule notwithstanding */
+      if (ov.flowM3h != null) {
+        var fvC2 = strictNum(ov.flowM3h);
+        if (!Number.isFinite(fvC2) || fvC2 <= 0) return { error: 'circuit ' + (ci + 1) + ': flowM3h must be a finite number > 0.' };
+        out.flowM3h = fvC2;
+      } /* QA36: explicit null flowM3h inherits via the copy loop (QA35) — no restore needed */
+      /* QA32 (C2-04): an explicitly stated per-circuit pressurePa must be
+       * usable — a non-positive/non-finite value previously fell silently
+       * back to the fluids layer's default pressure. */
+      if (ov.pressurePa != null) {
+        var ppC2v = strictNum(ov.pressurePa);
+        if (!Number.isFinite(ppC2v) || ppC2v <= 0) return { error: 'circuit ' + (ci + 1) + ': pressurePa must be a finite number > 0.' };
+        out.pressurePa = ppC2v;
+      } /* QA36: explicit null pressurePa inherits via the copy loop (QA35) */
+      var minorKC = out.minorK == null ? 0 : strictNum(out.minorK);
+      if (!Number.isFinite(minorKC) || minorKC < 0) return { error: 'circuit ' + (ci + 1) + ': minorK (stated ΣK) must be a finite number ≥ 0.' };
+      var bendKC = out.bendK == null ? 0 : strictNum(out.bendK);
+      if (!Number.isFinite(bendKC) || bendKC < 0) return { error: 'circuit ' + (ci + 1) + ': bendK (route-bend loss coefficient) must be a finite number ≥ 0.' };
+      var roughC = out.roughnessMm == null ? undefined : strictNum(out.roughnessMm);
+      if (roughC !== undefined && (!Number.isFinite(roughC) || roughC < 0)) return { error: 'circuit ' + (ci + 1) + ': roughnessMm (stated pipe roughness) must be a finite number ≥ 0.' };
+      var defDiaInC = out.defaultDiameterMm == null ? null : strictNum(out.defaultDiameterMm);
+      if (defDiaInC != null && !(Number.isFinite(defDiaInC) && defDiaInC > 0)) return { error: 'circuit ' + (ci + 1) + ': defaultDiameterMm (assumed diameter for untagged pipes) must be a finite number > 0.' };
+      out._minorK = minorKC; out._bendK = bendKC; out._roughness = roughC;
+      out._defDia = defDiaInC != null ? defDiaInC : DEFAULT_DIAMETER_MM;
+      return out;
+    }
+    var ctx = { graph: graph, params: params, densityKgM3: props.ok ? props.densityKgM3 : 0,
+      dynamicViscosityPaS: props.ok ? props.dynamicViscosityPaS : 0, statedRoughness: statedRoughness,
+      rhoG: props.ok ? props.densityKgM3 * EQUIP.G : 0, evals: 0, pumpProblems: Object.create(null) }; /* QA32: placeholders only — swapped per circuit before any branch-law eval */
     /* Injections {uid: m3/h}, hostile-safe reads. */
     var injections = Object.create(null);
     try {
@@ -1164,49 +1244,76 @@
      * minor-K total — the branch law then calls CALC directly. An
      * invalid static (zero/missing route length) fails the whole
      * network explicitly with the pipe named (QA10 LOW). */
-    var scaleN = safeNum(params.scaleMmPerUnit);
+    var scaleN = safeNum(params.scaleMmPerUnit); /* C2: geometry scale stays drawing-global */
     var scaleM = Number.isFinite(scaleN) && scaleN > 0 ? scaleN : DEFAULT_SCALE_MM_PER_UNIT;
     var statedDefDiaN = params.defaultDiameterMm == null ? null : strictNum(params.defaultDiameterMm);
-    if (statedDefDiaN != null && !(Number.isFinite(statedDefDiaN) && statedDefDiaN > 0)) {
+    if (statedDefDiaN != null && !(Number.isFinite(statedDefDiaN) && statedDefDiaN > 0) && !circuitsPresentC2) {
       return { ok: false, error: 'defaultDiameterMm (assumed diameter for untagged pipes) must be a finite number > 0.', warnings: warnings };
     }
-    var defDia = statedDefDiaN != null ? statedDefDiaN : DEFAULT_DIAMETER_MM;
-    var edgeItemSet = new Set();
-    graph.edges.forEach(function (e) { edgeItemSet.add(e.item); });
-    var staticByItem = new Map(), staticsWarned = Object.create(null), staticErr = null;
-    items.forEach(function (item, idx) {
-      if (!item || typeof item !== 'object' || !edgeItemSet.has(item)) return;
-      var dia = parseDN(item.sizeDN), est = false;
-      if (dia == null) {
-        dia = defDia; est = true;
-        warnings.push(item.id + ': no DN tag — assumed DN' + dia + ' (diameter is an estimate).');
-        staticsWarned[item.id] = true;
-      }
-      var lenM = item.points ? polylineLength(item.points) * scaleM / 1000 : NaN;
-      var st = { item: item, itemIndex: idx, diameterMm: dia, estimated: est,
-        lengthM: lenM, minorK: statedMinorK + statedBendK * (item.points ? bendWeight(item.points) : 0) };
-      staticByItem.set(item, st);
-      if (!staticErr && !(Number.isFinite(lenM) && lenM > 0)) {
-        staticErr = 'pipe ' + item.id + ': route has no length (zero-length or missing route points) — network not solved.';
-      }
-    });
-    if (staticErr) return { ok: false, error: staticErr, warnings: warnings };
+    if (statedDefDiaN != null && !(Number.isFinite(statedDefDiaN) && statedDefDiaN > 0) && circuitsPresentC2 && !deferredGlobalErrC2) deferredGlobalErrC2 = 'defaultDiameterMm (assumed diameter for untagged pipes) must be a finite number > 0.';
+    var defDia = statedDefDiaN != null && Number.isFinite(statedDefDiaN) && statedDefDiaN > 0 ? statedDefDiaN : DEFAULT_DIAMETER_MM; /* QA32: invalid global falls back to the default when circuits override (statics use per-circuit _defDia) */
+    /* Statics are built per circuit inside the component loop (C2
+     * per-circuit DN-default/minor-K/bend-K); staticByItem accumulates
+     * across circuits (each graph item belongs to exactly one). */
+    var staticByItem = new Map(), staticsWarned = Object.create(null);
+    var itemIndexByItemC2 = new Map(), itemCircuitIdx = Object.create(null), circuitRecords = [];
+    items.forEach(function (item, idx) { if (item && typeof item === 'object') itemIndexByItemC2.set(item, idx); });
 
     /* Per-component branch assembly + solve. */
     var heads = Object.create(null), circuits = [], branchFlows = new Map();
     var interiorDetail = Object.create(null); /* uid -> detail record */
     var junctionSetAll = Object.create(null), consumedInj = Object.create(null);
-    var compErr = null;
+    var compErr = null, compErrParamC2 = false; /* QA30: stated-parameter refusals flagged structurally (computeSystem must not rely on error wording alone) */
     var elOrder = Object.create(null);
     els.forEach(function (el, idx) { if (el.uid != null && elOrder[el.uid] == null) elOrder[el.uid] = idx; });
 
-    bg.components.forEach(function (compNodesRaw) {
+    bg.components.forEach(function (compNodesRaw, ciC2) {
       if (compErr) return;
       var compNodes = compNodesRaw.slice().sort(function (a, b) {
         return (elOrder[a] != null ? elOrder[a] : 1e9) - (elOrder[b] != null ? elOrder[b] : 1e9);
       });
       var inComp = Object.create(null);
       compNodes.forEach(function (n) { inComp[n] = true; });
+      /* Stage C2: this circuit's params/fluid (D3). The shared ctx
+       * (single eval budget) swaps fluid fields per circuit; the
+       * solve is sequential so no cross-circuit contamination. */
+      var paramsC2 = circuitParamsOf(ciC2);
+      if (paramsC2.error) { compErr = paramsC2.error; compErrParamC2 = true; return; }
+      var propsC2 = FLUIDS.properties(paramsC2.fluidId || 'water', { temperatureC: paramsC2.temperatureC,
+        concentration: paramsC2.glycolVolPct != null ? strictNum(paramsC2.glycolVolPct) / 100 : undefined,
+        pressurePa: paramsC2.pressurePa != null ? strictNum(paramsC2.pressurePa) : undefined });
+      if (!propsC2.ok) { compErr = 'circuit ' + (ciC2 + 1) + ' (' + compNodes.join(', ') + '): ' + propsC2.error; compErrParamC2 = true; return; }
+      ctx.params = paramsC2; ctx.densityKgM3 = propsC2.densityKgM3;
+      ctx.dynamicViscosityPaS = propsC2.dynamicViscosityPaS;
+      ctx.rhoG = propsC2.densityKgM3 * EQUIP.G; ctx.statedRoughness = paramsC2._roughness;
+      var flowC2 = safeNum(paramsC2.flowM3h);
+      circuitRecords[ciC2] = { params: paramsC2, props: propsC2, boundary: null };
+      (function buildStaticsC2() {
+        var seenItemC2 = new Set();
+        compNodes.forEach(function (n) {
+          (adjacency[n] || []).forEach(function (en) {
+            var item = en.edge.item;
+            if (seenItemC2.has(item)) return;
+            seenItemC2.add(item);
+            var idxC2 = itemIndexByItemC2.get(item);
+            var dia = parseDN(item.sizeDN), est = false;
+            if (dia == null) {
+              dia = paramsC2._defDia; est = true;
+              warnings.push(item.id + ': no DN tag — assumed DN' + dia + ' (diameter is an estimate).');
+              staticsWarned[item.id] = true;
+            }
+            var lenM = item.points ? polylineLength(item.points) * scaleM / 1000 : NaN;
+            staticByItem.set(item, { item: item, itemIndex: idxC2, circuitIndex: ciC2, diameterMm: dia,
+              estimated: est, lengthM: lenM,
+              minorK: paramsC2._minorK + paramsC2._bendK * (item.points ? bendWeight(item.points) : 0) });
+            if (idxC2 != null) itemCircuitIdx[idxC2] = ciC2;
+            if (!compErr && !(Number.isFinite(lenM) && lenM > 0)) {
+              compErr = 'pipe ' + item.id + ': route has no length (zero-length or missing route points) — network not solved.';
+            }
+          });
+        });
+      })();
+      if (compErr) return;
       /* Boundary conditions for THIS circuit (QA10: per-circuit, not
        * a global has-injections flag). */
       var inj = Object.create(null), injSum = 0, compHasPump = false, scaleHint = 1;
@@ -1219,19 +1326,22 @@
           if (Number.isFinite(rf) && rf > 0) scaleHint = Math.max(scaleHint, rf);
         }
       });
+      var boundaryKindC2 = Object.keys(inj).length ? 'injections' : null;
       if (!Object.keys(inj).length) {
         if (compHasPump) {
+          boundaryKindC2 = 'pump-circulation';
           /* circulation: no injection */
-          if (Number.isFinite(flowM3h) && flowM3h > 0) {
+          if (Number.isFinite(flowC2) && flowC2 > 0) {
             warnings.push('circuit (' + compNodes.join(', ') + ') has a pump — solved by circulation from the pump laws; stated flowM3h (' +
-              flowM3h + ' m³/h) is not imposed. Use injections to impose a through-flow.');
+              flowC2 + ' m³/h) is not imposed. Use injections to impose a through-flow.');
           }
-        } else if (compNodes.length >= 2 && Number.isFinite(flowM3h) && flowM3h > 0) {
-          inj[compNodes[0]] = flowM3h;
-          inj[compNodes[compNodes.length - 1]] = -flowM3h;
+        } else if (compNodes.length >= 2 && Number.isFinite(flowC2) && flowC2 > 0) {
+          boundaryKindC2 = 'stated-flow';
+          inj[compNodes[0]] = flowC2;
+          inj[compNodes[compNodes.length - 1]] = -flowC2;
           injSum = 0;
-          scaleHint = Math.max(scaleHint, flowM3h);
-          warnings.push('pump-less circuit (' + compNodes.join(', ') + '): flow ' + flowM3h +
+          scaleHint = Math.max(scaleHint, flowC2);
+          warnings.push('pump-less circuit (' + compNodes.join(', ') + '): flow ' + flowC2 +
             ' m³/h injected at ' + compNodes[0] + ' and extracted at ' + compNodes[compNodes.length - 1] +
             ' (first/last element) — set params.injections or add a pump to define the boundary.');
         } else if (compNodes.length >= 2) {
@@ -1239,6 +1349,7 @@
           return;
         }
       }
+      circuitRecords[ciC2].boundary = boundaryKindC2;
       if (Math.abs(injSum) > 1e-9 * Math.max(1, scaleHint)) {
         compErr = 'network injections in circuit (' + compNodes.join(', ') + ') sum to ' + injSum +
           ' m³/h ≠ 0 — sources and sinks must balance.';
@@ -1621,6 +1732,8 @@
       compNodes.forEach(function (n) { if (compHeads[n] != null) heads[n] = compHeads[n]; });
       circuits.push({
         nodes: compNodes.slice(), junctions: junctions.slice(), reference: ref,
+        index: ciC2, fluidId: circuitRecords[ciC2].params.fluidId || 'water',
+        temperatureC: circuitRecords[ciC2].params.temperatureC, boundary: circuitRecords[ciC2].boundary,
         injections: Object.assign({}, inj),
         branches: branches.map(function (b) {
           return { from: b.from, to: b.to, loop: b.cycle, fixedFlowM3h: b.fixedQ,
@@ -1632,7 +1745,9 @@
     if (unconsumedInj.length) {
       warnings.push('injections at ' + unconsumedInj.join(', ') + ' have no connected circuit to act on — ignored.');
     }
-    if (compErr) return { ok: false, error: compErr, warnings: warnings };
+    if (compErr) return { ok: false, error: compErr, paramError: compErrParamC2, warnings: warnings };
+    /* QA33 (Path B): with zero circuits the deferred invalid globals were never judged per-circuit — refuse them instead of returning ok:true with pipe.fluid.ok === false. */
+    if (!circuits.length && deferredGlobalErrC2) return { ok: false, error: deferredGlobalErrC2, paramError: true, warnings: warnings };
 
     /* ---- Reporting: pipes (computeConnections at solved flows) ---- */
     var idSeen = Object.create(null), dupPipeIds = [];
@@ -1663,7 +1778,7 @@
       });
     });
     var pBase = {};
-    Object.keys(params).forEach(function (k) { pBase[k] = params[k]; });
+    Object.keys(params).forEach(function (k) { if (k !== 'circuits') pBase[k] = params[k]; }); /* QA29: circuits stripped once at the source for all reporting copies */
     var p2 = {};
     Object.keys(pBase).forEach(function (k) { p2[k] = pBase[k]; });
     p2.flowM3h = Number.isFinite(flowM3h) && flowM3h > 0 ? flowM3h : 1;
@@ -1686,19 +1801,54 @@
       });
     }
     if (!dupPipeIds.length) {
-      p2.flowByConnection = flowByConn;
-      var pipeRes = computeConnections(items, p2);
-      if (!pipeRes.ok) return { ok: false, error: pipeRes.error, warnings: warnings };
-      pipeResults = pipeRes.results;
-      collectPipeWarnings(pipeRes.warnings);
+      /* Stage C2: report per circuit group with that circuit's fluid
+       * params (single-circuit drawings = one group, bit-identical). */
+      pipeResults = new Array(items.length);
+      var pipeResErrC2 = null, pipeResErrParamC2 = false;
+      var groupsC2 = Object.create(null);
+      items.forEach(function (item, idx) {
+        var gk = itemCircuitIdx[idx] != null ? itemCircuitIdx[idx] : -1;
+        (groupsC2[gk] = groupsC2[gk] || []).push(idx);
+      });
+      Object.keys(groupsC2).forEach(function (gk) {
+        if (pipeResErrC2) return;
+        var idxs = groupsC2[gk];
+        var ppG = {};
+        if (+gk >= 0 && circuitRecords[+gk]) {
+          var pcG = circuitRecords[+gk].params;
+          Object.keys(pcG).forEach(function (k) { if (k.charAt(0) !== '_' && k !== 'circuits') ppG[k] = pcG[k]; }); /* internal _minorK/_bendK/_roughness/_defDia and the circuits table never leak into computeConnections (QA27) */
+          ppG.flowM3h = Number.isFinite(safeNum(pcG.flowM3h)) && safeNum(pcG.flowM3h) > 0 ? safeNum(pcG.flowM3h) : p2.flowM3h;
+        } else {
+          Object.keys(pBase).forEach(function (k) { ppG[k] = pBase[k]; });
+          ppG.flowM3h = p2.flowM3h;
+          /* QA33 (Path A): unconnected items are excluded from the solver and marked skipped downstream — deferred invalid globals must not abort valid overriding circuits via this reporting group. */
+          if (circuitsPresentC2 && deferredGlobalErrC2) {
+            ppG.fluidId = 'water'; ppG.temperatureC = 20; delete ppG.glycolVolPct; delete ppG.pressurePa;
+            ppG.minorK = 0; ppG.bendK = 0; delete ppG.roughnessMm; delete ppG.defaultDiameterMm;
+          }
+        }
+        ppG.flowByConnection = flowByConn;
+        var pipeResG = computeConnections(idxs.map(function (i2) { return items[i2]; }), ppG);
+        if (!pipeResG.ok) { pipeResErrC2 = pipeResG.error; pipeResErrParamC2 = +gk >= 0; return; } /* QA33: a real circuit group's reporting refusal is a stated-parameter refusal */
+        collectPipeWarnings(pipeResG.warnings);
+        idxs.forEach(function (i2, j2) { pipeResults[i2] = pipeResG.results[j2]; });
+      });
+      if (pipeResErrC2) return { ok: false, error: pipeResErrC2, paramError: pipeResErrParamC2, warnings: warnings };
     } else {
       /* Duplicate ids: computeConnections keys flows by id, so report
        * each entry with its own solved flow (index-aligned). */
       pipeResults = items.map(function (item, idx) {
         if (graphEdgeItemIdx[idx] && absFlowByIndex[idx] === 0) return zeroFlowRecord(item);
         var pp = {};
-        Object.keys(pBase).forEach(function (k) { pp[k] = pBase[k]; });
-        pp.flowM3h = absFlowByIndex[idx] != null && absFlowByIndex[idx] > 0 ? absFlowByIndex[idx] : p2.flowM3h;
+        var pcIt = itemCircuitIdx[idx] != null && circuitRecords[itemCircuitIdx[idx]] ? circuitRecords[itemCircuitIdx[idx]].params : pBase;
+        Object.keys(pcIt).forEach(function (k) { if (k.charAt(0) !== '_' && k !== 'circuits') pp[k] = pcIt[k]; }); /* QA27: circuits table not forwarded */
+        /* QA36: same deferred-invalid sanitization as the grouped path for unconnected items (parity). */
+        if (itemCircuitIdx[idx] == null && circuitsPresentC2 && deferredGlobalErrC2) {
+          pp.fluidId = 'water'; pp.temperatureC = 20; delete pp.glycolVolPct; delete pp.pressurePa;
+          pp.minorK = 0; pp.bendK = 0; delete pp.roughnessMm; delete pp.defaultDiameterMm;
+        }
+        pp.flowM3h = absFlowByIndex[idx] != null && absFlowByIndex[idx] > 0 ? absFlowByIndex[idx]
+          : (Number.isFinite(safeNum(pcIt.flowM3h)) && safeNum(pcIt.flowM3h) > 0 ? safeNum(pcIt.flowM3h) : p2.flowM3h);
         pp.flowByConnection = null;
         var pr1 = computeConnections([item], pp);
         if (!pr1.ok) return { id: item && item.id, skipped: true, skipReason: pr1.error || 'pipe evaluation failed' };
@@ -1751,7 +1901,11 @@
       return true;
     });
     var velByIndexR = pipeResults.map(function (r) { return r.skipped ? null : r.velocityMps; });
-    var pipe = { ok: true, fluid: props, flowM3h: p2.flowM3h, results: pipeResults,
+    var fluidRepC2 = props;
+    var firstSolvedRecC2 = circuits.length ? circuitRecords[circuits[0].index] : null; /* QA34: recorded index, QA28 parity */
+    if (firstSolvedRecC2 && firstSolvedRecC2.props && firstSolvedRecC2.props.ok &&
+        (circuits.length === 1 || !props.ok)) fluidRepC2 = firstSolvedRecC2.props; /* QA32 (C2-03): single-circuit pipe.fluid is that circuit's fluid; invalid global defers to the first solved circuit */
+    var pipe = { ok: true, fluid: fluidRepC2, flowM3h: p2.flowM3h, results: pipeResults,
       totalPressureDropPa: totalDp, computedCount: computedCount, warnings: pipeWarningsF };
 
     /* ---- Reporting: components ---- */
@@ -1771,7 +1925,11 @@
           ' connection (' + e.id + ') — head-to-head plumbing: the downstream pump is reversed and its rise subtracts (signed); the pumps fight, they do not add heads. Check the pump orientation.');
       }
     });
+    var circuitIdxByUidC2 = Object.create(null);
+    circuits.forEach(function (cc2) { cc2.nodes.forEach(function (n2) { if (circuitIdxByUidC2[n2] == null) circuitIdxByUidC2[n2] = cc2.index; }); }); /* QA28: key by recorded component index, not push position */
     var components = [], compDpTotal = 0, pumpRiseTotal = 0, hasPD = false;
+    var compDpByCircuitC2 = [], pumpRiseByCircuitC2 = [], shaftByCircuitC2 = []; /* QA32: per-circuit accumulators (C2-02 summaries, C2b-01 PD judgement) */
+    function addCircC2(arr, uid, v) { var cix = circuitIdxByUidC2[uid]; if (cix != null && Number.isFinite(v)) arr[cix] = (arr[cix] || 0) + v; }
     var pumpUidsW = [], pumpFlowsW = Object.create(null);
     els.forEach(function (el) {
       if (!el || typeof el !== 'object' || el.uid == null) return;
@@ -1809,8 +1967,15 @@
       if (isPumpResolved(res) || !de.ev) {
         var velHere = de.velSi != null && de.velSi >= 0 && detRec.branch.statics[de.velSi]
           ? velByIndexR[detRec.branch.statics[de.velSi].itemIndex] : null;
+        /* QA26: reported pump rise/power must use the pump's OWN circuit
+         * density — the drawing-global props density under/over-reports
+         * Δp = ρgH and shaft power whenever a circuit override changes
+         * the fluid (flows were always solved per-circuit correctly). */
+        var cciRep = circuitIdxByUidC2[el.uid];
+        var rhoRep = cciRep != null && circuitRecords[cciRep] && circuitRecords[cciRep].props
+          ? circuitRecords[cciRep].props.densityKgM3 : props.densityKgM3;
         var ev = EQUIP.evaluateComponent(res.type.id, res.values, {
-          flowM3h: aQ2, densityKgM3: props.densityKgM3,
+          flowM3h: aQ2, densityKgM3: rhoRep,
           velocityMps: velHere });
         Object.keys(ev).forEach(function (k) { entry[k] = ev[k]; });
         if (ev.skipped) warnings.push(el.uid + ' (' + res.type.id + '): ' + ev.skipReason + '.');
@@ -1824,7 +1989,9 @@
           /* Signed rise (QA10/CRITICAL-3): a pump opposing the branch
            * traversal subtracts, exactly as in the branch law. */
           if (de.pump && !de.pd) pumpRiseTotal += de.dir * (ev.pressureRisePa || 0);
-        } else if (!ev.skipped) compDpTotal += ev.pressureDropPa || 0;
+          if (de.pump && !de.pd) addCircC2(pumpRiseByCircuitC2, el.uid, de.dir * (ev.pressureRisePa || 0));
+          if (ev.shaftPowerKw != null) addCircC2(shaftByCircuitC2, el.uid, ev.shaftPowerKw);
+        } else if (!ev.skipped) { compDpTotal += ev.pressureDropPa || 0; addCircC2(compDpByCircuitC2, el.uid, ev.pressureDropPa || 0); }
         if (de.pump && detRec.Q * de.dir < 0) {
           warnings.push(el.uid + ' (' + res.type.id + '): solution flow is opposite the pump discharge direction — the pump curve is evaluated at |Q| (reverse-flow operation is approximate in the network solver).');
         }
@@ -1841,7 +2008,7 @@
         }
       } else {
         Object.keys(de.ev).forEach(function (k) { entry[k] = de.ev[k]; });
-        compDpTotal += de.ev.pressureDropPa || 0;
+        compDpTotal += de.ev.pressureDropPa || 0; addCircC2(compDpByCircuitC2, el.uid, de.ev.pressureDropPa || 0);
         if (de.vels && de.vels.length > 1) {
           var v0 = null, amb = false;
           de.vels.forEach(function (v) { if (v0 == null) v0 = v.velocityMps; else if (v.velocityMps !== v0) amb = true; });
@@ -1874,15 +2041,22 @@
      * previously the pump silently ran at any pressure with
      * pumpRisePa = 0 and no advisory. (Sole-bridge PD zones have
      * independent datums, so no required rise is judged there.) */
-    if (singleLoop && hasPD) {
-      var pdUidsLoop = pumpUidsW.filter(function (u) { var r9 = resolved[u]; return r9 && r9.type.kind === 'pump-pd'; });
+    circuits.forEach(function (ccPD) {
+      if (!(ccPD.branches.length === 1 && ccPD.branches[0].loop)) return;
+      var pdUidsLoop = pumpUidsW.filter(function (u) { var r9 = resolved[u]; return circuitIdxByUidC2[u] === ccPD.index && r9 && r9.type.kind === 'pump-pd'; });
+      if (!pdUidsLoop.length) return;
+      var pipeDpPD = 0;
+      pipeResults.forEach(function (rPD, idxPD) { if (!rPD.skipped && itemCircuitIdx[idxPD] === ccPD.index) pipeDpPD += rPD.pressureDropPa || 0; });
+      var compDpPD = compDpByCircuitC2[ccPD.index] || 0;
+      var pumpRisePD = pumpRiseByCircuitC2[ccPD.index] || 0;
+      var flowPD = ccPD.branches[0].flowM3h || 0;
+      var loopSgnPD = flowPD > 0 ? 1 : (flowPD < 0 ? -1 : 0);
       if (pdUidsLoop.length === 1) {
         var pdRatedKpa = +resolved[pdUidsLoop[0]].values.ratedPressureRiseKpa;
-        /* QA20-02: flow-direction required PD rise = loop losses − signed centrifugal rise (pumpRiseTotal is traversal-signed, losses are unsigned magnitudes opposing loopSgn). Judging losses alone masked real lifts behind opposing pumps and fabricated lifts behind aiding ones. */
-        var pdSigned20 = loopSgn !== 0 ? (loopSgn * (totalDp + compDpTotal) - pumpRiseTotal) : (totalDp + compDpTotal);
+        /* QA20-02/QA32: flow-direction required PD rise per circuit = loop losses − signed centrifugal rise. */
+        var pdSigned20 = loopSgnPD !== 0 ? ((pipeDpPD + compDpPD) - loopSgnPD * pumpRisePD) : (pipeDpPD + compDpPD); /* QA33: FLOW-direction required rise — losses minus centrifugal rise along the flow (loopSgn × traversal-signed rise); the QA20 form flipped every verdict when flow ran against traversal */
         var pdRequiredPa = Math.abs(pdSigned20);
         if (pdSigned20 < -1) {
-          /* QA21 (re-audit note): over-aiding centrifugal — the PD pump is back-driven across a reverse differential; a relief-lift message here would be wrong. */
           warnings.push(pdUidsLoop[0] + ' (pump-pd): aiding centrifugal pump(s) exceed the loop losses at the fixed flow — the PD pump sees a reverse differential of ' + (pdRequiredPa / 1000).toFixed(1) +
             ' kPa (back-driven: it absorbs pressure instead of supplying it), so the relief rating is not engaged; check the pump arrangement and the PD pump reverse-differential tolerance. PD efficiency is not applied in solve mode (shaft power excluded).');
         } else if (Number.isFinite(pdRatedKpa) && pdRatedKpa > 0 && pdRequiredPa > pdRatedKpa * 1000) {
@@ -1890,9 +2064,8 @@
             ' kPa at the fixed flow, exceeding the rated pressure rise (relief rating) of ' + pdRatedKpa +
             ' kPa — a relief valve would lift; check the system resistance or the pump rating. PD efficiency is not applied in solve mode (shaft power excluded).');
         }
-      } else if (pdUidsLoop.length > 1) {
-        /* QA20-02: several PD pumps share one loop — the combined required rise is known but its split is indeterminate, so judge it jointly instead of silently skipping. */
-        var pdSignedMulti20 = loopSgn !== 0 ? (loopSgn * (totalDp + compDpTotal) - pumpRiseTotal) : (totalDp + compDpTotal);
+      } else {
+        var pdSignedMulti20 = loopSgnPD !== 0 ? ((pipeDpPD + compDpPD) - loopSgnPD * pumpRisePD) : (pipeDpPD + compDpPD); /* QA33: same flow-direction form */
         var pdReqMulti20 = Math.abs(pdSignedMulti20);
         if (pdSignedMulti20 < -1) {
           warnings.push(pdUidsLoop.join(', ') + ' (pump-pd): multiple PD pumps share this loop and aiding centrifugal pump(s) exceed the loop losses at the fixed flow — combined reverse differential ' + (pdReqMulti20 / 1000).toFixed(1) + ' kPa (back-driven), split indeterminate; check the pump arrangement and reverse-differential tolerance. PD efficiency is not applied in solve mode (shaft power excluded).');
@@ -1900,9 +2073,11 @@
           warnings.push(pdUidsLoop.join(', ') + ' (pump-pd): multiple PD pumps share this loop — their combined required rise is ' + (pdReqMulti20 / 1000).toFixed(1) + ' kPa at the fixed flow, but the split between them is indeterminate, so individual relief ratings are not judged. PD efficiency is not applied in solve mode (shaft power excluded).');
         }
       }
-    }
+    });
     var totals = { pipeDpPa: totalDp, componentDpPa: compDpTotal,
       pumpRisePa: pumpRiseTotal, netPa: netPa };
+    /* C2 review (M1): loop heads divide by the single circuit's RECORDED rhoG, never the mutable shared ctx — order-independent by construction (multi-circuit heads are null anyway). */
+    var loopRhoG51 = singleLoop && circuits[0] && circuitRecords[circuits[0].index] && circuitRecords[circuits[0].index].props ? circuitRecords[circuits[0].index].props.densityKgM3 * EQUIP.G : ctx.rhoG; /* QA29: recorded index, parity with QA28 */
     var opPumps = pumpUidsW;
     var operatingPoint = {
       solved: opPumps.length > 0, topology: 'network', case: null,
@@ -1911,12 +2086,43 @@
       flowM3h: opPumps.length === 1 ? pumpFlowsW[opPumps[0]] : null,
       totalFlowM3h: opPumps.length === 1 ? pumpFlowsW[opPumps[0]] : null,
       branchFlowsM3h: null,
-      headM: headMOk ? loopSgn * pumpRiseTotal / ctx.rhoG : null,
-      systemHeadM: headMOk ? (totalDp + compDpTotal) / ctx.rhoG : null,
+      headM: headMOk ? loopSgn * pumpRiseTotal / loopRhoG51 : null,
+      systemHeadM: headMOk ? (totalDp + compDpTotal) / loopRhoG51 : null,
       reason: opPumps.length ? null : 'no pump in the network — flows are set by the stated injections/boundary, there is no pump operating point to solve'
     };
+    var circuitSummaries = circuits.map(function (cc) {
+      var cci = cc.index; /* QA28: recorded component index keys circuitRecords */
+      var rec = circuitRecords[cci] || {};
+      var pumpsC = cc.nodes.filter(function (n) { return isPumpResolved(resolved[n]); });
+      var pfC = {};
+      pumpsC.forEach(function (u) { if (pumpFlowsW[u] != null) pfC[u] = pumpFlowsW[u]; });
+      /* QA32 (C2-02): per-circuit totals (global totals remain the cross-circuit sums). netPa/headM follow the global single-loop conventions per circuit. */
+      var pipeDpS = 0;
+      pipeResults.forEach(function (rS, idxS) { if (!rS.skipped && itemCircuitIdx[idxS] === cci) pipeDpS += rS.pressureDropPa || 0; });
+      var compDpS = compDpByCircuitC2[cci] || 0;
+      var pumpRiseS = pumpRiseByCircuitC2[cci] || 0;
+      var loopBrS = cc.branches.length === 1 && cc.branches[0].loop ? cc.branches[0] : null;
+      var flowS = loopBrS ? (loopBrS.flowM3h || 0) : 0;
+      var sgnS = flowS > 0 ? 1 : (flowS < 0 ? -1 : 0);
+      var hasPDS = pumpUidsW.some(function (u) { return circuitIdxByUidC2[u] === cci && resolved[u] && resolved[u].type.kind === 'pump-pd'; });
+      var rhoS = rec.props ? rec.props.densityKgM3 : props.densityKgM3;
+      var loopOkS = !!loopBrS && !hasPDS;
+      return { index: cci, nodes: cc.nodes, pumps: pumpsC, pumpFlows: pfC,
+        flowM3h: pumpsC.length === 1 && pumpFlowsW[pumpsC[0]] != null ? pumpFlowsW[pumpsC[0]] : null,
+        boundary: cc.boundary || null, branchCount: cc.branches.length,
+        fluidId: (rec.params && rec.params.fluidId) || 'water',
+        temperatureC: rec.params ? rec.params.temperatureC : undefined,
+        glycolVolPct: rec.params && rec.params.glycolVolPct != null ? rec.params.glycolVolPct : null,
+        densityKgM3: rhoS,
+        pipeDpPa: pipeDpS, componentDpPa: compDpS, pumpRisePa: pumpRiseS,
+        netPa: loopOkS ? (pumpRiseS - sgnS * (pipeDpS + compDpS)) : null,
+        headM: loopOkS ? sgnS * pumpRiseS / (rhoS * EQUIP.G) : null,
+        systemHeadM: loopOkS ? (pipeDpS + compDpS) / (rhoS * EQUIP.G) : null,
+        shaftPowerKw: shaftByCircuitC2[cci] || 0 };
+    });
     return { ok: true, pipe: pipe, components: components, warnings: warnings,
-      totals: totals, heads: heads, circuits: circuits, operatingPoint: operatingPoint };
+      totals: totals, heads: heads, circuits: circuits, circuitSummaries: circuitSummaries,
+      operatingPoint: operatingPoint };
   }
 
   /* computeSystem(items, elements, params) — pipes (computeConnections)
@@ -1953,6 +2159,27 @@
       if (!(manualFlow > 0)) manualFlow = 1;
     }
     var manual = evaluateAtFlow(items, elements, params, manualFlow);
+    var origManualC2 = manual, usedSanManualC2 = false; /* QA34: sanitized placeholder provenance */
+    if (!manual.ok && params.circuits && typeof params.circuits === 'object' && Object.keys(params.circuits).length > 0 &&
+        buildNetworkGraph(items, elements).components.filter(function (c) { return c.length >= 2; }).length > 1) {
+      /* QA33 (C2-03 parity in computeSystem): the legacy manual evaluation
+       * is only a placeholder/routing probe on multi-circuit drawings —
+       * invalid drawing-global parameters it cannot use must not block
+       * valid per-circuit overrides. Retry on sanitized globals; the
+       * nodal route judges the stated per-circuit parameters itself. */
+      var pSan2 = {};
+      Object.keys(params).forEach(function (k) { pSan2[k] = params[k]; });
+      if (!(Number.isFinite(strictNum(pSan2.minorK)) && strictNum(pSan2.minorK) >= 0)) pSan2.minorK = 0;
+      if (!(Number.isFinite(strictNum(pSan2.bendK)) && strictNum(pSan2.bendK) >= 0)) pSan2.bendK = 0;
+      if (pSan2.roughnessMm != null && !(Number.isFinite(strictNum(pSan2.roughnessMm)) && strictNum(pSan2.roughnessMm) >= 0)) delete pSan2.roughnessMm;
+      if (pSan2.defaultDiameterMm != null && !(Number.isFinite(strictNum(pSan2.defaultDiameterMm)) && strictNum(pSan2.defaultDiameterMm) > 0)) delete pSan2.defaultDiameterMm;
+      var propsSan2 = FLUIDS.properties(pSan2.fluidId || 'water', { temperatureC: pSan2.temperatureC,
+        concentration: pSan2.glycolVolPct != null ? strictNum(pSan2.glycolVolPct) / 100 : undefined,
+        pressurePa: pSan2.pressurePa != null ? strictNum(pSan2.pressurePa) : undefined });
+      if (!propsSan2.ok) { pSan2.fluidId = 'water'; pSan2.temperatureC = 20; delete pSan2.glycolVolPct; delete pSan2.pressurePa; }
+      var manualSan2 = evaluateAtFlow(items, elements, pSan2, manualFlow);
+      if (manualSan2.ok) { manual = manualSan2; usedSanManualC2 = true; }
+    }
     if (!manual.ok) {
       return { ok: false, error: manual.error, pipe: manual.pipe, components: [], warnings: [], operatingPoint: null };
     }
@@ -1962,16 +2189,28 @@
      * single-circuit branching topology the legacy patterns cannot
      * represent (mesh / segment / uneven parallel) routes to the
      * nodal network solver with the stated flow as its boundary.
-     * Solve mode, supported patterns (series/theta), the locked
-     * bad-junction failure, and multi-circuit drawings all stay on
-     * the legacy paths bit-identical; if the network solver cannot
-     * solve, fall through to the legacy handling unchanged. */
+     * Solve mode, supported patterns (series/theta) and the locked
+     * bad-junction failure stay on the legacy paths bit-identical.
+     * Stage C2: multi-circuit drawings route nodally in BOTH modes
+     * (per-circuit boundaries/fluids); a nodal failure there falls
+     * back with a warning (hard error only when injections stated). */
     var injSupplied20 = !params.solveOperatingPoint && params.injections && typeof params.injections === 'object' &&
       Object.keys(params.injections).some(function (k) { return params.injections[k] !== 0; });
-    if (!params.solveOperatingPoint &&
-        ((topo.unsupportedReason && topo.hasBranching && !topo.kind &&
-          topo.unsupportedReason.indexOf('junction element') !== 0 &&
-          buildNetworkGraph(items, elements).components.length === 1) || injSupplied20)) {
+    /* Only components with pipes (≥2 nodes) count as circuits for routing — unpiped spares never trigger phantom loops (A51). */
+    var multiCircuitC2 = buildNetworkGraph(items, elements).components.filter(function (c) { return c.length >= 2; }).length > 1;
+    var multiNetWarnC2 = null;
+    /* QA26: a single-circuit drawing stays on the D5 legacy path, which
+     * does not apply params.circuits at all — say so instead of silently
+     * evaluating the drawing-global fluid/boundary (computeNetwork does
+     * apply circuit 0's override and warns on out-of-range keys). */
+    var circuitsIgnoredC2 = null;
+    if (!multiCircuitC2 && params.circuits != null &&
+        (typeof params.circuits !== 'object' || Object.keys(params.circuits).length > 0)) { /* QA27/QA29/QA31: any stated circuits value counts, matching computeNetwork's ignored-warning awareness */
+      circuitsIgnoredC2 = 'params.circuits overrides are not applied on this single-circuit drawing (D5 legacy scoping) — the drawing-global fluid/boundary parameters are used; use computeNetwork or a multi-circuit drawing for per-circuit overrides (per-circuit editing UI arrives in Stage C3).';
+    }
+    if (injSupplied20 || multiCircuitC2 ||
+        (!params.solveOperatingPoint && topo.unsupportedReason && topo.hasBranching && !topo.kind &&
+          topo.unsupportedReason.indexOf('junction element') !== 0)) {
       var net1b = computeNetwork(items, elements, params);
       if (net1b.ok) {
         var issues1b = (EQUIP && EQUIP.systemIssues) ? EQUIP.systemIssues(elements, items) : [];
@@ -1981,13 +2220,29 @@
         });
         return { ok: true, pipe: net1b.pipe, components: net1b.components,
           warnings: net1b.warnings.concat(issues1b.map(function (i) { return i.text; })),
-          systemIssues: issues1b, totals: net1b.totals, operatingPoint: null,
+          systemIssues: issues1b, totals: net1b.totals,
+          operatingPoint: params.solveOperatingPoint ? net1b.operatingPoint : null,
+          circuitSummaries: net1b.circuitSummaries,
           branchFlowsM3h: null, flowSignsByConnection: signs1b };
       } else if (injSupplied20) {
         /* QA20-07: stated injections are an explicit network boundary — a failed nodal solve must surface, never silently degrade to legacy pattern flows with misleading totals. */
-        return { ok: false, error: net1b.error || 'network solve failed', pipe: manual.pipe, components: [],
+        return { ok: false, error: net1b.error || 'network solve failed', pipe: usedSanManualC2 ? origManualC2.pipe : manual.pipe, components: [], /* QA35: sanitized placeholder provenance */
           warnings: [(net1b.error || 'network solve failed') + ' — stated injections cannot be satisfied by the network solver; refusing silent fallback to pattern flows.'],
           operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
+      } else if (net1b.error && (net1b.paramError === true || /^circuit \d+/.test(net1b.error))) {
+        /* C2 review (M2) + QA30: invalid explicitly stated per-circuit params refuse by circuit name in computeSystem too — detected via the structured paramError flag (regex kept as backstop) — legacy fallback is only for solver/topology failures, never for stated-parameter refusals. */
+        return { ok: false, error: net1b.error, pipe: usedSanManualC2 ? origManualC2.pipe : manual.pipe, components: [], warnings: [net1b.error], /* QA35: sanitized placeholder provenance */
+          operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
+      } else if (multiCircuitC2) {
+        multiNetWarnC2 = 'multi-circuit nodal solve failed (' + (net1b.error || 'network solve failed') + ') — falling back to legacy single-circuit handling; other circuits are not solved.';
+        /* QA34: if the manual placeholder only succeeded on SANITIZED
+         * defaults, the legacy fallback would report fabricated numbers —
+         * refuse with the original manual error instead. */
+        if (usedSanManualC2) {
+          return { ok: false, error: origManualC2.error || 'drawing-global parameters are invalid', pipe: origManualC2.pipe, components: [],
+            warnings: [multiNetWarnC2, origManualC2.error].filter(Boolean),
+            operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
+        }
       }
     }
     var density = manual.pipe.fluid.densityKgM3;
@@ -2672,7 +2927,7 @@
     });
     var completenessIssues = (EQUIP && EQUIP.systemIssues) ? EQUIP.systemIssues(elements, items) : [];
     return { ok: true, pipe: finalRes.pipe, components: finalRes.components,
-      warnings: finalRes.warnings.concat(hhWarnsM, completenessIssues.map(function (i) { return i.text; })),
+      warnings: finalRes.warnings.concat(multiNetWarnC2 ? [multiNetWarnC2] : [], circuitsIgnoredC2 ? [circuitsIgnoredC2] : [], hhWarnsM, completenessIssues.map(function (i) { return i.text; })),
       systemIssues: completenessIssues,
       totals: totalsOut, operatingPoint: operatingPoint, branchFlowsM3h: branchFlowsM3h,
       flowSignsByConnection: flowSignsForTopology(topo, items) };
