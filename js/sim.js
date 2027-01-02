@@ -1153,7 +1153,7 @@
       });
       else Object.keys(raw).forEach(function (k) {
         var nn = parseInt(k, 10);
-        if (Number.isFinite(nn) && String(nn) === k && raw[k] && typeof raw[k] === 'object') circOverridesC2[nn] = raw[k];
+        if (Number.isFinite(nn) && String(nn) === k && raw[k] && typeof raw[k] === 'object' && !Array.isArray(raw[k])) circOverridesC2[nn] = raw[k]; /* QA28: arrays are not override objects (either form) */
         else warnings.push('params.circuits[' + k + '] ignored — circuit keys must be integers naming an override object (QA26: non-integer keys and non-object entries are never silently dropped).');
       });
     })();
@@ -1879,7 +1879,7 @@
       }
     });
     var circuitIdxByUidC2 = Object.create(null);
-    circuits.forEach(function (cc2, cci2) { cc2.nodes.forEach(function (n2) { if (circuitIdxByUidC2[n2] == null) circuitIdxByUidC2[n2] = cci2; }); });
+    circuits.forEach(function (cc2) { cc2.nodes.forEach(function (n2) { if (circuitIdxByUidC2[n2] == null) circuitIdxByUidC2[n2] = cc2.index; }); }); /* QA28: key by recorded component index, not push position */
     var components = [], compDpTotal = 0, pumpRiseTotal = 0, hasPD = false;
     var pumpUidsW = [], pumpFlowsW = Object.create(null);
     els.forEach(function (el) {
@@ -2033,7 +2033,8 @@
       systemHeadM: headMOk ? (totalDp + compDpTotal) / loopRhoG51 : null,
       reason: opPumps.length ? null : 'no pump in the network — flows are set by the stated injections/boundary, there is no pump operating point to solve'
     };
-    var circuitSummaries = circuits.map(function (cc, cci) {
+    var circuitSummaries = circuits.map(function (cc) {
+      var cci = cc.index; /* QA28: recorded component index keys circuitRecords */
       var rec = circuitRecords[cci] || {};
       var pumpsC = cc.nodes.filter(function (n) { return isPumpResolved(resolved[n]); });
       var pfC = {};

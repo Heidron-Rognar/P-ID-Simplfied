@@ -525,7 +525,7 @@
           return Number.isFinite(cs.pumpFlows[u]) ? u + ' ' + dsp(cs.pumpFlows[u], 'm³/h', 2) : u + ' —';
         }).join(', ') : 'no pump';
         var fluidLbl = cs.fluidId + (cs.glycolVolPct != null && cs.fluidId !== 'water' ? ' ' + simFmt(cs.glycolVolPct, 0) + '%' : '') + /* QA26/QA27: explicit 0% glycol renders (0 is falsy); a % on plain water is noise */
-          (cs.temperatureC != null ? ' ' + simFmt(cs.temperatureC, 0) + '°C' : '');
+          (cs.temperatureC != null ? ' ' + fmtScenarioVal(toDisplayValue(cs.temperatureC, '°C')) + ' ' + dispUnitFor('°C') : ''); /* QA28: temperature in active display units, like the main readout */
         return 'Loop ' + (cs.index != null ? cs.index + 1 : csi + 1) + ' (' + fluidLbl + '): ' + fl; /* QA27: true circuit index, not filtered position */
       }).join(' | ');
     }

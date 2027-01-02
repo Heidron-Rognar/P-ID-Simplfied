@@ -636,6 +636,16 @@ filed here — they are the calculation layer Phase 5 builds on.)
   to C3 (accepted for C2).
 - Test locks: §116 P41-01..04. Commit: this commit.
 
+### QA28 — Bot PASS-WITH-NOTES follow-ups on 352f242
+- Object-form `params.circuits` array values warn ignored
+  (parity with the array form).
+- Loops readout temperature uses display-unit conversion
+  (`toDisplayValue`/`dispUnitFor`) instead of hardcoded °C.
+- `circuitIdxByUidC2`/`circuitSummaries` key `circuitRecords`
+  by the recorded component index (`cc.index`), not push
+  position (latent until a component could be skipped).
+- Test locks: §117 P42-01..03. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports
