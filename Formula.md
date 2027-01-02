@@ -661,10 +661,18 @@ kind). `computeSystem` routes multi-circuit drawings to the nodal
 solver in both modes (D1/D2); single-circuit patterns remain
 bit-identical legacy (D5). Reported pump rises/powers in
 `computeNetwork` use each circuit's own density (QA26).
+`circuitSummaries` carry per-circuit totals (`pipeDpPa`,
+`componentDpPa`, `pumpRisePa`, `netPa`, `headM`, `systemHeadM`,
+`shaftPowerKw`); the PD relief/back-driven judgement (QA12/QA20/
+QA21) runs on every single-loop circuit, not only single-circuit
+drawings. Invalid drawing-global fluid/K values defer when
+`params.circuits` is stated (per-circuit refusals name the
+circuit); a stated per-circuit `pressurePa` must be finite > 0
+and unrecognized override keys warn (QA32).
 
 Implementation: `js/sim.js` (`computeNetwork`, `netBranchLaw`,
 `netSolveBranchFlow`, `netIllinois`, `netBranchDeriv`); D5 shim
-routing in `computeSystem`; locks §97–§120 in `tests/test-logic.js`.
+routing in `computeSystem`; locks §97–§121 in `tests/test-logic.js`.
 
 ---
 

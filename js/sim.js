@@ -1105,21 +1105,26 @@
     items = safeArray(items);
     elements = safeArray(elements);
     var warnings = [];
+    /* QA32 (C2-03): when per-circuit overrides are stated, invalid
+     * DRAWING-GLOBAL fluid/K values must not block circuits that fully
+     * override them — per-circuit validation below refuses by circuit
+     * name instead (inherited invalid values still refuse, better named). */
+    var circuitsPresentC2 = !!(params.circuits && typeof params.circuits === 'object' && Object.keys(params.circuits).length > 0);
     var props = FLUIDS.properties(params.fluidId || 'water', { temperatureC: params.temperatureC,
       concentration: params.glycolVolPct != null ? strictNum(params.glycolVolPct) / 100 : undefined,
       pressurePa: params.pressurePa != null ? strictNum(params.pressurePa) : undefined });
-    if (!props.ok) return { ok: false, error: props.error, warnings: warnings };
+    if (!props.ok && !circuitsPresentC2) return { ok: false, error: props.error, warnings: warnings };
     /* Stated-parameter rules identical to computeConnections. */
     var statedMinorK = params.minorK == null ? 0 : strictNum(params.minorK);
-    if (!Number.isFinite(statedMinorK) || statedMinorK < 0) {
+    if ((!Number.isFinite(statedMinorK) || statedMinorK < 0) && !circuitsPresentC2) {
       return { ok: false, error: 'minorK (stated ΣK) must be a finite number ≥ 0.', warnings: warnings };
     }
     var statedBendK = params.bendK == null ? 0 : strictNum(params.bendK);
-    if (!Number.isFinite(statedBendK) || statedBendK < 0) {
+    if ((!Number.isFinite(statedBendK) || statedBendK < 0) && !circuitsPresentC2) {
       return { ok: false, error: 'bendK (route-bend loss coefficient) must be a finite number ≥ 0.', warnings: warnings };
     }
     var statedRoughness = params.roughnessMm == null ? undefined : strictNum(params.roughnessMm);
-    if (statedRoughness !== undefined && (!Number.isFinite(statedRoughness) || statedRoughness < 0)) {
+    if (statedRoughness !== undefined && (!Number.isFinite(statedRoughness) || statedRoughness < 0) && !circuitsPresentC2) {
       return { ok: false, error: 'roughnessMm (stated pipe roughness) must be a finite number ≥ 0.', warnings: warnings };
     }
     /* Elements: skip uid-less entries (QA10 — prevents the
@@ -1168,6 +1173,15 @@
       ['fluidId', 'temperatureC', 'glycolVolPct', 'pressurePa', 'flowM3h', 'roughnessMm', 'minorK', 'bendK', 'defaultDiameterMm'].forEach(function (k) {
         if (ov[k] !== undefined) out[k] = ov[k];
       });
+      /* QA32 (C2-04): unrecognized override keys warn by name (typos like
+       * `tempreatureC` must not silently evaluate the global value);
+       * scaleMmPerUnit stays drawing-global. */
+      Object.keys(ov).forEach(function (k) {
+        if (['fluidId', 'temperatureC', 'glycolVolPct', 'pressurePa', 'flowM3h', 'roughnessMm', 'minorK', 'bendK', 'defaultDiameterMm'].indexOf(k) < 0) {
+          warnings.push('circuit ' + (ci + 1) + ': params.circuits[' + ci + '].' + k + ' ignored — not a per-circuit key' +
+            (k === 'scaleMmPerUnit' ? ' (scaleMmPerUnit is drawing-global — set it at the drawing level).' : '.'));
+        }
+      });
       if (ov.fluidId !== undefined && (typeof ov.fluidId !== 'string' || ov.fluidId.trim() === '')) {
         return { error: 'circuit ' + (ci + 1) + ': fluidId must be a non-empty string.' };
       }
@@ -1177,6 +1191,14 @@
         var fvC2 = strictNum(ov.flowM3h);
         if (!Number.isFinite(fvC2) || fvC2 <= 0) return { error: 'circuit ' + (ci + 1) + ': flowM3h must be a finite number > 0.' };
         out.flowM3h = fvC2;
+      }
+      /* QA32 (C2-04): an explicitly stated per-circuit pressurePa must be
+       * usable — a non-positive/non-finite value previously fell silently
+       * back to the fluids layer's default pressure. */
+      if (ov.pressurePa !== undefined) {
+        var ppC2v = strictNum(ov.pressurePa);
+        if (!Number.isFinite(ppC2v) || ppC2v <= 0) return { error: 'circuit ' + (ci + 1) + ': pressurePa must be a finite number > 0.' };
+        out.pressurePa = ppC2v;
       }
       var minorKC = out.minorK == null ? 0 : strictNum(out.minorK);
       if (!Number.isFinite(minorKC) || minorKC < 0) return { error: 'circuit ' + (ci + 1) + ': minorK (stated ΣK) must be a finite number ≥ 0.' };
@@ -1190,9 +1212,9 @@
       out._defDia = defDiaInC != null ? defDiaInC : DEFAULT_DIAMETER_MM;
       return out;
     }
-    var ctx = { graph: graph, params: params, densityKgM3: props.densityKgM3,
-      dynamicViscosityPaS: props.dynamicViscosityPaS, statedRoughness: statedRoughness,
-      rhoG: props.densityKgM3 * EQUIP.G, evals: 0, pumpProblems: Object.create(null) };
+    var ctx = { graph: graph, params: params, densityKgM3: props.ok ? props.densityKgM3 : 0,
+      dynamicViscosityPaS: props.ok ? props.dynamicViscosityPaS : 0, statedRoughness: statedRoughness,
+      rhoG: props.ok ? props.densityKgM3 * EQUIP.G : 0, evals: 0, pumpProblems: Object.create(null) }; /* QA32: placeholders only — swapped per circuit before any branch-law eval */
     /* Injections {uid: m3/h}, hostile-safe reads. */
     var injections = Object.create(null);
     try {
@@ -1218,10 +1240,10 @@
     var scaleN = safeNum(params.scaleMmPerUnit); /* C2: geometry scale stays drawing-global */
     var scaleM = Number.isFinite(scaleN) && scaleN > 0 ? scaleN : DEFAULT_SCALE_MM_PER_UNIT;
     var statedDefDiaN = params.defaultDiameterMm == null ? null : strictNum(params.defaultDiameterMm);
-    if (statedDefDiaN != null && !(Number.isFinite(statedDefDiaN) && statedDefDiaN > 0)) {
+    if (statedDefDiaN != null && !(Number.isFinite(statedDefDiaN) && statedDefDiaN > 0) && !circuitsPresentC2) {
       return { ok: false, error: 'defaultDiameterMm (assumed diameter for untagged pipes) must be a finite number > 0.', warnings: warnings };
     }
-    var defDia = statedDefDiaN != null ? statedDefDiaN : DEFAULT_DIAMETER_MM;
+    var defDia = statedDefDiaN != null && Number.isFinite(statedDefDiaN) && statedDefDiaN > 0 ? statedDefDiaN : DEFAULT_DIAMETER_MM; /* QA32: invalid global falls back to the default when circuits override (statics use per-circuit _defDia) */
     /* Statics are built per circuit inside the component loop (C2
      * per-circuit DN-default/minor-K/bend-K); staticByItem accumulates
      * across circuits (each graph item belongs to exactly one). */
@@ -1859,7 +1881,10 @@
       return true;
     });
     var velByIndexR = pipeResults.map(function (r) { return r.skipped ? null : r.velocityMps; });
-    var pipe = { ok: true, fluid: props, flowM3h: p2.flowM3h, results: pipeResults,
+    var fluidRepC2 = props;
+    if (circuitRecords.length && circuitRecords[0] && circuitRecords[0].props && circuitRecords[0].props.ok &&
+        (circuits.length === 1 || !props.ok)) fluidRepC2 = circuitRecords[0].props; /* QA32 (C2-03): single-circuit pipe.fluid is that circuit's fluid; invalid global defers to the first circuit */
+    var pipe = { ok: true, fluid: fluidRepC2, flowM3h: p2.flowM3h, results: pipeResults,
       totalPressureDropPa: totalDp, computedCount: computedCount, warnings: pipeWarningsF };
 
     /* ---- Reporting: components ---- */
@@ -1882,6 +1907,8 @@
     var circuitIdxByUidC2 = Object.create(null);
     circuits.forEach(function (cc2) { cc2.nodes.forEach(function (n2) { if (circuitIdxByUidC2[n2] == null) circuitIdxByUidC2[n2] = cc2.index; }); }); /* QA28: key by recorded component index, not push position */
     var components = [], compDpTotal = 0, pumpRiseTotal = 0, hasPD = false;
+    var compDpByCircuitC2 = [], pumpRiseByCircuitC2 = [], shaftByCircuitC2 = []; /* QA32: per-circuit accumulators (C2-02 summaries, C2b-01 PD judgement) */
+    function addCircC2(arr, uid, v) { var cix = circuitIdxByUidC2[uid]; if (cix != null && Number.isFinite(v)) arr[cix] = (arr[cix] || 0) + v; }
     var pumpUidsW = [], pumpFlowsW = Object.create(null);
     els.forEach(function (el) {
       if (!el || typeof el !== 'object' || el.uid == null) return;
@@ -1941,7 +1968,9 @@
           /* Signed rise (QA10/CRITICAL-3): a pump opposing the branch
            * traversal subtracts, exactly as in the branch law. */
           if (de.pump && !de.pd) pumpRiseTotal += de.dir * (ev.pressureRisePa || 0);
-        } else if (!ev.skipped) compDpTotal += ev.pressureDropPa || 0;
+          if (de.pump && !de.pd) addCircC2(pumpRiseByCircuitC2, el.uid, de.dir * (ev.pressureRisePa || 0));
+          if (ev.shaftPowerKw != null) addCircC2(shaftByCircuitC2, el.uid, ev.shaftPowerKw);
+        } else if (!ev.skipped) { compDpTotal += ev.pressureDropPa || 0; addCircC2(compDpByCircuitC2, el.uid, ev.pressureDropPa || 0); }
         if (de.pump && detRec.Q * de.dir < 0) {
           warnings.push(el.uid + ' (' + res.type.id + '): solution flow is opposite the pump discharge direction — the pump curve is evaluated at |Q| (reverse-flow operation is approximate in the network solver).');
         }
@@ -1958,7 +1987,7 @@
         }
       } else {
         Object.keys(de.ev).forEach(function (k) { entry[k] = de.ev[k]; });
-        compDpTotal += de.ev.pressureDropPa || 0;
+        compDpTotal += de.ev.pressureDropPa || 0; addCircC2(compDpByCircuitC2, el.uid, de.ev.pressureDropPa || 0);
         if (de.vels && de.vels.length > 1) {
           var v0 = null, amb = false;
           de.vels.forEach(function (v) { if (v0 == null) v0 = v.velocityMps; else if (v.velocityMps !== v0) amb = true; });
@@ -1991,15 +2020,22 @@
      * previously the pump silently ran at any pressure with
      * pumpRisePa = 0 and no advisory. (Sole-bridge PD zones have
      * independent datums, so no required rise is judged there.) */
-    if (singleLoop && hasPD) {
-      var pdUidsLoop = pumpUidsW.filter(function (u) { var r9 = resolved[u]; return r9 && r9.type.kind === 'pump-pd'; });
+    circuits.forEach(function (ccPD) {
+      if (!(ccPD.branches.length === 1 && ccPD.branches[0].loop)) return;
+      var pdUidsLoop = pumpUidsW.filter(function (u) { var r9 = resolved[u]; return circuitIdxByUidC2[u] === ccPD.index && r9 && r9.type.kind === 'pump-pd'; });
+      if (!pdUidsLoop.length) return;
+      var pipeDpPD = 0;
+      pipeResults.forEach(function (rPD, idxPD) { if (!rPD.skipped && itemCircuitIdx[idxPD] === ccPD.index) pipeDpPD += rPD.pressureDropPa || 0; });
+      var compDpPD = compDpByCircuitC2[ccPD.index] || 0;
+      var pumpRisePD = pumpRiseByCircuitC2[ccPD.index] || 0;
+      var flowPD = ccPD.branches[0].flowM3h || 0;
+      var loopSgnPD = flowPD > 0 ? 1 : (flowPD < 0 ? -1 : 0);
       if (pdUidsLoop.length === 1) {
         var pdRatedKpa = +resolved[pdUidsLoop[0]].values.ratedPressureRiseKpa;
-        /* QA20-02: flow-direction required PD rise = loop losses − signed centrifugal rise (pumpRiseTotal is traversal-signed, losses are unsigned magnitudes opposing loopSgn). Judging losses alone masked real lifts behind opposing pumps and fabricated lifts behind aiding ones. */
-        var pdSigned20 = loopSgn !== 0 ? (loopSgn * (totalDp + compDpTotal) - pumpRiseTotal) : (totalDp + compDpTotal);
+        /* QA20-02/QA32: flow-direction required PD rise per circuit = loop losses − signed centrifugal rise. */
+        var pdSigned20 = loopSgnPD !== 0 ? (loopSgnPD * (pipeDpPD + compDpPD) - pumpRisePD) : (pipeDpPD + compDpPD);
         var pdRequiredPa = Math.abs(pdSigned20);
         if (pdSigned20 < -1) {
-          /* QA21 (re-audit note): over-aiding centrifugal — the PD pump is back-driven across a reverse differential; a relief-lift message here would be wrong. */
           warnings.push(pdUidsLoop[0] + ' (pump-pd): aiding centrifugal pump(s) exceed the loop losses at the fixed flow — the PD pump sees a reverse differential of ' + (pdRequiredPa / 1000).toFixed(1) +
             ' kPa (back-driven: it absorbs pressure instead of supplying it), so the relief rating is not engaged; check the pump arrangement and the PD pump reverse-differential tolerance. PD efficiency is not applied in solve mode (shaft power excluded).');
         } else if (Number.isFinite(pdRatedKpa) && pdRatedKpa > 0 && pdRequiredPa > pdRatedKpa * 1000) {
@@ -2007,9 +2043,8 @@
             ' kPa at the fixed flow, exceeding the rated pressure rise (relief rating) of ' + pdRatedKpa +
             ' kPa — a relief valve would lift; check the system resistance or the pump rating. PD efficiency is not applied in solve mode (shaft power excluded).');
         }
-      } else if (pdUidsLoop.length > 1) {
-        /* QA20-02: several PD pumps share one loop — the combined required rise is known but its split is indeterminate, so judge it jointly instead of silently skipping. */
-        var pdSignedMulti20 = loopSgn !== 0 ? (loopSgn * (totalDp + compDpTotal) - pumpRiseTotal) : (totalDp + compDpTotal);
+      } else {
+        var pdSignedMulti20 = loopSgnPD !== 0 ? (loopSgnPD * (pipeDpPD + compDpPD) - pumpRisePD) : (pipeDpPD + compDpPD);
         var pdReqMulti20 = Math.abs(pdSignedMulti20);
         if (pdSignedMulti20 < -1) {
           warnings.push(pdUidsLoop.join(', ') + ' (pump-pd): multiple PD pumps share this loop and aiding centrifugal pump(s) exceed the loop losses at the fixed flow — combined reverse differential ' + (pdReqMulti20 / 1000).toFixed(1) + ' kPa (back-driven), split indeterminate; check the pump arrangement and reverse-differential tolerance. PD efficiency is not applied in solve mode (shaft power excluded).');
@@ -2017,7 +2052,7 @@
           warnings.push(pdUidsLoop.join(', ') + ' (pump-pd): multiple PD pumps share this loop — their combined required rise is ' + (pdReqMulti20 / 1000).toFixed(1) + ' kPa at the fixed flow, but the split between them is indeterminate, so individual relief ratings are not judged. PD efficiency is not applied in solve mode (shaft power excluded).');
         }
       }
-    }
+    });
     var totals = { pipeDpPa: totalDp, componentDpPa: compDpTotal,
       pumpRisePa: pumpRiseTotal, netPa: netPa };
     /* C2 review (M1): loop heads divide by the single circuit's RECORDED rhoG, never the mutable shared ctx — order-independent by construction (multi-circuit heads are null anyway). */
@@ -2040,13 +2075,29 @@
       var pumpsC = cc.nodes.filter(function (n) { return isPumpResolved(resolved[n]); });
       var pfC = {};
       pumpsC.forEach(function (u) { if (pumpFlowsW[u] != null) pfC[u] = pumpFlowsW[u]; });
+      /* QA32 (C2-02): per-circuit totals (global totals remain the cross-circuit sums). netPa/headM follow the global single-loop conventions per circuit. */
+      var pipeDpS = 0;
+      pipeResults.forEach(function (rS, idxS) { if (!rS.skipped && itemCircuitIdx[idxS] === cci) pipeDpS += rS.pressureDropPa || 0; });
+      var compDpS = compDpByCircuitC2[cci] || 0;
+      var pumpRiseS = pumpRiseByCircuitC2[cci] || 0;
+      var loopBrS = cc.branches.length === 1 && cc.branches[0].loop ? cc.branches[0] : null;
+      var flowS = loopBrS ? (loopBrS.flowM3h || 0) : 0;
+      var sgnS = flowS > 0 ? 1 : (flowS < 0 ? -1 : 0);
+      var hasPDS = pumpUidsW.some(function (u) { return circuitIdxByUidC2[u] === cci && resolved[u] && resolved[u].type.kind === 'pump-pd'; });
+      var rhoS = rec.props ? rec.props.densityKgM3 : props.densityKgM3;
+      var loopOkS = !!loopBrS && !hasPDS;
       return { index: cci, nodes: cc.nodes, pumps: pumpsC, pumpFlows: pfC,
         flowM3h: pumpsC.length === 1 && pumpFlowsW[pumpsC[0]] != null ? pumpFlowsW[pumpsC[0]] : null,
         boundary: cc.boundary || null, branchCount: cc.branches.length,
         fluidId: (rec.params && rec.params.fluidId) || 'water',
         temperatureC: rec.params ? rec.params.temperatureC : undefined,
         glycolVolPct: rec.params && rec.params.glycolVolPct != null ? rec.params.glycolVolPct : null,
-        densityKgM3: rec.props ? rec.props.densityKgM3 : props.densityKgM3 };
+        densityKgM3: rhoS,
+        pipeDpPa: pipeDpS, componentDpPa: compDpS, pumpRisePa: pumpRiseS,
+        netPa: loopOkS ? (pumpRiseS - sgnS * (pipeDpS + compDpS)) : null,
+        headM: loopOkS ? sgnS * pumpRiseS / (rhoS * EQUIP.G) : null,
+        systemHeadM: loopOkS ? (pipeDpS + compDpS) / (rhoS * EQUIP.G) : null,
+        shaftPowerKw: shaftByCircuitC2[cci] || 0 };
     });
     return { ok: true, pipe: pipe, components: components, warnings: warnings,
       totals: totals, heads: heads, circuits: circuits, circuitSummaries: circuitSummaries,

@@ -682,6 +682,27 @@ filed here — they are the calculation layer Phase 5 builds on.)
   graph edges.
 - Test locks: §120 P45-01..02. Commit: this commit.
 
+### QA32 — Gemini Hydrogen re-audit follow-ups on 04c8acf
+- **C2b-01 (fixed):** PD relief/back-driven judgement now runs
+  per single-loop circuit in multi-circuit drawings (was gated
+  on the global singleLoop, silently skipping relief warnings
+  whenever 2+ circuits existed). Single-circuit wording/values
+  unchanged.
+- **C2-02 (fixed):** `circuitSummaries` carry per-circuit
+  `pipeDpPa`/`componentDpPa`/`pumpRisePa`/`netPa`/`headM`/
+  `systemHeadM`/`shaftPowerKw`; sums equal the global totals.
+- **C2-03 (fixed):** invalid drawing-global fluid/K values
+  defer when `params.circuits` is stated — full overrides
+  solve, inherited invalids refuse by circuit name;
+  single-circuit `pipe.fluid` is the circuit's fluid.
+- **C2-04 (fixed):** stated per-circuit `pressurePa` must be
+  finite > 0 (refuses by circuit name); unknown override keys
+  warn by name (`scaleMmPerUnit` noted drawing-global).
+- C2-05 accepted-as-designed (whole-drawing legacy fallback
+  with named warning — never-partial-numbers policy);
+  C2-06 polish deferred to C3.
+- Test locks: §121 P46-01..08. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

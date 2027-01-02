@@ -1200,4 +1200,9 @@ circuits and never affect routing or readouts. On a
 single-circuit drawing, `computeSystem`'s D5 legacy path does not
 apply `params.circuits` (it warns); `computeNetwork` applies
 circuit 0's override. Pump rises/powers reported by
-`computeNetwork` use each circuit's own density.
+`computeNetwork` use each circuit's own density. When
+`params.circuits` is stated, invalid drawing-global fluid/K
+values do not block fully-overriding circuits (refusals name
+the circuit); `pipe.fluid` is the single circuit's fluid on
+single-circuit drawings. PD relief/back-driven advisories are
+judged per single-loop circuit in multi-circuit drawings.
