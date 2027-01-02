@@ -217,6 +217,13 @@ preference (QA10-04; local fuzz rerun 200/200 + 120/120), and a
 bundle of silent-boundary/identity guards (QA10-05, §98
 P23-01…P23-13; suite 787/0).
 
+Engineering Verification Protocol adopted 2027-01-01 (repo root
+`ENGINEERING_VERIFICATION_PROTOCOL.md`, with `.github/muse-instructions.md`,
+`AGENTS.md`, the PR template's §11 acceptance checklist, the QA-finding
+issue template, and a workflow that posts the protocol on every new PR):
+independent QA + benchmark/invariant verification per EVP §7 now governs
+every PR, including the PR #53 re-audit.
+
 Watch-outs inherited from Phase 1:
 - Dimension *semantics* are the module's responsibility: distinct
   quantities need distinct dimensions (e.g. flow coefficient ≠

@@ -1,0 +1,43 @@
+name: PR verification protocol (EVP)
+
+# Standing instruction to QA (Gemini or any AI/human auditor):
+# every new PR must be verified per ENGINEERING_VERIFICATION_PROTOCOL.md.
+# This job only posts the checklist comment; it never fails a PR.
+
+on:
+  pull_request:
+    types: [opened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  protocol:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const marker = '<!-- evp-protocol -->';
+            const body = [
+              marker,
+              '## Engineering Verification Protocol — mandatory for this PR',
+              '',
+              'This repository follows **`ENGINEERING_VERIFICATION_PROTOCOL.md`** (repo root) on every PR.',
+              'AI/human QA (incl. Gemini) must complete its §7 workflow on the *actual final code*:',
+              '',
+              '1. **Independent QA (§7 Stage 2):** inspect the diff + surrounding code; mathematical/dimensional review; challenge assumptions; boundary probes.',
+              '2. **Independent engineering verification (§7 Stage 3):** benchmarks derived *independently* of the implementation (analytical / CoolProp / PsychroLib / ASHRAE / invariants such as KCL/KVL/energy balance) — never expected values copied from code output (§9).',
+              '3. **Final acceptance (§11):** equations + dimensions checked, benchmarks + tests + regressions pass, findings addressed or documented, limitations stated.',
+              '',
+              'Findings use the §8 format (ID, severity, file/location, evidence, reproduction, expected vs actual, correction, verification status) — see `.github/ISSUE_TEMPLATE/qa-finding.md`.',
+              'Author: fill the **Verification evidence** section of the PR template with measured results and tolerances (§6).',
+              '',
+              'Distilled rules also live in `.github/muse-instructions.md` and `AGENTS.md`.',
+            ].join('\n');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.payload.number,
+              body: body,
+            });
