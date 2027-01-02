@@ -941,7 +941,9 @@
     if (!Number.isFinite(pipeLoss) || !Number.isFinite(compLoss) || !Number.isFinite(pumpRisePa)) {
       return { invalid: 'branch law non-finite at Q=' + Q + ' m³/h (pipe loss ' + pipeLoss + ', component loss ' + compLoss + ', pump rise ' + pumpRisePa + ')' };
     }
-    var out = { dropPa: sgn * (pipeLoss + compLoss) - pumpRisePa,
+    var dropPa105 = sgn * (pipeLoss + compLoss) - pumpRisePa;
+    if (!Number.isFinite(dropPa105)) return { invalid: 'branch law drop non-finite at Q=' + Q + ' m³/h (loss sums overflow)' }; /* bot QA round 3: individually finite sums can still overflow */
+    var out = { dropPa: dropPa105,
       pipeLossPa: pipeLoss, compLossPa: compLoss, pumpRisePa: pumpRisePa };
     if (detail) out.detail = { pipes: detPipes || [], elements: detEls || [] };
     return out;

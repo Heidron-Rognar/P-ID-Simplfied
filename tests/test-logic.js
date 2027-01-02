@@ -4778,7 +4778,7 @@ var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
 ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v10/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v3/.test(idx70) &&
-  /js\/sim\.js\?v=20270101-p5-v8/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v4/.test(idx70) &&
+  /js\/sim\.js\?v=20270101-p5-v9/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v5/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
   !/parseFloat\(row\.querySelector/.test(appSrc70),
@@ -5766,8 +5766,8 @@ ok(/constraints: \{ min: 10, max: 2000 \}/.test(appSrc85) &&
   FLUIDS.elevationFromPressurePa(2000000).ok === false,
   'loop-pressure cap is 2000 kPa (widget, registry, ranges); pressurized loops have no ISA elevation mirror (P10-05)');
 ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v10') >= 0 &&
-  idx85.indexOf('js/sim.js?v=20270101-p5-v8') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
-  idx85.indexOf('js/fluids.js?v=20270101-p5-v8') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v8') === -1 &&
+  idx85.indexOf('js/sim.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
+  idx85.indexOf('js/fluids.js?v=20270101-p5-v8') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v9') === -1 &&
   idx85.indexOf('js/sim.js?v=20270101-p5-v4') === -1 && idx85.indexOf('js/sim.js?v=20270101-p5-v2') === -1 && idx85.indexOf('js/sim.js?v=20270101-p5-v1') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
   'cache tags follow content for fluids/app/sim/psychrolib (P10-04)');
 var psychroSrc85 = fs70.readFileSync(__dirname + '/../js/psychrolib.js', 'utf8');
@@ -5860,7 +5860,7 @@ ok(dead86.ok === false && /0\.5 K from 212 °C/.test(dead86.error) &&
   FLUIDS.properties('water', { temperatureC: 150 }).ok === false,
   'above-table-range error explains the saturation deadband when pressure is stated (P11-06)');
 ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v10') >= 0 &&
-  idx86.indexOf('js/sim.js?v=20270101-p5-v8') >= 0,
+  idx86.indexOf('js/sim.js?v=20270101-p5-v9') >= 0,
   'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
 
@@ -6275,7 +6275,7 @@ ok(graph95m.components.length === 1 && graph95m.graph.edges.length === 5 &&
 var scope95 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx95 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(scope95.indexOf('8831.57') >= 0 && scope95.indexOf('10.6132') >= 0 && scope95.indexOf('CONFIRMED') >= 0 &&
-  idx95.indexOf('js/sim.js?v=20270101-p5-v8') >= 0,
+  idx95.indexOf('js/sim.js?v=20270101-p5-v9') >= 0,
   'mesh golden recorded pre-implementation; decisions D1-D5 confirmed; sim tag bumped (P20-02)');
 
 /* §96 QA9 stress follow-ups (2027-01-01): Appendix A golden was
@@ -6295,7 +6295,7 @@ ok(simSrc96.indexOf('focusEdgeCount') >= 0 && simSrc96.indexOf('pathEdgeSet') >=
   simSrc96.indexOf('pathEdges.length > compEdges()') === -1 && simSrc96.indexOf('pathEdges.indexOf') === -1,
   'walkFrom hoisted: edge count once + Set membership, no per-step rescans (P21-02)');
 var idx96 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx96.indexOf('js/sim.js?v=20270101-p5-v8') >= 0,
+ok(idx96.indexOf('js/sim.js?v=20270101-p5-v9') >= 0,
   'sim cache tag bumped for QA9-01 (P21-03)');
 
 
@@ -6398,7 +6398,7 @@ ok(guard97.ok && near97(q97(guard97, 'm1'), 10.6102) &&
 
 var idx97 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var scope97 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
-ok(idx97.indexOf('js/sim.js?v=20270101-p5-v8') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
+ok(idx97.indexOf('js/sim.js?v=20270101-p5-v9') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
   scope97.indexOf('Appendix B') >= 0,
   'sim cache tag p5-v3; segment/uneven goldens recorded in scope Appendix B (P22-08)');
 
@@ -6538,7 +6538,7 @@ ok(rev98.ok && (rev98.warnings || []).join(' ').indexOf('opposite the pump disch
 
 var scope98 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx98 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx98.indexOf('js/sim.js?v=20270101-p5-v8') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
+ok(idx98.indexOf('js/sim.js?v=20270101-p5-v9') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
   scope98.indexOf('fixed-flow') >= 0 && scope98.indexOf('QA10') >= 0,
   'sim cache tag p5-v4; scope §7 records PD/netPa/QA10 rules (P23-13)');
 
@@ -6599,7 +6599,7 @@ ok(simSrc99.indexOf('central difference cancelled at a fold') === -1 &&
 var bugs99 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/bugs.md', 'utf8');
 var wf99 = fs70.readFileSync(__dirname + '/../.github/workflows/pr-verification-protocol.yml', 'utf8');
 var idx99 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx99.indexOf('js/sim.js?v=20270101-p5-v8') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
+ok(idx99.indexOf('js/sim.js?v=20270101-p5-v9') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
   bugs99.indexOf('QA11-04') >= 0 && wf99.indexOf('intentional') >= 0,
   'sim tag p5-v6; QA11 registry entries; workflow opened-only trigger documented intentional (QA11-07) (P24-06)');
 
@@ -6731,7 +6731,7 @@ ok(idx100.indexOf('id="sim-glycol" min="0" max="57"') >= 0 &&
   idx100.indexOf('id="sim-temp" min="-50" max="100"') >= 0 &&
   asm100.indexOf('Water only today') === -1 && asm100.indexOf('plus EG/PG glycol') >= 0 &&
   fml100.indexOf('contribute constant head') === -1 && fml100.indexOf('contribute NO head') >= 0 &&
-  idx100.indexOf('js/sim.js?v=20270101-p5-v8') >= 0,
+  idx100.indexOf('js/sim.js?v=20270101-p5-v9') >= 0,
   'glycol slider capped at the correlation-safe 57 vol%; temp slider -50..100; A6/A23/A14/A27 + F16 drift corrected; sim tag p5-v6 (QA12) (P25-10)');
 
 var regS100 = reg58();
@@ -6862,6 +6862,30 @@ var samePort104 = SIM.computeNetwork([
   { uid: 'CH', symbolId: 'chiller', tag: 'CH' } ], Object.assign({}, topoBase, { flowM3h: 5 }));
 ok(samePort104.ok && samePort104.warnings.some(function (w) { return /entered and left via the same named port \(discharge\)/.test(w); }),
   'same-port pump wiring (discharge→discharge through one pump) warns as contradictory, treated reversed (bot L5) (P29-05)');
+
+
+/* §105 Gemini bot review round 3 on 2b17082 (PASS WITH NOTES, no
+ * High/Medium) follow-ups (2027-01-01): dropPa sum overflow guard
+ * completes L1; floating connections never count as connected in
+ * systemIssues (a floating-only tower keeps the error); binder
+ * status through QA15, A6 glycol body sentence, and the three
+ * repo facts restored to muse-instructions (P30-01..04). */
+var simSrc105 = fs70.readFileSync(__dirname + '/../js/sim.js', 'utf8');
+ok(simSrc105.indexOf('branch law drop non-finite at Q=') >= 0 && simSrc105.indexOf('dropPa105') >= 0,
+  'netBranchLaw rejects a non-finite dropPa SUM (individually finite losses can still overflow) (bot R3 L1) (P30-01)');
+var issFloat105 = EQUIP.systemIssues(
+  [ { uid: 'CH1', symbolId: 'chiller', eng: { condenserType: 'water' } },
+    { uid: 'CT1', symbolId: 'legacy-vessels-tower', symbolName: 'Cooling Tower' } ],
+  [ { id: 'f1', fromEl: 'CT1', fromPort: 'o', toEl: null, toPort: null, system: 'cooling-water' } ]);
+ok(issFloat105.some(function (i) { return i.level === 'error' && /no CONNECTED cooling tower/.test(i.text); }),
+  'floating tower connection does not count as connected — error stands (bot R3 L2) (P30-02)');
+var binder105 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/README.md', 'utf8');
+var asm105 = fs70.readFileSync(__dirname + '/../Assumptions.md', 'utf8');
+ok(binder105.indexOf('QA15') >= 0 && asm105.indexOf('concentration-dependent freezing') >= 0,
+  'binder status current through QA15; A6 body covers glycol correlations + freezing limits (bot R3 L3) (P30-03)');
+var muse105 = fs70.readFileSync(__dirname + '/../.github/muse-instructions.md', 'utf8');
+ok(muse105.indexOf('whitelist sanitiser') >= 0 && muse105.indexOf('module.exports') >= 0 && muse105.indexOf('?v=') >= 0,
+  'muse-instructions restores loadJSON whitelist, ?v= bump, dual-export facts (bot R3 L3) (P30-04)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

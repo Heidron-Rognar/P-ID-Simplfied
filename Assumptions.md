@@ -41,7 +41,9 @@ replace with project/vendor data.
 - **A6 — Water today (plus EG/PG glycol–water).** Water properties come from the saturated-liquid
   table (ASHRAE Fundamentals), linearly interpolated in temperature
   (Formula F5), valid 0–100 °C. Outside that range the simulator fails
-  explicitly.
+  explicitly. EG/PG glycol–water uses Melinder correlations (A8) over
+  the stated concentration, with concentration-dependent freezing
+  limits; outside the supported range it likewise fails explicitly.
 - **A7 — Pressure-independent liquid properties.** The saturated-table
   values are used at any operating pressure; pressure dependence of liquid
   ρ/μ/cp is neglected (small for water in HVAC ranges).

@@ -460,6 +460,16 @@ filed here — they are the calculation layer Phase 5 builds on.)
   fuzz watchlist, not a confirmed defect.
 - Test locks: §104 P29-01..05. Commit: this commit.
 
+### QA16 — Gemini bot review round 3 (PASS WITH NOTES) follow-ups
+- L1: `dropPa` sum-overflow guard completes the QA15 L1 fix.
+- L2: floating connections (null endpoint) never count as
+  connected in `systemIssues`.
+- L3 (doc/metadata): PR title de-counted (no suite figure to go
+  stale), binder status through QA15, A6 glycol body sentence,
+  repo facts (loadJSON whitelist, `?v=` bumps, dual export)
+  restored to muse-instructions.
+- Test locks: §105 P30-01..04. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

@@ -57,3 +57,14 @@ PR: developer implements → independent QA inspects the *actual diff*
 - [ ] Tests: suite + smoke pass; coverage of new behaviour present;
       no tolerance/golden manipulation without justification.
 - [ ] Findings reported in §8 format with evidence; severity honest.
+
+## Repo facts future audits must enforce
+
+- `loadJSON` is a whitelist sanitiser with unknown-field preservation:
+  known fields are validated/dropped when invalid, unknown host/ECF
+  extension fields survive verbatim (deep-copied); `eng`/component-type
+  payloads on resolved types are range/enum-checked (see editor.js).
+- Any served-script change must bump its `?v=` cache tag in BOTH
+  `index.html` and `public-assets/index.html` (mirrors byte-identical).
+- Every `js/*.js` module dual-exports for browser + Node:
+  `global.PID_* = api; if (typeof module !== 'undefined') module.exports = api;`

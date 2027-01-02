@@ -449,8 +449,9 @@
         /* QA12: an electrical line does not hydraulically connect
          * its endpoints — a chiller tied only by an electrical
          * connection must not count as connected. (Other systems
-         * are piped fluids and do count.) */
-        if (!c || c.system === 'electrical') return;
+         * are piped fluids and do count.) Bot QA round 3: a floating
+         * connection (either endpoint null) connects nothing. */
+        if (!c || c.system === 'electrical' || c.fromEl == null || c.toEl == null) return;
         if (c.fromEl != null) connected[c.fromEl] = true;
         if (c.toEl != null) connected[c.toEl] = true;
       });
