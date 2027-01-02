@@ -666,10 +666,15 @@ QA38: only *applicable* overrides (in-range index, plain-object
 entry with an effective key) trigger nodal routing — no-op entries
 (`{0: undefined}`, `{99: {}}`, malformed-only) stay legacy and warn
 identically to `computeNetwork`; the single-circuit headline
-`pipe.flowM3h` is the solved flow. Known gap: the nodal branch law
-does not yet charge branch-end tee junction K (F17 legacy paths
-do); multi-circuit/theta drawings via `computeNetwork` therefore
-differ slightly from legacy theta goldens.
+`pipe.flowM3h` is the solved flow. QA43: the nodal branch law now
+charges single-port tee K (F17) at every branch end terminated by
+a tee element (per-leg fitting loss), with tee reporting summing
+the applied end charges — `computeNetwork` theta matches an
+independent Python golden (§132); the legacy pattern solvers'
+trunk-end exemption (F17/A33) remains a pattern convention, so
+nodal theta (38.39 m³/h) deliberately differs from legacy theta
+(39.07 m³/h) while unstated single-circuit results stay
+bit-identical.
 Reported pump rises/powers in
 `computeNetwork` use each circuit's own density (QA26).
 `circuitSummaries` carry per-circuit totals (`pipeDpPa`,

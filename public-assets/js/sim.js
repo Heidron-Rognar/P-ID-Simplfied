@@ -936,6 +936,33 @@
           vels: vels, seqIdx: seqIdx });
       }
     }
+    /* QA43 (audit F8a root cause): branch-end junction losses — a tee
+     * at a branch endpoint node charges its single-port K (F17:
+     * 'branch' port 1.5, run port 0.5) on the incident edge velocity,
+     * mirroring the legacy theta/segment end losses. Mid-branch tees
+     * are already charged via evaluateComponent above; endpoint tees
+     * belong to no branch's evalUids. Convention note: the legacy
+     * pattern solvers exempt trunk ends (F17/A33 pattern artifact);
+     * the nodal solver charges every tee end (standard per-leg
+     * fitting loss) — NET theta therefore differs from legacy theta
+     * goldens by design (independent golden §132). */
+    if (aQ > 0 && velByIdx) {
+      var endSpecC2 = [{ uid: branch.from, si: 0 }, { uid: branch.to, si: branch.statics.length - 1 }];
+      for (var eiJ = 0; eiJ < endSpecC2.length; eiJ++) {
+        var eUidJ = endSpecC2[eiJ].uid, eSiJ = endSpecC2[eiJ].si;
+        if (eUidJ == null || eSiJ < 0 || velByIdx[eSiJ] == null) continue;
+        var eResJ = ctx.graph.resolved[eUidJ];
+        if (!eResJ || eResJ.type.id !== 'tee') continue;
+        var eEdgeJ = branch.edges[eSiJ];
+        if (!eEdgeJ) continue;
+        var kEndJ = junctionK(eResJ, endpointPort(eEdgeJ.item || eEdgeJ, eUidJ));
+        if (!(kEndJ > 0) || !Number.isFinite(kEndJ)) continue;
+        var vEndJ = velByIdx[eSiJ];
+        var lossEndJ = kEndJ * 0.5 * ctx.densityKgM3 * vEndJ * vEndJ;
+        compLoss += lossEndJ;
+        if (detEls) detEls.push({ uid: eUidJ, junctionEnd: true, lossPa: lossEndJ, velSi: eSiJ, vels: [{ si: eSiJ, id: branch.statics[eSiJ].item.id, velocityMps: vEndJ }] });
+      }
+    }
     /* Bot QA L1: an overflowed/non-finite sum must be invalid, never
      * a pin-able fixedQOk=true with an infinite drop. */
     if (!Number.isFinite(pipeLoss) || !Number.isFinite(compLoss) || !Number.isFinite(pumpRisePa)) {
@@ -1262,6 +1289,7 @@
     /* Per-component branch assembly + solve. */
     var heads = Object.create(null), circuits = [], branchFlows = new Map();
     var interiorDetail = Object.create(null); /* uid -> detail record */
+    var junctionEndDetail = Object.create(null); /* QA43: tee uid -> [{branch, Q, de}] branch-end charges (a junction tee is an end of several branches; interiorDetail's overwrite would keep only the last) */
     var junctionSetAll = Object.create(null), consumedInj = Object.create(null);
     var compErr = null, compErrParamC2 = false; /* QA30: stated-parameter refusals flagged structurally (computeSystem must not rely on error wording alone) */
     var elOrder = Object.create(null);
@@ -1709,6 +1737,7 @@
         det.elements.forEach(function (de) {
           if (de.pd) { pdNodes.push(de.uid); interiorDetail[de.uid] = { branch: b, Q: Q, de: de }; return; }
           elemDrop[de.uid] = de.pump ? -de.dir * de.risePa : (de.skipped ? 0 : sgn2 * (de.lossPa || 0));
+          if (de.junctionEnd) { (junctionEndDetail[de.uid] = junctionEndDetail[de.uid] || []).push({ branch: b, Q: Q, de: de }); return; } /* QA43: accumulate, never overwrite */
           interiorDetail[de.uid] = { branch: b, Q: Q, de: de };
         });
         var sumEdge = 0, sumElem = 0;
@@ -1943,11 +1972,28 @@
       var entry = { uid: el.uid, typeId: res.type.id, kind: res.type.kind,
         label: el.tag || el.label || el.uid };
       var detRec = interiorDetail[el.uid];
+      var jEndsRec = junctionEndDetail[el.uid];
+      if (jEndsRec && jEndsRec.length && res.type.id === 'tee') {
+        /* QA43: junction tee reporting = the branch-end charges the law
+         * actually applied (summed over incident branches), so headline
+         * totals reconcile with pump rise instead of a re-evaluated
+         * single-K component estimate. */
+        var jSum = 0;
+        jEndsRec.forEach(function (jr) { jSum += jr.de.lossPa || 0; });
+        entry.pressureDropPa = jSum;
+        entry.flowM3h = Math.abs(jEndsRec[0].Q);
+        entry.velocityMps = jEndsRec[0].de.vels && jEndsRec[0].de.vels.length ? jEndsRec[0].de.vels[0].velocityMps : null;
+        entry.junctionEndLosses = jEndsRec.length;
+        compDpTotal += jSum;
+        addCircC2(compDpByCircuitC2, el.uid, jSum);
+        components.push(entry);
+        return;
+      }
       if (!detRec && junctionSetAll[el.uid]) {
         entry.skipped = true;
         entry.skipReason = isPumpResolved(res)
           ? 'pump element at a network junction (degree ≠ 2 or carrying a stated injection) — its rise is not modelled by the network solver (C1b)'
-          : 'junction element — port-pair loss is not modelled by the network solver (C1b); interior elements are charged by their through-path ports';
+          : 'junction element — tee branch-end losses are charged per incident branch (F17/QA43); this element has no chargeable end at the solution (zero flow or no incident pipe)';
         components.push(entry);
         if (isPumpResolved(res)) {
           warnings.push(el.uid + ' (' + res.type.id + '): pump element sits at a network junction (degree ≠ 2 or carrying a stated injection) — its rise is not modelled by the network solver (C1b); make it a two-connection run element to include it and state no injection on it.');

@@ -1231,7 +1231,10 @@ is disabled (it is a site property). Pump-less stated-flow
 circuits are through-flow injection pairs between the first and
 last elements: a closed ring splits between the two joining
 paths (uniform circulation requires a head element); the warning
-names both nodes. The nodal solver does not yet charge
-branch-end tee junction K (legacy F17 paths do) — a C1b-era gap
-affecting `computeNetwork` theta/tee topologies; unstated
-single-circuit legacy results are unaffected.
+names both nodes. *Addendum (QA43):* the nodal solver now charges
+branch-end tee junction K at every tee-terminated branch end
+(standard per-leg fitting loss; reporting sums the applied
+charges per tee). The legacy pattern solvers' trunk-end exemption
+is a pattern convention, so `computeNetwork` theta answers differ
+from legacy theta goldens by design (independent golden, §132);
+unstated single-circuit legacy results are unaffected.

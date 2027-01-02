@@ -873,6 +873,25 @@ filed here — they are the calculation layer Phase 5 builds on.)
   unchanged).
 - Test locks: §131 P56-01. Commit: this commit.
 
+### QA43 — Nodal branch-end tee K (F8a root cause, deferred from QA38)
+- `netBranchLaw` charges single-port tee K (F17: branch port 1.5,
+  run port 0.5) at every branch end terminated by a tee element,
+  at the incident edge velocity; mid-branch tees unchanged
+  (through-path pair K via evaluateComponent).
+- Reporting: junction-end charges accumulate per tee across
+  branches (`junctionEndDetail`) and tee component Δp sums the
+  law-applied charges — headline totals reconcile exactly
+  (Σ(pipe+comp) = pump rise + junction head on theta).
+- Independent Python golden (analytic pump parabola, component
+  quadratics, Haaland): Qtot 38.3897, split 27.6203/10.7694,
+  Hb 38530 Pa — engine matches ±0.5%. Mesh/segment/uneven/ring
+  goldens unaffected (no tee junctions); legacy theta keeps the
+  F17 trunk-end exemption (39.0703 bit-identical). The nodal vs
+  legacy theta divergence is now a documented convention, not a
+  gap (prior QA38 attempt reverted for charging without the
+  reporting reconciliation + golden).
+- Test locks: §132 P57-01..03. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

@@ -189,7 +189,9 @@ registry gains per-circuit parameter groups (see §5 C3).
   seed-echo suppression + fluid-handler repaint. QA41 (§130 P55):
   picker refreshes from components on the refusal path too. QA42
   (§131 P56): scoped widgets repaint on same-index occupant
-  shifts after deletions.
+  shifts after deletions. QA43 (§132 P57): nodal branch-end tee
+  K charged per-leg with reconciled reporting (independent
+  golden); legacy trunk exemption retained as pattern convention.
 
 ## 5. Non-goals (explicit)
 
