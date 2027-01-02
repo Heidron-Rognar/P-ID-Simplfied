@@ -1557,8 +1557,16 @@
             isl.push(cn);
             (adjI[cn] || []).forEach(function (nx) { if (!seenI[nx]) { seenI[nx] = true; stackI.push(nx); } });
           }
+          /* QA56 (Ultra QA round 12 follow-up): canonical datum — the
+           * island reference is the lowest junction uid (lexicographic),
+           * NOT the first by element insertion order. Insertion-order
+           * datums flip with input ordering, sending Newton/bisect down
+           * different numeric paths per order (the QA54/QA55 order-
+           * sensitivity mechanism); a uid-canonical datum makes the
+           * unknown set identical for any input permutation. */
           var r0 = isl.slice().sort(function (a, b) {
-            return (elOrder[a] != null ? elOrder[a] : 1e9) - (elOrder[b] != null ? elOrder[b] : 1e9);
+            var sa56 = String(a), sb56 = String(b);
+            return sa56 < sb56 ? -1 : (sa56 > sb56 ? 1 : 0);
           })[0];
           islandRefs.push(r0); refSet[r0] = true;
           isl.forEach(function (j) { islandOf[j] = islIdx; });
@@ -1872,24 +1880,44 @@
             }
           }
           findBracket48();
-          /* QA55 (Ultra QA round 11 HIGH): the sign change can hide in a
-           * sliver between the last finite scan point and the
-           * evaluability boundary (depicted minQ>0 parallel REV case:
-           * finite window [~-358k,-243k], root at ~-343k, scan unit
-           * 23.6k sampled only r>0 points — root 4.9 kPa past the first
-           * finite point). If no bracket yet, bisect the finite-window
-           * edges: insert midpoints next to every finite point (incl.
-           * NaN neighbours) for a few rounds until a sign change shows
-           * or the window is exhausted. */
-          for (var rnd55 = 0; rnd55 < 4 && lo48 == null && ctx.evals <= 600000; rnd55++) {
-            var mids55 = [];
-            for (var mi55 = 0; mi55 + 1 < pts48.length; mi55++) {
-              if (Number.isFinite(pts48[mi55][1]) || Number.isFinite(pts48[mi55 + 1][1])) mids55.push((pts48[mi55][0] + pts48[mi55 + 1][0]) / 2);
+          /* QA55 (Ultra QA round 11 HIGH) + QA56 (round 12 follow-up):
+           * the sign change can hide in a sliver between the last finite
+           * scan point and the evaluability boundary (depicted minQ>0
+           * parallel REV case: finite window [~-358k,-243k], root at
+           * ~-343k, scan unit 23.6k sampled only r>0 points — root
+           * 4.9 kPa past the first finite point). QA55 refined midpoints
+           * around EVERY finite interval for 4 rounds (worst-case scan
+           * 4.3 s on depicted refusals). QA56 refines only finite<->NaN
+           * edges: binary-search each evaluability boundary, checking
+           * every finite midpoint against the previous finite sample —
+           * a root inside the sliver crosses sign within a few halvings,
+           * and monotone finite-finite intervals need no refinement (a
+           * sign change there is already bracketed). */
+          if (lo48 == null) {
+            var nPts56 = pts48.length;
+            for (var ei56 = 0; ei56 + 1 < nPts56 && lo48 == null && ctx.evals <= 600000; ei56++) {
+              var pa56 = pts48[ei56], pb56 = pts48[ei56 + 1];
+              var finA56 = Number.isFinite(pa56[1]), finB56 = Number.isFinite(pb56[1]);
+              if (finA56 === finB56 || pa56[0] === pb56[0]) continue;
+              var xa56 = finA56 ? pa56[0] : pb56[0], ra56 = finA56 ? pa56[1] : pb56[1];
+              var xb56 = finA56 ? pb56[0] : pa56[0];
+              for (var it56 = 0; it56 < 50 && ctx.evals <= 600000; it56++) {
+                if (Math.abs(xb56 - xa56) <= 1e-12 * Math.max(1, Math.abs(xa56))) break;
+                var xm56 = (xa56 + xb56) / 2, rm56 = rAt48(xm56);
+                if (Number.isFinite(rm56)) {
+                  if (ra56 * rm56 <= 0) {
+                    if (xa56 <= xm56) { lo48 = xa56; hi48 = xm56; rLo48 = ra56; }
+                    else { lo48 = xm56; hi48 = xa56; rLo48 = rm56; }
+                    break;
+                  }
+                  xa56 = xm56; ra56 = rm56; pts48.push([xm56, rm56]);
+                } else xb56 = xm56;
+              }
             }
-            if (!mids55.length) break;
-            mids55.forEach(function (mv55) { pts48.push([mv55, rAt48(mv55)]); });
-            pts48.sort(function (a48, b48) { return a48[0] - b48[0]; });
-            findBracket48();
+            if (lo48 == null) { /* belt-and-braces: edge midpoints may bracket against other finite samples */
+              pts48.sort(function (a48, b48) { return a48[0] - b48[0]; });
+              findBracket48();
+            }
           }
           if (lo48 == null) return null;
           for (var bi48 = 0; bi48 < 200 && ctx.evals <= 600000; bi48++) {

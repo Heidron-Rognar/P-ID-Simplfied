@@ -652,7 +652,11 @@ Warm start: spanning-tree KCL leaf-elimination flow assignment plus
 tree head walk, with multi-start Newton retries (domain-clamped,
 pump-seeded, flat) and a bracketed bisection-secant fallback for
 single-unknown circuits if the first residual is unevaluable or
-Newton stalls (QA48). PD pumps (F11/A14) are fixed-flow branches ($Q$ pinned
+Newton stalls (QA48). The pinned datum is canonical — the lowest
+junction uid in each island (QA56) — so reported junction heads are
+invariant to element input ordering, and the single-unknown bracket
+search refines only finite↔unevaluable scan edges (binary search on
+the evaluability boundary) when a root hides in a boundary sliver. PD pumps (F11/A14) are fixed-flow branches ($Q$ pinned
 at rated flow, $dQ/dH=0$) splitting the circuit into pressure-zone
 islands with independent datums; the island injection balance against
 the PD cut flow is checked explicitly, and interior heads across a

@@ -1165,6 +1165,33 @@ filed here — they are the calculation layer Phase 5 builds on.)
 - Test locks: §143 P68-01..03. PR remains DO-NOT-MERGE pending
   round-12 re-audit.
 
+### QA56 — Ultra QA round-12 follow-up (canonical datum + edge-only bisect)
+- Round-12 verdict on QA55: conditionally mergeable, zero math
+  errors; remaining non-blocking tail was 1.0–1.7% depicted
+  minQ>0 order sensitivity (4/320 extreme random trials) plus a
+  4.3 s worst-case refusal scan from QA55's all-interval
+  refinement. Same mechanism as QA54/QA55: the island datum was
+  the first junction by element insertion order, so REV input
+  flipped the datum and the numeric path. The datum is now the
+  lowest junction uid (lexicographic) per island — the unknown
+  set is input-order invariant — and bisect48() refines only
+  finite<->NaN evaluability edges by binary search (≤50 halvings
+  per edge, sign-checked against the previous finite sample),
+  replacing QA55's 4 rounds over every finite interval. Seeded
+  fuzz (mulberry32 seeds 777/20270102/424242, 520 depicted
+  2–4-pump trials): 0 FWD/REV mismatches post-fix (2 pre-fix in
+  the same harness), worst-case pair time ~0.37 s.
+- Test locks: §144 P69-01..03 (seeded trial-66 case locked both
+  orders + canonical-datum heads; genuinely infeasible depicted
+  bank still refuses identically in both orders). P24-02 zero-flow
+  lock relaxed to tolerance (canonical datum changes the Newton
+  path; bridge residual ~1e-16 m3/h instead of exact 0.0).
+- Round-12 also verified clean: Haaland/Cv/pump/moist-air goldens,
+  510-trial network fuzz conservation, parametric parallel
+  150-trial order invariance, 40/40 meshed trials. Nominal-bore
+  sizing note (parseDN uses nominal DN mm, not schedule ID) left
+  as-is — documented behaviour, not changed in QA56.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

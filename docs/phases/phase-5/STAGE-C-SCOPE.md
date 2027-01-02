@@ -245,7 +245,11 @@ registry gains per-circuit parameter groups (see §5 C3).
   imposed reverse flow remains modelled + warned. QA55 (§143
   P68, Ultra QA round 11): bisect48 refines finite-window edges
   so depicted-curve roots hiding in evaluability-boundary
-  slivers are bracketed under either datum orientation.
+  slivers are bracketed under either datum orientation. QA56
+  (§144 P69, round-12 follow-up): the island datum is canonical
+  (lowest junction uid) so solves are input-order invariant by
+  construction, and bisect48 refinement is edge-only (finite<->
+  unevaluable binary search), capping refusal scan cost.
 
 ## 5. Non-goals (explicit)
 
