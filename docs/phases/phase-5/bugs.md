@@ -1083,6 +1083,30 @@ filed here — they are the calculation layer Phase 5 builds on.)
   equipment.js site (behaviour unchanged, locked).
 - Test locks: §139 P64-01..05. Commit: this commit.
 
+### QA52 — Ultra QA round-8 fixes (1 HIGH, 1 MEDIUM, 2 LOW)
+- HIGH: QA51's unconditional unsigned pumpRisePa broke the
+  single-loop balance identities on opposing-pump loops
+  (424.4 kPa reported beside netPa 0 / headM 18.6 m). On single
+  loops the reported pumpRisePa is now the flow-direction net
+  rise (loopSgn x traversal-signed internal sum): pumpRisePa -
+  losses = netPa and pumpRisePa/rhog = headM hold by
+  construction, traversal-independent. Off-loop it remains the
+  unsigned gross sum where netPa/headM are null.
+- MEDIUM: parallel-pump deadhead (weak pump shutoff below the
+  head imposed by a stronger sibling) refused with a generic
+  non-convergence. The failure path now identifies it: pump
+  branches grouped by junction pair, deliverable rise measured
+  in each pump's own direction at a representative forward
+  flow; a branch whose forward root vanishes at the strongest
+  sibling's imposed head difference is named deadheaded/
+  back-driven in the refusal message.
+- LOW: pump-branch identity keys built by string joins collided
+  on separator-containing edge ids ('e1','e2' vs 'e1,e2') —
+  keys are JSON-serialized now. Stale QA20-08 comment and the
+  Formula F22 traversal-signed wording updated to QA52
+  semantics.
+- Test locks: §140 P65-01..05. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

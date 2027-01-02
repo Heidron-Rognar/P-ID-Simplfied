@@ -228,7 +228,12 @@ registry gains per-circuit parameter groups (see §5 C3).
   branches and a non-pump return path between the pair (trunk
   booster / opposing-pump banks report null); reported pumpRisePa
   is the unsigned sum (signed kept for loop balances); rated-dp
-  water-density basis documented (F7/A13b).
+  water-density basis documented (F7/A13b). QA52 (§140 P65,
+  Ultra QA round 8): on single loops reported pumpRisePa is the
+  flow-direction net rise (balance identities hold by
+  construction); parallel deadhead refusals name the
+  deadheaded/back-driven pump; branch-identity keys are
+  JSON-serialized (separator-hostile ids safe).
 
 ## 5. Non-goals (explicit)
 

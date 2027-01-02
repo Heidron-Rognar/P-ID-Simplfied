@@ -719,7 +719,9 @@ Reported pump rises/powers in
 `shaftPowerKw`); the PD relief/back-driven judgement (QA12/QA20/
 QA21) runs on every single-loop circuit, not only single-circuit
 drawings — judged in the flow direction (losses − loop-sign ×
-traversal-signed centrifugal rise), orientation-independent.
+traversal-signed internal centrifugal rise; the REPORTED
+`pumpRisePa` is the flow-direction net rise on single loops and
+the unsigned gross sum off-loop, QA52), orientation-independent.
 Invalid drawing-global fluid/K values defer when
 `params.circuits` is stated (per-circuit refusals name the
 circuit); a stated per-circuit `pressurePa` must be finite > 0

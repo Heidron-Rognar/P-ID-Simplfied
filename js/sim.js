@@ -1918,7 +1918,68 @@
             var lw20 = netBranchLaw(bb20, clampFlowToDomain48(bb20, ctx, Number.isFinite(bb20.lastQ) ? bb20.lastQ : 0), ctx, false);
             if (lw20.invalid) diag20 = 'branch (' + bb20.edges.map(function (e) { return e.id; }).join(', ') + ') could not be evaluated: ' + lw20.invalid;
           }
+          /* QA52 (Ultra QA MEDIUM): parallel-pump deadhead identification.
+           * A common non-convergence cause: a weak parallel pump whose
+           * shutoff head is below the head its stronger sibling imposes
+           * between the same junctions — it would have to run backward
+           * (back-driven), which the forward pump laws refuse. Name it
+           * instead of a generic non-convergence: group centrifugal-pump
+           * branches by unordered junction pair; deliverable = head rise
+           * along the pair at the branch's minimum forward (domain-edge)
+           * flow; flag any branch weaker than the group's strongest
+           * whose forward root vanishes at the strongest sibling's
+           * imposed head difference. */
+          var diagDead52 = null;
+          if (!diag20) {
+            var groups52 = {};
+            normalBranches.forEach(function (bb52) {
+              if (bb52.from === bb52.to || bb52.fixedQ != null) return;
+              var pumpUid52 = null, rated52 = 0;
+              (bb52.evalUids || []).forEach(function (uu52) {
+                var rr52 = ctx.graph.resolved[uu52];
+                if (!pumpUid52 && rr52 && isPumpResolved(rr52) && rr52.type.kind === 'pump-curve') {
+                  pumpUid52 = uu52;
+                  rated52 = +rr52.values.ratedFlowM3h || 0;
+                }
+              });
+              if (!pumpUid52) return;
+              var pair52 = JSON.stringify([bb52.from, bb52.to].sort());
+              var AJ52 = JSON.parse(pair52)[0];
+              /* QA52: deliverable measured in the pump's OWN direction at a
+               * representative forward flow — domain edge when minQ>0
+               * (shutoff end), else min(scaleHint, rated) so a small pump
+               * is not probed far past its rated point. */
+              var dom52 = branchPumpDomain48(bb52, ctx);
+              var mag52 = dom52.lo > 0 ? dom52.lo : Math.max(scaleHint, 1);
+              if (!(dom52.lo > 0) && rated52 > 0) mag52 = Math.min(mag52, rated52);
+              if (isFinite(dom52.hi) && dom52.hi > 0) mag52 = Math.min(mag52, dom52.hi);
+              var qEdge52 = clampFlowToDomain48(bb52, ctx, (bb52.pumpPref < 0 ? -1 : 1) * mag52);
+              var law52 = netBranchLaw(bb52, qEdge52, ctx, false);
+              if (law52.invalid || !qEdge52) return;
+              var sgnQ52 = qEdge52 > 0 ? 1 : -1;
+              var rise52 = -sgnQ52 * law52.dropPa; /* head rise in pump-push direction */
+              var dirAlong52 = ((bb52.from === AJ52 && qEdge52 > 0) || (bb52.from !== AJ52 && qEdge52 < 0)) ? 1 : -1; /* +1 pushes A->B */
+              (groups52[pair52] = groups52[pair52] || []).push({ b: bb52, uid: pumpUid52, qEdge: qEdge52, rise: rise52, dirAlong: dirAlong52 });
+            });
+            Object.keys(groups52).forEach(function (pk52) {
+              if (diagDead52 || groups52[pk52].length < 2) return;
+              var grp52 = groups52[pk52];
+              var strong52 = grp52[0];
+              grp52.forEach(function (g52) { if (g52.rise > strong52.rise) strong52 = g52; });
+              var AJ52 = JSON.parse(pk52)[0];
+              grp52.forEach(function (g52) {
+                if (diagDead52 || g52 === strong52 || !(g52.rise < strong52.rise - 1)) return;
+                /* imposed H_A - H_B from the strongest sibling at its edge flow */
+                var imposed52 = -strong52.dirAlong * strong52.rise;
+                var dH52 = g52.b.from === AJ52 ? imposed52 : -imposed52;
+                var qq52 = netSolveBranchFlow(g52.b, dH52, ctx, scaleHint);
+                var fwd52 = qq52 != null && ((g52.qEdge > 0 && qq52 > 0) || (g52.qEdge < 0 && qq52 < 0) || qq52 === g52.qEdge);
+                if (!fwd52) diagDead52 = 'pump ' + g52.uid + ' appears deadheaded/back-driven: its shutoff head is below the head imposed by parallel pump ' + strong52.uid + ' between the same junctions, so it cannot deliver forward flow there \u2014 resize the parallel pump ratings (or model a check valve)';
+              });
+            });
+          }
           compErr = diag20 ? 'branch flow could not be evaluated during the network solve (circuit ' + compNodes.join(', ') + '): ' + diag20
+            : diagDead52 ? 'network solve did not converge in circuit (' + compNodes.join(', ') + '): ' + diagDead52 + '.'
             : 'network solve did not converge in circuit (' + compNodes.join(', ') + ').';
           return;
         }
@@ -2210,7 +2271,7 @@
     });
     var circuitIdxByUidC2 = Object.create(null);
     circuits.forEach(function (cc2) { cc2.nodes.forEach(function (n2) { if (circuitIdxByUidC2[n2] == null) circuitIdxByUidC2[n2] = cc2.index; }); }); /* QA28: key by recorded component index, not push position */
-    var components = [], compDpTotal = 0, pumpRiseTotal = 0, pumpRiseAbsTotal = 0, hasPD = false; /* QA51: signed pumpRiseTotal feeds single-loop netPa/headM only; REPORTED pumpRisePa is the unsigned sum (parallel to pipeDpPa/componentDpPa) */
+    var components = [], compDpTotal = 0, pumpRiseTotal = 0, pumpRiseAbsTotal = 0, hasPD = false; /* QA51/QA52: signed pumpRiseTotal feeds loop balances internally; REPORTED pumpRisePa = flow-direction net rise on single loops (loopSgn*signed, so pumpRisePa - losses = netPa and pumpRisePa/rhog = headM), unsigned gross sum off-loop */
     var compDpByCircuitC2 = [], pumpRiseByCircuitC2 = [], pumpRiseAbsByCircuitC2 = [], shaftByCircuitC2 = []; /* QA32: per-circuit accumulators (C2-02 summaries, C2b-01 PD judgement) */
     function addCircC2(arr, uid, v) { var cix = circuitIdxByUidC2[uid]; if (cix != null && Number.isFinite(v)) arr[cix] = (arr[cix] || 0) + v; }
     var pumpUidsW = [], pumpFlowsW = Object.create(null);
@@ -2353,7 +2414,7 @@
      * flow direction so a reversed-traversal loop balances to ~0
      * instead of −2×losses. */
     var netPa = (singleLoop && !hasPD) ? (pumpRiseTotal - loopSgn * (totalDp + compDpTotal)) : null;
-    /* QA20-08 (documentation): totals deliberately mix conventions — pumpRisePa is traversal-signed while pipe/component losses are unsigned magnitudes; loopSgn reconciles them in netPa/headM above. Read pumpRisePa as signed along traversal, losses as magnitudes. */
+    /* QA52 (supersedes QA20-08 note): REPORTED totals.pumpRisePa is the flow-direction net rise on single loops (loopSgn * traversal-signed internal sum) — pumpRisePa - (pipeDpPa+componentDpPa) = netPa and pumpRisePa/rhog = headM by construction — and the unsigned gross pump-rise sum off-loop (where netPa/headM are null). The raw traversal-signed sum is internal only. */
     var headMOk = singleLoop && !hasPD; /* QA11-03: summed heads are meaningless off-loop */
     /* QA12: a PD pump's required rise is the system loss it works
      * against. On a single loop that is exactly the loop loss total;
@@ -2395,7 +2456,7 @@
       }
     });
     var totals = { pipeDpPa: totalDp, componentDpPa: compDpTotal,
-      pumpRisePa: pumpRiseAbsTotal, netPa: netPa }; /* QA51: unsigned (signed sum kept internal for netPa/headM) */
+      pumpRisePa: (singleLoop && !hasPD) ? loopSgn * pumpRiseTotal : pumpRiseAbsTotal, netPa: netPa }; /* QA52 HIGH: single-loop reports net flow-direction rise; off-loop unsigned gross */
     /* C2 review (M1): loop heads divide by the single circuit's RECORDED rhoG, never the mutable shared ctx — order-independent by construction (multi-circuit heads are null anyway). */
     var loopRhoG51 = singleLoop && circuits[0] && circuitRecords[circuits[0].index] && circuitRecords[circuits[0].index].props ? circuitRecords[circuits[0].index].props.densityKgM3 * EQUIP.G : ctx.rhoG; /* QA29: recorded index, parity with QA28 */
     var opPumps = pumpUidsW;
@@ -2440,7 +2501,7 @@
         if (!g49) { g49 = { branch: d49.branch, rep: u49 }; groups49.push(g49); }
       });
       if (!missing49 && groups49.length >= 2 && circuits[0] && circuits[0].junctions && circuits[0].junctions.length === 2) {
-        var pair49 = function (bb49) { return [bb49.from, bb49.to].sort().join('|'); };
+        var pair49 = function (bb49) { return JSON.stringify([bb49.from, bb49.to].sort()); }; /* QA52 LOW: JSON keys — string joins collide on ids containing separators ('e1'+'e2' vs 'e1,e2') */
         var pair0_49 = pair49(groups49[0].branch);
         var clean49 = groups49[0].branch.from !== groups49[0].branch.to && groups49.every(function (gg49) {
           return gg49.branch.from !== gg49.branch.to && pair49(gg49.branch) === pair0_49;
@@ -2459,12 +2520,12 @@
           var pumpKey49 = {};
           groups49.forEach(function (gg49) {
             var bb49 = gg49.branch;
-            pumpKey49[pair49(bb49) + '|' + (bb49.edges || []).map(function (e49) { return e49.id; }).sort().join(',')] = true;
+            pumpKey49[JSON.stringify([pair49(bb49), (bb49.edges || []).map(function (e49) { return e49.id; }).sort()])] = true;
           });
           var sense49 = 0, senseOk49 = true, hasPassive49 = false;
           (circuits[0].branches || []).forEach(function (rec49) {
             if (pair49(rec49) !== pair0_49) return;
-            var key49 = pair49(rec49) + '|' + (rec49.edges || []).slice().sort().join(',');
+            var key49 = JSON.stringify([pair49(rec49), (rec49.edges || []).slice().sort()]);
             var along49 = rec49.from === pairAB49[0] ? (rec49.flowM3h || 0) : -(rec49.flowM3h || 0);
             if (pumpKey49[key49]) {
               var s49 = along49 > 1e-12 ? 1 : (along49 < -1e-12 ? -1 : 0);
@@ -2497,7 +2558,7 @@
       pipeResults.forEach(function (rS, idxS) { if (!rS.skipped && itemCircuitIdx[idxS] === cci) pipeDpS += rS.pressureDropPa || 0; });
       var compDpS = compDpByCircuitC2[cci] || 0;
       var pumpRiseS = pumpRiseByCircuitC2[cci] || 0;
-      var pumpRiseAbsS = pumpRiseAbsByCircuitC2[cci] || 0; /* QA51: unsigned reporting (netPa/headM below keep signed pumpRiseS) */
+      var pumpRiseAbsS = pumpRiseAbsByCircuitC2[cci] || 0; /* QA52: unsigned reporting off-loop (netPa/headM below keep signed pumpRiseS; on-loop reporting is sgnS*pumpRiseS net) */
       var loopBrS = cc.branches.length === 1 && cc.branches[0].loop ? cc.branches[0] : null;
       var flowS = loopBrS ? (loopBrS.flowM3h || 0) : 0;
       var sgnS = flowS > 0 ? 1 : (flowS < 0 ? -1 : 0);
@@ -2518,7 +2579,7 @@
         temperatureC: rec.params ? rec.params.temperatureC : undefined,
         glycolVolPct: rec.params && rec.params.glycolVolPct != null ? rec.params.glycolVolPct : null,
         densityKgM3: rhoS,
-        pipeDpPa: pipeDpS, componentDpPa: compDpS, pumpRisePa: pumpRiseAbsS,
+        pipeDpPa: pipeDpS, componentDpPa: compDpS, pumpRisePa: loopOkS ? sgnS * pumpRiseS : pumpRiseAbsS, /* QA52 HIGH: loop summaries report flow-direction net rise */
         netPa: loopOkS ? (pumpRiseS - sgnS * (pipeDpS + compDpS)) : null,
         headM: loopOkS ? sgnS * pumpRiseS / (rhoS * EQUIP.G) : null,
         systemHeadM: loopOkS ? (pipeDpS + compDpS) / (rhoS * EQUIP.G) : null,
