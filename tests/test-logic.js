@@ -8948,23 +8948,24 @@ function coil146(over) {
   return Object.assign({}, base, over || {});
 }
 var c146 = THERMAL145.coilDry(coil146());
-var G3 = { Q: 5767.778960, eps: 0.872411766, NTU: 2.268841538, Cr: 0.157787673, Cmin: 661.130350,
-  airOut: 17.275882341, waterOut: 17.376558224, dewIn: 14.781220420 };
+var G3 = { Q: 5527.302013682, eps: 0.836038160186, NTU: 2.268841538194, Cr: 0.157787673006, Cmin: 661.130349894,
+  airOut: 17.639618398, waterOut: 17.319165158, dewIn: 14.781220421 };  /* A53a cross-flow golden, Python */
 ok(c146.ok && rel145(c146.dutyW, G3.Q) < 1e-7 && rel145(c146.effectiveness, G3.eps) < 1e-8 &&
   rel145(c146.ntu, G3.NTU) < 1e-8 && rel145(c146.capacityRatio, G3.Cr) < 1e-8 && rel145(c146.Cmin, G3.Cmin) < 1e-8 &&
   rel145(c146.air.outletC, G3.airOut) < 1e-8 && rel145(c146.water.outletC, G3.waterOut) < 1e-8 &&
   rel145(c146.air.dewPointInC, G3.dewIn) < 1e-7,
-  'G3 dry coil: duty, ε, NTU, Cr, outlet temperatures match independent golden (F24/P71-01)');
+  'G3 dry coil (cross-flow, water mixed): duty, ε, NTU, Cr, outlet temperatures match independent golden (F24/P71-01)');
 ok(c146.ok && Math.abs(c146.energyBalanceResidualW) < 1e-6 && c146.latentDutyW === 0 && c146.sensibleDutyW === c146.dutyW,
   'dry coil energy balance closes between air and water sides; latent duty is zero by construction (P71-02)');
 ok(c146.ok && c146.effectiveness >= 0 && c146.effectiveness <= 1 && c146.air.humidityRatioKgKg > 0,
   'effectiveness within [0,1]; entering humidity ratio passes through unchanged in a dry coil (P71-03)');
-/* Equal capacity-rate limit: Cr → 1 → ε = NTU/(1+NTU) */
+/* Cross-flow one-side-mixed limit at Cr = 1: ε = 1 − exp(−(1 − e^−NTU)) (A53a) */
+function xfLim146(n) { return 1 - Math.exp(-(1 - Math.exp(-n))); }
 var cEq146 = THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: 1.0, cpJkgK: 4190 } }));
 var mwEq = cEq146.air.massFlowKgS * (1006 + 1860 * cEq146.air.humidityRatioKgKg) / 4190;
 var cEq2 = THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: mwEq, cpJkgK: 4190 } }));
-ok(cEq2.ok && Math.abs(cEq2.capacityRatio - 1) < 1e-9 && rel145(cEq2.effectiveness, cEq2.ntu / (1 + cEq2.ntu)) < 1e-9,
-  'C_r = 1 limit: ε = NTU/(1+NTU) exactly (counterflow limit) (P71-04)');
+ok(cEq2.ok && Math.abs(cEq2.capacityRatio - 1) < 1e-9 && rel145(cEq2.effectiveness, xfLim146(cEq2.ntu)) < 1e-9,
+  'C_r = 1 limit: cross-flow ε = 1 − exp(−(1 − e^−NTU)) (A53a) (P71-04)');
 /* Anti-stale: upstream changes must move the duty (monotone) */
 var uaUp146 = THERMAL145.coilDry(coil146({ uaWperK: 3000 }));
 var airHot146 = THERMAL145.coilDry(coil146({ air: { temperatureC: 28, relativeHumidity: 0.4, flowM3h: 2000 } })); /* 28 °C/40 % keeps the dew point (≈13.5 °C) below the 16 °C water inlet */
@@ -8972,11 +8973,29 @@ ok(uaUp146.ok && airHot146.ok && uaUp146.dutyW > c146.dutyW && airHot146.dutyW >
   'anti-stale: larger UA and hotter entering air each raise the duty (P71-05)');
 /* Honesty refusals */
 var wet146 = THERMAL145.coilDry(coil146({ water: { temperatureC: 7, massFlowKgS: 1.0, cpJkgK: 4190 } }));
-ok(wet146.ok === false && /wet coil refused/.test(wet146.error || ''),
-  'water inlet below entering-air dew point: refused as wet coil (not modelled in D2a) (P71-06)');
+ok(wet146.ok === true && wet146.regime === 'wet' && wet146.condensateKgS > 0 && wet146.latentDutyW > 0,
+  'water inlet below entering-air dew point: wet regime, condensate and latent duty reported (A53b) (P71-06)');
+/* QA64/D2b golden, independent Python (ADP enthalpy-potential, ASHRAE forms, PsychroLib basis) */
+var WG = { Q: 17487.669171754, Qs: 11213.905213775, Ql: 6273.763957979, cond: 0.002476293080562,
+  airOut: 8.978993801351, waterOut: 11.173668060084 };
+ok(wet146.ok && rel145(wet146.dutyW, WG.Q) < 1e-6 && rel145(wet146.sensibleDutyW, WG.Qs) < 1e-6 &&
+  rel145(wet146.latentDutyW, WG.Ql) < 1e-6 && rel145(wet146.condensateKgS, WG.cond) < 1e-6 &&
+  rel145(wet146.air.outletC, WG.airOut) < 1e-6 && rel145(wet146.water.outletC, WG.waterOut) < 1e-6 &&
+  Math.abs(wet146.energyBalanceResidualW) < 1e-6,
+  'wet coil golden (26 °C/50 %, water 7 °C, 1 kg/s, UA 1500): Q, sensible/latent split, condensate, outlets match Python (P71-18)');
+ok(wet146.ok && wet146.air.humidityRatioKgKg > 0 && wet146.air.outletC < 26 && wet146.water.outletC > 7 && wet146.water.outletC <= 26,
+  'wet coil: air cools and dehumidifies, water warms, water outlet stays below entering air (P71-19)');
 var noDrive146 = THERMAL145.coilDry(coil146({ water: { temperatureC: 26, massFlowKgS: 1.0, cpJkgK: 4190 } }));
 ok(noDrive146.ok === false && /no cooling driving force/.test(noDrive146.error || ''),
   'water inlet not below entering air: refused, no cooling driving force (P71-07)');
+var frz146 = THERMAL145.coilDry(coil146({ water: { temperatureC: -5, massFlowKgS: 1, cpJkgK: 4190 } }));
+ok(frz146.ok === false && /freeze point 0/.test(frz146.error || ''),
+  'water inlet at or below the default 0 °C freeze point is refused (A53c) (P71-20)');
+var brine146 = THERMAL145.coilDry(coil146({ water: { temperatureC: -5, freezePointC: -10, massFlowKgS: 1, cpJkgK: 4190 } }));
+ok(brine146.ok === true && brine146.water.freezePointC === -10,
+  'brine with caller freeze point -10 °C: inlet -5 °C accepted (A53c) (P71-21)');
+ok(THERMAL145.coilDry(coil146({ water: { temperatureC: 5, freezePointC: -10, massFlowKgS: 1, cpJkgK: 4190, freezePointC: NaN } })).ok === false,
+  'non-finite freeze point refused (P71-21b)');
 ok(THERMAL145.coilDry(coil146({ uaWperK: 0 })).ok === false && THERMAL145.coilDry(coil146({ uaWperK: -5 })).ok === false &&
   THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: 0, cpJkgK: 4190 } })).ok === false &&
   THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: 1, cpJkgK: NaN } })).ok === false &&
@@ -8988,12 +9007,12 @@ var thr146 = THERMAL145.coilDry({ get air() { throw new Error('boom'); }, water:
 ok(thr146 && thr146.ok === false && /could not be read/.test(thr146.error || ''),
   'throwing input getter refuses with a reason instead of throwing (P71-09)');
 /* QA63 locks (QA findings on aa3416a) */
-var dry146 = THERMAL145.coilDry(coil146({ air: { temperatureC: 26, relativeHumidity: 0, flowM3h: 2000 }, water: { temperatureC: -5, massFlowKgS: 1, cpJkgK: 4190 } }));
+var dry146 = THERMAL145.coilDry(coil146({ air: { temperatureC: 26, relativeHumidity: 0, flowM3h: 2000 }, water: { temperatureC: -5, freezePointC: -10, massFlowKgS: 1, cpJkgK: 4190 } }));
 ok(dry146.ok === true && dry146.air.dewPointInC === null && Math.abs(dry146.energyBalanceResidualW) < 1e-6,
   'dry air RH = 0 with sub-zero water: no dew-point throw, ok, energy balance closes (P71-10)');
-var dry146b = THERMAL145.coilDry(coil146({ air: { temperatureC: 26, relativeHumidity: 0, flowM3h: 2000 }, water: { temperatureC: -0.01, massFlowKgS: 1, cpJkgK: 4190 } }));
+var dry146b = THERMAL145.coilDry(coil146({ air: { temperatureC: 26, relativeHumidity: 0, flowM3h: 2000 }, water: { temperatureC: -0.01, freezePointC: -10, massFlowKgS: 1, cpJkgK: 4190 } }));
 ok(dry146b.ok === true, 'dry air RH = 0 with water at -0.01 °C: ok, no null-coercion to 0 °C (P71-11)');
-var tiny146 = THERMAL145.coilDry(coil146({ air: { temperatureC: 24, relativeHumidity: 1e-9, flowM3h: 2000 }, water: { temperatureC: -5, massFlowKgS: 1, cpJkgK: 4190 } }));
+var tiny146 = THERMAL145.coilDry(coil146({ air: { temperatureC: 24, relativeHumidity: 1e-9, flowM3h: 2000 }, water: { temperatureC: -5, freezePointC: -10, massFlowKgS: 1, cpJkgK: 4190 } }));
 ok(tiny146 && tiny146.ok === false && /dew point is unavailable/.test(tiny146.error || ''),
   'RH 1e-9 with null dew point: refused with named reason, no throw (P71-12)');
 var cold146 = THERMAL145.coilDry(coil146({ air: { temperatureC: -100, relativeHumidity: 0.5, flowM3h: 2000 }, water: { temperatureC: -110, massFlowKgS: 1, cpJkgK: 4190 } }));
@@ -9008,20 +9027,20 @@ ok(ovf146 && ovf146.ok === false && ovf146b && ovf146b.ok === false && /not fini
   'overflowing water capacity (Cw = Infinity) refused, not ok with NaN residual (P71-15)');
 /* Cr -> 1- cancellation (analytic limit NTU/(1+NTU), first order in delta) */
 var crBase146 = THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: 1, cpJkgK: 4190 }, uaWperK: 1500 }));
-var lim146 = crBase146.ntu / (1 + crBase146.ntu);
+var lim146 = xfLim146(crBase146.ntu);
 var Ca146 = crBase146.Cmin; /* air side is the minimum capacity here */
 var airCap146 = crBase146.air.massFlowKgS * (1006 + 1860 * crBase146.air.humidityRatioKgKg);
 var okCr146 = true, detail146 = [];
 [1e-12, 1e-15, 2.22e-16].forEach(function (d) {
   var mwD = airCap146 * (1 - d) / 4190;
   var r = THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: mwD, cpJkgK: 4190 }, uaWperK: 1500 }));
-  var rel = r.ok ? Math.abs(r.effectiveness - crBase146.ntu / (1 + crBase146.ntu)) / (crBase146.ntu / (1 + crBase146.ntu)) : 1;
+  var rel = r.ok ? Math.abs(r.effectiveness - xfLim146(crBase146.ntu)) / (xfLim146(crBase146.ntu)) : 1;
   detail146.push(d + ':' + rel);
   if (!(r.ok && rel < 1e-9)) okCr146 = false;
 });
 ok(okCr146, 'Cr -> 1- (δ = 1e-12, 1e-15, 2.22e-16): ε converges to NTU/(1+NTU) with no cancellation (P71-16) ' + detail146.join(' '));
 var smallNtu146 = THERMAL145.coilDry(coil146({ water: { temperatureC: 16, massFlowKgS: 1, cpJkgK: 4190 }, uaWperK: 6.6 }));
-var lim2_146 = smallNtu146.ntu / (1 + smallNtu146.ntu);
+var lim2_146 = xfLim146(smallNtu146.ntu);
 var okSmall146 = true, det2 = [];
 [1e-12, 1e-15, 2.22e-16].forEach(function (d) {
   var mwD = smallNtu146.Cmin * (1 - d) / 4190;

@@ -1555,3 +1555,11 @@ before any real design use.
 - Fix: dew-point gate skips RH = 0, refuses RH > 0 with unavailable dew point; water at or below −273.15 °C refused; stable ε = N/(N + ω·e^(−z)) with ω from Cmax − Cmin; finiteness guard on capacity rates, NTU, ε, duty, outlets and residual terms.
 - Test lock: §146 P71-10…P71-17 (tests/test-logic.js).
 - Commit: this commit (QA63). Suite 1029/0.
+
+### QA64 (A53 VERIFY items) — Stage D2b: cross-flow dry coil, enthalpy-potential wet coil, caller freeze point
+- Symptom: A53 flagged three approximations: counterflow geometry for a finned coil; the dry/wet split refused every coil colder than the air's dew point (most chilled-water coils); and no freeze check on the water side.
+- Cause: first-slice simplifications, recorded as VERIFY rather than fixed.
+- Fix: (A53a) dry coil is cross-flow, one fluid mixed, air unmixed; (A53b) wet regime (water inlet below dew point) uses the enthalpy-potential contact-factor model, returning sensible/latent duty and condensate; (A53c) freeze gate refuses a water inlet at or below the freeze point (default 0 °C, caller-supplied for glycol/brine).
+- Behaviour changes: water inlets at or below 0 °C are now refused unless a freeze point is supplied (P71-10/11 updated to pass one). The Cr → 1 limit moved from counterflow to cross-flow (P71-04, P71-16/17 updated). Water below the dew point is now computed, not refused (P71-06 updated).
+- Test lock: §146 P71-01…21 (tests/test-logic.js); wet golden from an independent Python derivation.
+- Commit: this commit (QA64). Suite 1034/0.

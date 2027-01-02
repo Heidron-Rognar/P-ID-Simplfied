@@ -837,58 +837,69 @@ locks §145 in `tests/test-logic.js`.
 
 ---
 
-## F24. Dry (sensible-only) cooling coil, ε-NTU (`PID_THERMAL.coilDry`, Stage D2a) — Implemented
+## F24. Cooling coil, dry and wet regimes (`PID_THERMAL.coilDry`, Stage D2a/D2b) — Implemented
 
-Counterflow ε-NTU model (A53) for the air side and the chilled-water side.
-Fluid properties for the water side are supplied by the caller.
-
-Air side: mass flow from the entering volume flow, at the entering state,
-$\dot m_a = \dot V_a/3600\cdot\rho_a/(1+W_a)$, with humid heat capacity
-$C_a = \dot m_a\,c_{p,h}$ (F23 basis). Water side: $C_w = \dot m_w\,c_{p,w}$.
+Air side mass flow from the entering volume flow at the entering state:
+$\dot m_a = \dot V_a/3600\cdot\rho_a/(1+W_a)$, humid heat capacity
+$C_a = \dot m_a\,c_{p,h}$ (F23 basis, $c_{p,h} = 1006 + 1860\,W$). Water side:
+$C_w = \dot m_w\,c_{p,w}$ (caller-supplied fluid properties).
 
 $$C_{min}=\min(C_a,C_w),\quad C_{max}=\max(C_a,C_w),\quad C_r=\frac{C_{min}}{C_{max}},\quad NTU=\frac{UA}{C_{min}}$$
 
-$$\varepsilon = \begin{cases}\dfrac{N}{N+\omega\,e^{-z}} & C_r<1\\[2ex] \dfrac{NTU}{1+NTU} & C_r=1\end{cases}$$
+**Regime.** Dry if RH = 0 or the water inlet is at or above the entering-air
+dew point; wet (condensing) if the water inlet is below it (A53b).
 
-with $z = NTU\,\omega$, $\omega = (C_{max}-C_{min})/C_{max} = 1-C_r$ (computed from the capacity rates, not as $1-C_r$) and $N = 1-e^{-z}$. This is algebraically equal to $(1-e^{-z})/(1-C_r e^{-z})$ but has no cancellation as $C_r\to 1^-$ (QA63; locks P71-16/17).
+**Dry regime (A53a): cross-flow, one fluid mixed.** Water is mixed in the
+tubes and the air is unmixed (standard finned-coil arrangement). With
+$x = 1-e^{-NTU}$:
 
-Sensible duty (cooling positive):
+$$\varepsilon = \begin{cases}\dfrac{1-e^{-C_r x}}{C_r} & C_w > C_a \;(\text{water } C_{max}\text{, mixed})\\[2ex] 1-\exp\!\left[-\dfrac{1}{C_r}\left(1-e^{-C_r NTU}\right)\right] & C_w \le C_a \;(\text{water } C_{min}\text{, mixed})\end{cases}$$
 
-$$Q = \varepsilon\,C_{min}\,(T_{a,in}-T_{w,in})$$
+($\varepsilon = x$ when $C_r = 0$.) Evaluated with `expm1`, so it has no
+cancellation as $C_r\to 0$ or $C_r\to 1$. Sensible duty $Q=\varepsilon C_{min}(T_{a,in}-T_{w,in})$.
+Outlets $T_{a,out}=T_{a,in}-Q/C_a$, $T_{w,out}=T_{w,in}+Q/C_w$. The humidity
+ratio is unchanged (no condensation).
 
-Outlet temperatures: $T_{a,out} = T_{a,in} - Q/C_a$, $T_{w,out} = T_{w,in} + Q/C_w$.
-The energy balance is checked between the two sides (residual reported).
-The humidity ratio is unchanged (dry coil).
+**Wet regime (A53b): enthalpy-potential contact-factor model.** The coil
+surface is taken as saturated at the water inlet (apparatus dew point, ADP).
+With $NTU_a = UA/C_a$ (Lewis factor 1):
 
-**Dry-coil validity (A53).** The coil is treated as dry if the water inlet
-temperature is at or above the entering-air dew point. Otherwise it would
-condense and is refused as a wet coil (latent and wet-coil model not in
-D2a). At RH = 0 there is no vapour to condense and the check is skipped.
-If RH > 0 and no dew point is available (null, e.g. extreme cold), the coil is
-refused: the check cannot be confirmed (QA63). This is an approximation: the coldest surface sits near the water
-inlet, so the water-inlet criterion is the governing check.
+$$\varepsilon_h = 1-e^{-NTU_a},\quad Q = \dot m_a\,\varepsilon_h\,(h_{a,in}-h_{sat}(T_{w,in})),\quad BF = e^{-NTU_a}$$
 
-**Golden (independent, Python, ASHRAE 2017 Ch.1 forms):** entering air 26 °C
-at 50 % RH, 2000 m³/h; water 16 °C at 1.0 kg/s, cp 4190 J/(kg·K); UA 1500 W/K.
-$\dot m_a=0.64468$ kg/s, $C_a=661.13$ W/K, $C_r=0.15779$, NTU = 2.26884,
-ε = 0.872412, Q = 5767.78 W, air out 17.2759 °C, water out 17.3766 °C,
-entering-air dew point 14.781 °C (dry). Locked to 1e-7 to 1e-8 relative
-(§146 P71-01); energy balance residual < 1e-6 W (P71-02).
+Outlet air is the mix of entering air and ADP:
+$W_{a,out} = BF\,W_{a,in} + (1-BF)\,W_{sat}(T_{w,in})$,
+$h_{a,out} = h_{a,in} - Q/\dot m_a$, and $T_{a,out}$ follows from
+$h=1006\,T+W(2501000+1860\,T)$. Water outlet $T_{w,out}=T_{w,in}+Q/C_w$.
+Condensate $\dot m_c = \dot m_a(W_{a,in}-W_{a,out})$. Sensible duty
+$Q_s = \dot m_a\,(1006+1860\,\bar W)(T_{a,in}-T_{a,out})$ with $\bar W$ the mean
+humidity ratio; latent duty $Q_l = Q - Q_s$. The split is approximate.
+
+**Golden (independent, Python, ASHRAE forms, f = 1 PsychroLib basis).** Entering air 26 °C at
+50 % RH, 2000 m³/h; UA 1500 W/K; water 1.0 kg/s, cp 4190 J/(kg·K).
+- Dry (water 16 °C): $C_a = 661.13$ W/K, $C_r = 0.15779$, NTU = 2.26884,
+  ε = 0.836038, Q = 5527.30 W, air out 17.6396 °C, water out 17.3192 °C,
+  dew point 14.781 °C (§146 P71-01).
+- Wet (water 7 °C): Q = 17487.67 W (sensible 11213.91 W, latent 6273.76 W),
+  condensate 2.476 g/s, air out 8.979 °C, water out 11.174 °C (§146 P71-18).
+
+Energy balance residual reported and < 1e-6 W in both regimes (P71-02, P71-18).
+
+**Water freeze gate (A53c).** Water inlet at or below the freeze point is refused.
+The freeze point is `water.freezePointC` when given, otherwise 0 °C (plain water).
+Glycol or brine passes its own freeze point (P71-20, P71-21).
 
 **Refusals:** missing air/water; throwing getters; non-positive air flow,
-water flow or water cp; non-finite water temperature; non-positive UA;
-invalid air RH; water inlet at or below −273.15 °C (non-physical); water inlet not below
-entering air (no cooling driving force); water inlet below the entering-air dew
-point (wet coil, not modelled in D2a); dew point unavailable for RH > 0; any
-non-finite capacity rate, NTU, ε, duty, outlet temperature or energy-balance
-term (QA63).
+water flow or water cp; non-finite water temperature, freeze point or UA;
+water at or below −273.15 °C; water at or below its freeze point; non-positive
+UA; invalid air RH; water inlet not below entering air (no driving force);
+RH > 0 with no dew point (regime cannot be confirmed); wet case with no
+enthalpy driving force; negative condensate; water outlet above entering air;
+any non-finite capacity rate, NTU, ε, duty, outlet or energy term.
 
-Not in F24 (later slices): wet and latent coil model (D2b, needs a decision),
-cross-flow geometry, glycol water side, coil capacity rating, and room/port UI
-(D5).
+Not in F24 (later slices): cross-flow with both fluids unmixed, glycol property
+tables on the water side, coil rating and selection, and room/port UI (D5).
 
-Implementation: `js/thermal.js` (`coilDry`); locks §146 in `tests/test-logic.js`.
-
+Implementation: `js/thermal.js` (`coilDry`); locks §146 P71-01…21 in `tests/test-logic.js`.
 ---
 
 *Update rule: any change to calculation code must add/revise the matching
