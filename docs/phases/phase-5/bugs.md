@@ -535,6 +535,20 @@ filed here — they are the calculation layer Phase 5 builds on.)
   rules restored.
 - Test locks: §109 P34-01..12. Commit: this commit.
 
+### QA21 — re-audit APPROVAL of `aec276e` + over-aiding wording fix
+- QA verdict: Approve (pass with minor non-blocking notes); all
+  QA20-01..08 verified fixed, 100/100 pumped fuzz converged.
+- Fixed the one wording defect: when the signed PD required rise
+  is negative (aiding centrifugal(s) exceed loop losses), the
+  advisory now reports the reverse differential / back-driven
+  condition instead of a relief lift (single- and multi-PD).
+- Accepted residual (roadmap): 2/400 external-seed random meshes
+  still hit maxIter and refuse honestly (`ok:false`); Stage C
+  candidate = L2 merit/damping around the Re 2300..4000 blend.
+- Bot round 7 on `aec276e` failed at the Gemini API step (suite
+  step passed; infra — re-triggered by this push).
+- Test lock: §110 P35-01. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

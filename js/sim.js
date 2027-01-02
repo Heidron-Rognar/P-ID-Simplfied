@@ -1879,16 +1879,26 @@
       if (pdUidsLoop.length === 1) {
         var pdRatedKpa = +resolved[pdUidsLoop[0]].values.ratedPressureRiseKpa;
         /* QA20-02: flow-direction required PD rise = loop losses − signed centrifugal rise (pumpRiseTotal is traversal-signed, losses are unsigned magnitudes opposing loopSgn). Judging losses alone masked real lifts behind opposing pumps and fabricated lifts behind aiding ones. */
-        var pdRequiredPa = loopSgn !== 0 ? Math.abs(loopSgn * (totalDp + compDpTotal) - pumpRiseTotal) : (totalDp + compDpTotal);
-        if (Number.isFinite(pdRatedKpa) && pdRatedKpa > 0 && pdRequiredPa > pdRatedKpa * 1000) {
+        var pdSigned20 = loopSgn !== 0 ? (loopSgn * (totalDp + compDpTotal) - pumpRiseTotal) : (totalDp + compDpTotal);
+        var pdRequiredPa = Math.abs(pdSigned20);
+        if (pdSigned20 < -1) {
+          /* QA21 (re-audit note): over-aiding centrifugal — the PD pump is back-driven across a reverse differential; a relief-lift message here would be wrong. */
+          warnings.push(pdUidsLoop[0] + ' (pump-pd): aiding centrifugal pump(s) exceed the loop losses at the fixed flow — the PD pump sees a reverse differential of ' + (pdRequiredPa / 1000).toFixed(1) +
+            ' kPa (back-driven: it absorbs pressure instead of supplying it), so the relief rating is not engaged; check the pump arrangement and the PD pump reverse-differential tolerance. PD efficiency is not applied in solve mode (shaft power excluded).');
+        } else if (Number.isFinite(pdRatedKpa) && pdRatedKpa > 0 && pdRequiredPa > pdRatedKpa * 1000) {
           warnings.push(pdUidsLoop[0] + ' (pump-pd): the system requires ' + (pdRequiredPa / 1000).toFixed(1) +
             ' kPa at the fixed flow, exceeding the rated pressure rise (relief rating) of ' + pdRatedKpa +
             ' kPa — a relief valve would lift; check the system resistance or the pump rating. PD efficiency is not applied in solve mode (shaft power excluded).');
         }
       } else if (pdUidsLoop.length > 1) {
         /* QA20-02: several PD pumps share one loop — the combined required rise is known but its split is indeterminate, so judge it jointly instead of silently skipping. */
-        var pdReqMulti20 = loopSgn !== 0 ? Math.abs(loopSgn * (totalDp + compDpTotal) - pumpRiseTotal) : (totalDp + compDpTotal);
-        warnings.push(pdUidsLoop.join(', ') + ' (pump-pd): multiple PD pumps share this loop — their combined required rise is ' + (pdReqMulti20 / 1000).toFixed(1) + ' kPa at the fixed flow, but the split between them is indeterminate, so individual relief ratings are not judged. PD efficiency is not applied in solve mode (shaft power excluded).');
+        var pdSignedMulti20 = loopSgn !== 0 ? (loopSgn * (totalDp + compDpTotal) - pumpRiseTotal) : (totalDp + compDpTotal);
+        var pdReqMulti20 = Math.abs(pdSignedMulti20);
+        if (pdSignedMulti20 < -1) {
+          warnings.push(pdUidsLoop.join(', ') + ' (pump-pd): multiple PD pumps share this loop and aiding centrifugal pump(s) exceed the loop losses at the fixed flow — combined reverse differential ' + (pdReqMulti20 / 1000).toFixed(1) + ' kPa (back-driven), split indeterminate; check the pump arrangement and reverse-differential tolerance. PD efficiency is not applied in solve mode (shaft power excluded).');
+        } else {
+          warnings.push(pdUidsLoop.join(', ') + ' (pump-pd): multiple PD pumps share this loop — their combined required rise is ' + (pdReqMulti20 / 1000).toFixed(1) + ' kPa at the fixed flow, but the split between them is indeterminate, so individual relief ratings are not judged. PD efficiency is not applied in solve mode (shaft power excluded).');
+        }
       }
     }
     var totals = { pipeDpPa: totalDp, componentDpPa: compDpTotal,
