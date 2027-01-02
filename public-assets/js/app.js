@@ -477,7 +477,7 @@
       ' · ΣΔp ' + dsp(result.totalPressureDropPa / 1000, 'kPa', 2) + ' over ' + result.computedCount +
       ' pipe(s)' + (velocities.length ? ' · v ' + simFmt(toDisplayValue(Math.min.apply(null, velocities), 'm/s'), 2) + '–' +
         simFmt(toDisplayValue(Math.max.apply(null, velocities), 'm/s'), 2) + ' ' + dispUnitFor('m/s') : '') +
-      (scaleDefault ? ' · route length at default ' + fmtScenarioVal(toDisplayValue(10, 'mm')) + ' ' + dispUnitFor('mm') + '/unit (calibrate with a dimension)' : '');
+      (scaleDefault ? ' · route length at default ' + fmtTrimVal(toDisplayValue(10, 'mm')) + ' ' + dispUnitFor('mm') + '/unit (calibrate with a dimension)' : ''); /* QA13: 3dp display trim — fmtScenarioVal printed the exact mm->in factor unrounded (0.393701) */
     var selected = result.results.filter(function (r) { return r.id === editor.selectedConnId && !r.skipped; })[0];
     if (selected) {
       text += ' · selected ' + selected.id + ': DN' + selected.diameterMm + (selected.estimatedDiameter ? '*' : '') +

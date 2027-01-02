@@ -411,6 +411,30 @@ filed here — they are the calculation layer Phase 5 builds on.)
 - Test locks: §100 P25-04/P25-06/P25-07/P25-08/P25-10.
   Commit: this commit.
 
+### QA13-01 — Imperial route-length default printed unrounded (Minor nit)
+- Readout showed `route length at default 0.393701 in/unit` (exact
+  mm->in factor at the scenario formatter's 6dp).
+- Fix: the route-length hint uses the existing 3dp display trim
+  (`fmtTrimVal`); S4-04 lock deliberately re-pointed.
+- Test lock: §102 P27-01. Commit: this commit.
+
+### QA13-02 — smoke harness MODULE_TYPELESS_PACKAGE_JSON warning (Minor nit)
+- `import` of the ESM CoolProp loader in a typeless package
+  reparse-warns on every run. A data: URL import was tried and
+  rejected (Emscripten `createRequire(import.meta.url)` throws on
+  data: URLs); js/ must stay typeless (CJS requires elsewhere).
+- Fix: dynamic import wrapped in a narrow, restored-after-use
+  `process.emitWarning` filter for that one warning code.
+- Test lock: §102 P27-02 + clean-stderr smoke run. Commit: this commit.
+
+### QA13-03 — Research.md future-tense CoolProp/PsychroLib (docs drift)
+- Rows said CoolProp "becomes primary at Phase 5", PsychroLib
+  future/🔭, pressure pair future — all implemented and bundled.
+- Fix: present-tense rows (bundled WASM primary, PsychroLib
+  bundled, Pressure/Elevation inputs live); §12 psychrometrics
+  line likewise.
+- Test lock: §102 P27-03. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

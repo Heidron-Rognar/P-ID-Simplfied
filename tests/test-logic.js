@@ -4776,7 +4776,7 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v8/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v9/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v3/.test(idx70) &&
   /js\/sim\.js\?v=20270101-p5-v6/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v3/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
@@ -5270,7 +5270,7 @@ ok(pumpBack78.ok && Math.abs(pumpBack78.value - 10) < 1e-9 &&
   /The solver interpolates \(Q ' \+ dispUnitFor\('m³\/h'\)/.test(appSrc78),
   'pump curve table + hint + SVG axes convert and round like the rest of the surface; save converts back (S4-03 lock)');
 ok(/fmtScenarioVal\(toDisplayValue\(result\.fluid\.temperatureC, '°C'\)\)/.test(appSrc78) &&
-  /fmtScenarioVal\(toDisplayValue\(10, 'mm'\)\)/.test(appSrc78) &&
+  /fmtTrimVal\(toDisplayValue\(10, 'mm'\)\)/.test(appSrc78) &&
   /fmtScenarioVal\(toDisplayValue\(\+editor\.scaleMmPerUnit, 'mm'\)\)/.test(appSrc78) &&
   /var dvMm = e\.target\.value\.trim\(\) === '' \? NaN : Number\(e\.target\.value\)/.test(appSrc78) &&
   /dispUnitFor\('mm'\) === 'in' \? 'Enter a positive dimension in inches\.'/.test(appSrc78) &&
@@ -5557,7 +5557,7 @@ ok(/window\.PID_FLUIDS\.elevationFromPressurePa\(kpa \* 1000\)/.test(appSrc82) &
   /reflectPressureMirror\('pressureKpa'/.test(appSrc82) &&
   /function strictInputVal\(el\)/.test(appSrc82),
   'listeners keep Pressure <-> Elevation mirrors consistent via ISA helpers; strict parse (P7-09 lock)');
-ok(/js\/app\.js\?v=20270101-p5-v8/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
+ok(/js\/app\.js\?v=20270101-p5-v9/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
   idx82.indexOf('101.325 kPa by default') >= 0,
   'app cache tag bumped for the new widgets; readout documents the sea-level default (P7-10 lock)');
 
@@ -5765,7 +5765,7 @@ ok(/constraints: \{ min: 10, max: 2000 \}/.test(appSrc85) &&
   idx85.indexOf('id="sim-pressure" min="10" max="2000"') >= 0 &&
   FLUIDS.elevationFromPressurePa(2000000).ok === false,
   'loop-pressure cap is 2000 kPa (widget, registry, ranges); pressurized loops have no ISA elevation mirror (P10-05)');
-ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v8') >= 0 &&
+ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v9') >= 0 &&
   idx85.indexOf('js/sim.js?v=20270101-p5-v6') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
   idx85.indexOf('js/fluids.js?v=20270101-p5-v8') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v6') === -1 &&
   idx85.indexOf('js/sim.js?v=20270101-p5-v4') === -1 && idx85.indexOf('js/sim.js?v=20270101-p5-v2') === -1 && idx85.indexOf('js/sim.js?v=20270101-p5-v1') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
@@ -5859,7 +5859,7 @@ var dead86 = FLUIDS.properties('water', { temperatureC: 212, pressurePa: 2000000
 ok(dead86.ok === false && /0\.5 K from 212 °C/.test(dead86.error) &&
   FLUIDS.properties('water', { temperatureC: 150 }).ok === false,
   'above-table-range error explains the saturation deadband when pressure is stated (P11-06)');
-ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v8') >= 0 &&
+ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v9') >= 0 &&
   idx86.indexOf('js/sim.js?v=20270101-p5-v6') >= 0,
   'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
@@ -5963,7 +5963,7 @@ ok(appSrc88.indexOf("'r134a'") >= 0 && appSrc88.indexOf("'r507a'") >= 0 &&
   idx88.indexOf('value="refrigerant"') === -1 &&
   (fluidsSrc88.match(/fluid\.coolpropName/g) || []).length >= 4,
   'UI offers the registered refrigerants grouped; generic refrigerant option retired (P13-06)');
-ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx88.indexOf('js/app.js?v=20270101-p5-v8') >= 0,
+ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx88.indexOf('js/app.js?v=20270101-p5-v9') >= 0,
   'cache tags bumped for slice-4 fluids/app (P13-06)');
 
 /* §89 QA5 audit fixes on PR #48 (2027-01-01): the saturation guard
@@ -6111,7 +6111,7 @@ var idx90 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var css90 = fs70.readFileSync(__dirname + '/../css/style.css', 'utf8');
 ok(idx90.indexOf('id="sim-fluid-note"') >= 0 && appSrc90.indexOf('refreshFluidNote') >= 0 &&
   appSrc90.indexOf('f.warning') >= 0 && css90.indexOf('#sim-fluid-note') >= 0 &&
-  idx90.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx90.indexOf('js/app.js?v=20270101-p5-v8') >= 0 &&
+  idx90.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx90.indexOf('js/app.js?v=20270101-p5-v9') >= 0 &&
   idx90.indexOf('css/style.css?v=20270101-p4-v5') >= 0,
   'warning line wired in UI (note element + refreshFluidNote + CSS); cache tags bumped (P15-06)');
 
@@ -6774,6 +6774,30 @@ var hhMan101 = SIM.computeSystem([
   Object.assign({}, topoBase, { flowM3h: 5, solveOperatingPoint: true }));
 ok(hhMan101.warnings.some(function (w) { return /discharge-to-discharge/.test(w); }),
   'manual-path head-to-head plumbing warns (never silent aiding) (QA12 follow-up) (P26-02)');
+
+
+/* §102 QA synced-snapshot re-verification nits (2027-01-01): Imperial
+ * route-length display trimmed to 3dp (was exact 0.393701 in/unit);
+ * smoke harness filters only the MODULE_TYPELESS_PACKAGE_JSON
+ * warning around the CoolProp loader import (js/ stays typeless for
+ * CJS requires — a data: URL import breaks Emscripten's
+ * createRequire(import.meta.url)); Research.md CoolProp/PsychroLib
+ * rows present-tense (both bundled and live) (P27-01..03). */
+var appSrc102 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+var smoke102 = fs70.readFileSync(__dirname + '/smoke-wasm.mjs', 'utf8');
+var research102 = fs70.readFileSync(__dirname + '/../Research.md', 'utf8');
+var idx102 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
+ok(appSrc102.indexOf("fmtTrimVal(toDisplayValue(10, 'mm'))") >= 0 &&
+  idx102.indexOf('js/app.js?v=20270101-p5-v9') >= 0,
+  'route-length default display uses the 3dp trim (no unrounded 0.393701 in/unit); app tag p5-v9 (QA13-01) (P27-01)');
+ok(smoke102.indexOf("await import('../js/coolprop.js')") >= 0 &&
+  smoke102.indexOf('MODULE_TYPELESS_PACKAGE_JSON') >= 0 &&
+  smoke102.indexOf('data:text/javascript') === -1,
+  'smoke harness: dynamic CoolProp import with narrow typeless-warning filter (no stderr warning; data: URL rejected by Emscripten) (QA13-02) (P27-02)');
+ok(research102.indexOf('bundled WASM') >= 0 && research102.indexOf('CoolProp becomes primary at Phase 5') === -1 &&
+  research102.indexOf('PsychroLib bundled') >= 0 && research102.indexOf('CoolProp state pairs live') >= 0 &&
+  research102.indexOf('state pair (future)') === -1,
+  'Research.md: CoolProp/PsychroLib bundled and live, pressure pair implemented (QA13-03) (P27-03)');
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

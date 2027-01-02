@@ -7,7 +7,6 @@
  *   node tests/smoke-wasm.mjs     (exit 0 = all pass)
  * A true browser click-through still needs a browser-capable
  * runner (sandbox egress blocks browser downloads). */
-import Module from '../js/coolprop.js';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import path from 'path';
@@ -17,6 +16,24 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const F = require(path.join(root, 'js/fluids.js'));
 const sim = require(path.join(root, 'js/sim.js'));
 global.psychrolib = require(path.join(root, 'js/psychrolib.js')); /* real PsychroLib */
+/* Import the ESM CoolProp loader dynamically with the typeless-
+ * package warning filtered for this import only: js/ deliberately
+ * has no package "type" (tests/test-logic.js require()s the other
+ * js/*.js as CJS, and the loader file is shared with the browser),
+ * so Node reparses the loader as ESM and warns on every run. The
+ * warning is benign and specific; every other warning still
+ * prints. (A data: URL import was tried first — Emscripten's
+ * createRequire(import.meta.url) rejects data: URLs.) */
+const _emitWarning102 = process.emitWarning.bind(process);
+process.emitWarning = function (warning, ...rest) {
+  const tag = String(warning) + ' ' + rest.map(function (r) {
+    try { return typeof r === 'object' ? JSON.stringify(r) : String(r); } catch (e) { return ''; }
+  }).join(' ');
+  if (tag.indexOf('MODULE_TYPELESS_PACKAGE_JSON') >= 0) return;
+  return _emitWarning102(warning, ...rest);
+};
+const Module = (await import('../js/coolprop.js')).default;
+process.emitWarning = _emitWarning102;
 const CP = await Module({
   locateFile: (p) => p.endsWith('.wasm') ? path.join(root, 'js/coolprop.wasm') : p
 });
