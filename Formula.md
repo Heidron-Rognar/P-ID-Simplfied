@@ -742,6 +742,99 @@ Implementation: `js/sim.js` (`computeNetwork`, `netBranchLaw`,
 `netSolveBranchFlow`, `netIllinois`, `netBranchDeriv`); D5 shim
 routing in `computeSystem`; locks §97–§127 in `tests/test-logic.js`.
 
+## F23. Room design conditions and cooling-load engine (`PID_THERMAL.roomLoads`, Stage D1, revised QA58) — Implemented
+
+Pure engine in `js/thermal.js`; every moist-air quantity comes from
+`PID_FLUIDS.airProperties` (PsychroLib basis, F21/A49). Gains and loads
+are positive when heat enters the space (cooling demand).
+
+**Separation (QA58, Research §1):** three load sets are reported, never
+merged:
+
+- **Space load** — internal sensible/latent gains $Q_{s,int}$,
+  $Q_{l,int}$ [W]. This is what the supply air must remove.
+- **Ventilation load** — outdoor air treated at the AHU coil (not a
+  direct space load).
+- **Coil load** — space + ventilation, the AHU/coil duty basis.
+
+Room state (design, RH stored per S2): $T_r$, $\varphi_r$, $P$ (ISA
+site pressure when stated, else 101 325 Pa; an outdoor-air pressure that
+differs from $P$ is refused). Outdoor air: $T_o$, $\varphi_o$, volume flow
+$\dot V_o$ [m³/h] at the OA state.
+
+Ideal-gas moist-air density from the humidity ratio $W$ (vapour partial
+pressure recovered exactly as $p_v = WP/(0.621945+W)$):
+
+$$\rho = \frac{P-p_v}{R_{da}T} + \frac{p_v}{R_v T},\qquad R_{da}=287.042,\;R_v=461.495\ \mathrm{J/(kg\,K)}$$
+
+Humid specific heat per kg dry air (ASHRAE humid form):
+$c_{p,h} = 1006 + 1860\,W$ [J/(kg$_{da}$·K)].
+
+Ventilation (coil) load from the outdoor-air dry-air mass flow:
+
+$$\dot m_{da,o} = \frac{\dot V_o}{3600}\cdot\frac{\rho_o}{1+W_o},\qquad
+Q_{vent,t} = \dot m_{da,o}\,(h_o - h_r),\qquad
+Q_{vent,s} = \dot m_{da,o}\,c_{p,h,r}\,(T_o - T_r),\qquad
+Q_{vent,l} = Q_{vent,t} - Q_{vent,s}$$
+
+Coil load: $Q_{coil,x} = Q_{space,x} + Q_{vent,x}$ for $x\in\{s,l,t\}$.
+
+Space ratio and supply sizing use the **space** load only:
+
+$$\mathrm{SHR}_{space} = \frac{Q_{s,int}}{Q_{s,int}+Q_{l,int}}\quad(\text{null if } Q_{s,int}+Q_{l,int}\le 0),\qquad
+\mathrm{SHR}_{coil} = \frac{Q_{coil,s}}{Q_{coil,t}}$$
+
+$$\dot m_{da} = \frac{Q_{s,int}}{c_{p,h,r}\,(T_r - T_{supply})},\qquad
+\dot V_{supply} = \dot m_{da}\,\frac{1+W_r}{\rho_r}\cdot 3600\ \ [\mathrm{m^3/h}]$$
+
+(room-state basis, Research §1; see A52 for the supply-state difference).
+Defined only for $T_r > T_{supply}$ and $Q_{s,int} > 0$; otherwise null with a named reason.
+
+**Over-ventilation check (QA59).** The outdoor-air dry-air mass flow must
+not exceed the supply dry-air mass flow, $\dot m_{da,o} \le \dot m_{da}$
+(otherwise the return-air flow $\dot m_{da,ret} = \dot m_{da} - \dot m_{da,o}$
+is negative). This is a separate infeasibility flag; the enthalpy identity
+alone does not catch it. The comparison carries a relative rounding
+tolerance of 1e-9 (`MASS_TOL`), so the exact 100 %-outdoor-air boundary
+is not flagged.
+
+**Supply feasibility (QA58).** The supply state is set by an enthalpy
+balance over the space, $h_s = h_r - (Q_{s,int}+Q_{l,int})/\dot m_{da}$,
+and the implied supply humidity ratio at $T_{supply}$ is
+$W_s = (h_s/1000 - 1.006\,T_{supply})/(2501 + 1.86\,T_{supply})$ [kg/kg].
+The case is **infeasible** (flag + named warning) if $W_s < 0$,
+$W_s > W_{sat}(T_{supply}, P)$, or the over-ventilation check above fails.
+If the supply state cannot be evaluated, the saturation check is not run
+and a named warning says so (feasible: null). The over-ventilation and
+negative-W checks still run, since they do not depend on the saturation
+state; any active violation sets feasible: false. Infeasible results keep their numbers
+with `feasible: false`; they are never presented as deliverable.
+
+**Goldens (independent, Python from the published ASHRAE 2017 Ch.1
+Hyland–Wexler / W / h equations, not the JS code):** room 24 °C / 50 %,
+space gains $Q_s=5000$ W, $Q_l=1000$ W, OA 35 °C / 40 % at 500 m³/h,
+supply 13 °C. Sea level: space $Q_t=6000$ W, SHR 0.8333; ventilation
+$Q_t=3680.512$ W; coil $Q_t=9680.512$ W, coil SHR 0.6974;
+$\dot V_{supply}=1366.24$ m³/h; implied $W_s=8.407$ g/kg vs
+$W_{sat}=9.332$ g/kg (feasible). At 89 875 Pa (1000 m ISA):
+$\dot V_{supply}=1539.87$ m³/h, $W_s=9.610$ g/kg vs $W_{sat}=10.541$ g/kg.
+PsychroLib-basis values locked to 1e-6 relative (§145 P70-01…03); agreement
+with an ASHRAE-with-enhancement-factor reference within 0.5 % (P70-04, A52).
+
+**Refusals (explicit, never a number):** missing sections; throwing
+input getters; non-finite gains; negative or non-finite ventilation flow;
+non-finite supply temperature; out-of-envelope RH or pressure (via
+`airProperties`); outdoor-air pressure ≠ site pressure.
+Zero ventilation is valid and warned. Colder/drier outdoor air yields a
+signed negative ventilation load (not clipped). SHR outside [0, 1] is
+reported with a warning, not silently used.
+
+Not in F23 (later Stage D slices): coil duty model (D2), chiller (D3),
+tower (D4), room/port UI (D5).
+
+Implementation: `js/thermal.js` (`roomLoads`, `airDensityAndCp`);
+locks §145 in `tests/test-logic.js`.
+
 ---
 
 *Update rule: any change to calculation code must add/revise the matching

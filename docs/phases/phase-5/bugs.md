@@ -18,7 +18,7 @@ filed here — they are the calculation layer Phase 5 builds on.)
   linear blend 2300–4000, Haaland above; null for invalid domain
   (term ≥ 1, non-finite). Formula F3 + Assumption A20 updated.
 - Test lock: §12 laminar/blend/turbulent checks.
-- Commit: this commit.
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
 
 ### CRIT-02 (residual) — parallel-pumps solver could report a fabricated operating point
 - Symptom: with depicted branch-pump curves starting at Q = 35 m³/h
@@ -38,7 +38,7 @@ filed here — they are the calculation layer Phase 5 builds on.)
   verified against junction head before use, else stated-flow
   fallback + warning. Assumption A37 added.
 - Test lock: §12 fabricated-point rejection check.
-- Commit: this commit.
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
 
 ### CRIT-03 — component velocity depended on items[] drawing order (16× Δp)
 - Symptom: a globe valve between DN50 and DN100 pipes reported
@@ -52,7 +52,7 @@ filed here — they are the calculation layer Phase 5 builds on.)
   used predecessor-edge velocity by traversal construction;
   junction-end velocity aligned to the exact end edge — SEMI-05.)
 - Test lock: §12 order-independence + warning check.
-- Commit: this commit.
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
 
 ### CRIT-04 (residual) — tee branch detection by port name only
 - Symptom: a tee whose branch port is renamed (e.g. `out2`) is
@@ -67,7 +67,7 @@ filed here — they are the calculation layer Phase 5 builds on.)
   ports contain no `branch` (A33 clarified). Geometric port-role
   derivation remains Phase 4 territory (B0-7).
 - Test lock: §12 renamed-port warning check.
-- Commit: this commit.
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
 
 ### CRIT-05 — falsy coercion substituted fake physics (null/"" → 0 °C water, 1e-9 viscosity, negative ΣK)
 - Symptom: `properties('water', {temperatureC: null})` returned
@@ -83,7 +83,7 @@ filed here — they are the calculation layer Phase 5 builds on.)
   and `computeConnections` reject negative/non-finite minorK
   explicitly (Formula F4 updated).
 - Test lock: §12 batch-1 coercion/minorK checks.
-- Commit: this commit.
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
 
 ### CRIT-07 (second half) + A29 correction — electrical connections computed as pipes; aux-port exclusion did not exist
 - Symptom: an `electrical` connection passed pipe Δp computation
@@ -106,7 +106,7 @@ filed here — they are the calculation layer Phase 5 builds on.)
 - Fix: corrected to 971.8; removed unreachable interpolateWater
   fallback lines.
 - Test lock: §12 density-at-80 check.
-- Commit: this commit.
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
 
 ### SMALL-03 — orificeDp formula wrong by ~4,829× (unused legacy helper)
 - Symptom: `orificeDp(10, 25)` returned 0.00443 "kPa" vs F8-correct
@@ -117,7 +117,7 @@ filed here — they are the calculation layer Phase 5 builds on.)
   (mPa·s in `reynolds` vs Pa·s in `pipePressureDrop` — both now
   explicitly guarded and commented).
 - Test lock: §12 orificeDp checks.
-- Commit: this commit.
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
 
 ### QA7-01 — Psat-fallback message inverted ("at or above" for P ≤ Psat)
 - Symptom: `properties()` Psat-fallback rejection (Phase unavailable,
@@ -170,7 +170,7 @@ filed here — they are the calculation layer Phase 5 builds on.)
   guard at the head of the HEOS branch, identical wording both paths.
 - Test lock: §93 P18-02/P18-03 (611.7 formatting; CP-ON water triple
   refusal; refrigerant at 100 Pa NOT triple-refused).
-- Commit: this commit.
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
 
 ### QA9-01 — detectTopology walk O(N²) on long chains (pre-existing)
 - Symptom: stress audit (20 000-node chain) — buildNetworkGraph
@@ -183,7 +183,7 @@ filed here — they are the calculation layer Phase 5 builds on.)
   (differential fuzz + full suite); C1b nodal solver must keep the
   Set/no-rescan discipline (scope doc §7).
 - Test lock: §96 P21-02 (source pattern) + unchanged 763-lock suite.
-- Commit: this commit.
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
 
 ### QA10-01 — CRITICAL-1: nodal law re-queried the fluid backend per probe (perf cliff)
 - Symptom: PR #53 audit — R134a mesh 50.0 s, 3×3 grid 129 s, 4×4
@@ -201,7 +201,7 @@ filed here — they are the calculation layer Phase 5 builds on.)
   (Illinois). Mesh now ~20 ms through real CoolProp.
 - Test lock: §98 P23-04 (6×6 grid) + smoke-wasm mesh timing guard
   (< 5 s; measured 21 ms).
-- Commit: this commit.
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
 
 ### QA10-02 — CRITICAL-2: PD pump solved as constant-pressure, not fixed-flow
 - Symptom: audit — PD ring (rated 10 m³/h) solved to 50.06 m³/h with
@@ -214,7 +214,7 @@ filed here — they are the calculation layer Phase 5 builds on.)
   error); the PD pressure jump is recovered from the branch head
   balance at reporting and excluded from totals.
 - Test lock: §98 P23-01 (ring pinned exact) + P23-02 (parallel).
-- Commit: this commit.
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
 
 ### QA10-03 — CRITICAL-3: totals double-counted opposing/parallel pumps
 - Symptom: audit — opposing unequal pumps gave netPa +88.8 kPa
@@ -226,7 +226,7 @@ filed here — they are the calculation layer Phase 5 builds on.)
   `netPa` reported only for a single unbranched curve-pump loop,
   null otherwise (incl. any PD pump).
 - Test lock: §98 P23-03 (opposing netPa ~0; mesh netPa null).
-- Commit: this commit.
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
 
 ### QA10-04 — HIGH-1: 8% of random meshes failed to converge
 - Symptom: audit fuzz 276/300 converged; failures incl. a 6-node
@@ -241,7 +241,7 @@ filed here — they are the calculation layer Phase 5 builds on.)
   rel), 120/120 pumped cases.
 - Test lock: §98 P23-04/P23-05 + fuzz evidence in PR #53 re-audit
   comment.
-- Commit: this commit.
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
 
 ### QA10-05 — MEDIUM/LOW bundle: silent boundary/identity failures
 - Symptom: manual shim silently ignored stated flowM3h on pumped
@@ -258,7 +258,7 @@ filed here — they are the calculation layer Phase 5 builds on.)
   (curve at |Q| is approximate — accepted limitation); pump at a
   junction remains warn-only (rise unmodelled, documented).
 - Test lock: §98 P23-06…P23-12.
-- Commit: this commit.
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
 
 ### QA11-01 — single-loop netPa = −2×losses at Q < 0 (sign)
 - Symptom: reversed-traversal single loop (Q = −37.4 m³/h):
@@ -1541,3 +1541,10 @@ Standing rule (user-directed): expected values must never be tuned
 to code output; a second AI's suspicions are leads, not evidence;
 no test set proves zero errors — qualified human review required
 before any real design use.
+
+### QA58/QA59 (PR #58 review) — Stage D1 room load engine: OA folded into space load, supply infeasibility unflagged
+- Symptom: outdoor air was added to the room sensible load and sized the room supply airflow (G1: 1844.7 m³/h, +35 % over the space-only 1366.24 m³/h). A 13 °C supply that cannot absorb the latent load (saturation) returned ok with no warning. Over-ventilation (OA dry-air flow above supply) was silently accepted. Non-physical inputs to `airDensityAndCp` returned negative density/cp; throwing input getters escaped; SHR out of range had no warning; an undefined coil SHR had no reason; a failed supply-state evaluation was silently null; the A52 density difference was understated (≈1 % instead of +3.8 %).
+- Cause: the D1 first revision merged the ventilation load into the space load; supply feasibility and mass-flow consistency were not checked; input guards missing.
+- Fix: space, ventilation and coil loads reported separately; supply airflow from space sensible only; implied supply humidity from the space enthalpy balance, flagged infeasible against saturation and zero; over-ventilation flagged; input guards, throwing-getter refusal, SHR/coil-SHR warnings and reasons; A52 density corrected; F23/A52 updated.
+- Test lock: §145 P70-01…P70-28 (tests/test-logic.js).
+- Commit: 0e9a750 (QA59); QA60 masking/tolerance fix: 911b46e; QA61 nits: c0f5093; QA62 ΔT<=0 feasibility reason: this commit.
