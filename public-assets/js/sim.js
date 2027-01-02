@@ -1337,6 +1337,11 @@
           }
         } else if (compNodes.length >= 2 && Number.isFinite(flowC2) && flowC2 > 0) {
           boundaryKindC2 = 'stated-flow';
+          /* QA38 (audit F8c): pump-less stated flow is a through-flow
+           * injection pair between the first and last elements — a
+           * closed ring therefore splits between the two paths joining
+           * them (uniform circulation needs a head element). The
+           * warning names both nodes so the boundary is never silent. */
           inj[compNodes[0]] = flowC2;
           inj[compNodes[compNodes.length - 1]] = -flowC2;
           injSum = 0;
@@ -2127,6 +2132,7 @@
         systemHeadM: loopOkS ? (pipeDpS + compDpS) / (rhoS * EQUIP.G) : null,
         shaftPowerKw: shaftByCircuitC2[cci] || 0 };
     });
+    if (circuitSummaries.length === 1 && circuitSummaries[0].flowM3h != null) pipe.flowM3h = circuitSummaries[0].flowM3h; /* QA38 (audit F3): single-circuit headline flow is the solved flow (pump-circulation/stated), never the unused stated slider value */
     return { ok: true, pipe: pipe, components: components, warnings: warnings,
       totals: totals, heads: heads, circuits: circuits, circuitSummaries: circuitSummaries,
       operatingPoint: operatingPoint };
@@ -2165,7 +2171,43 @@
       });
       if (!(manualFlow > 0)) manualFlow = 1;
     }
-    var circuitsStatedC2 = !!(params.circuits && typeof params.circuits === 'object' && Object.keys(params.circuits).length > 0); /* QA37 (Stage C3): stated per-circuit overrides route nodally in both modes, single-circuit included */
+    /* QA37 (Stage C3): stated per-circuit overrides route nodally in both
+     * modes, single-circuit included. QA38 (audit F8): only APPLICABLE
+     * overrides count — an in-range index whose entry is a plain object
+     * with at least one effective (non-undefined) key. No-op entries
+     * ({0: undefined}, {99: {}}, malformed-only) never switch a drawing
+     * off the bit-identical legacy path; inapplicable entries warn on
+     * the legacy return exactly as computeNetwork warns them. */
+    var circuitsStatedC2 = false;
+    var circuitsIgnoredWarnC2 = [];
+    (function scanCircuitsC2() {
+      var raw = params.circuits;
+      if (!raw || typeof raw !== 'object') return;
+      var nCompC2 = buildNetworkGraph(items, elements).components.length;
+      function applicableC2(entry) {
+        return entry && typeof entry === 'object' && !Array.isArray(entry) &&
+          Object.keys(entry).some(function (k) { return entry[k] !== undefined; });
+      }
+      if (Array.isArray(raw)) {
+        raw.forEach(function (entry, i) {
+          if (entry == null) return; /* sparse holes/null stay silent (P40-04) */
+          if (!(entry && typeof entry === 'object' && !Array.isArray(entry)))
+            circuitsIgnoredWarnC2.push('params.circuits[' + i + '] ignored — circuit entries must be override objects (QA27).');
+          else if (i >= nCompC2) circuitsIgnoredWarnC2.push('params.circuits[' + i + '] ignored — drawing has ' + nCompC2 + ' circuit(s).');
+          else if (applicableC2(entry)) circuitsStatedC2 = true;
+        });
+      } else {
+        Object.keys(raw).forEach(function (k) {
+          var nn = parseInt(k, 10);
+          var entry = raw[k];
+          if (!(String(nn) === k && entry && typeof entry === 'object' && !Array.isArray(entry)))
+            circuitsIgnoredWarnC2.push('params.circuits[' + k + '] ignored — circuit keys must be integers naming an override object (QA26: non-integer keys and non-object entries are never silently dropped).');
+          else if (nn < 0 || nn >= nCompC2) circuitsIgnoredWarnC2.push('params.circuits[' + nn + '] ignored — drawing has ' + nCompC2 + ' circuit(s).');
+          else if (applicableC2(entry)) circuitsStatedC2 = true;
+        });
+      }
+      if (circuitsStatedC2) circuitsIgnoredWarnC2 = []; /* routed path: computeNetwork warns inapplicable entries itself */
+    })();
     var manual = evaluateAtFlow(items, elements, params, manualFlow);
     var origManualC2 = manual, usedSanManualC2 = false; /* QA34: sanitized placeholder provenance */
     if (!manual.ok && circuitsStatedC2) {
@@ -2935,7 +2977,7 @@
     });
     var completenessIssues = (EQUIP && EQUIP.systemIssues) ? EQUIP.systemIssues(elements, items) : [];
     return { ok: true, pipe: finalRes.pipe, components: finalRes.components,
-      warnings: finalRes.warnings.concat(multiNetWarnC2 ? [multiNetWarnC2] : [], circuitsMalformedC2 ? [circuitsMalformedC2] : [], hhWarnsM, completenessIssues.map(function (i) { return i.text; })),
+      warnings: finalRes.warnings.concat(multiNetWarnC2 ? [multiNetWarnC2] : [], circuitsMalformedC2 ? [circuitsMalformedC2] : [], circuitsIgnoredWarnC2, hhWarnsM, completenessIssues.map(function (i) { return i.text; })), /* QA38: inapplicable circuits entries warn on the legacy path too */
       systemIssues: completenessIssues,
       totals: totalsOut, operatingPoint: operatingPoint, branchFlowsM3h: branchFlowsM3h,
       flowSignsByConnection: flowSignsForTopology(topo, items) };
@@ -2945,6 +2987,21 @@
 
   var api = { parseDN: parseDN, polylineLength: polylineLength,
     computeConnections: computeConnections, computeSystem: computeSystem, detectTopology: detectTopology,
+    /* QA38 (audit F8b): piped-circuit components for the app's Loop
+     * picker — lets a fresh single-circuit drawing list "Loop 1"
+     * before any override exists (legacy returns carry no summaries).
+     * Order matches computeNetwork's component order (A51/D1). */
+    circuitComponentsOf: function (items2, elements2) {
+      var bg2 = buildNetworkGraph(items2 || [], elements2 || []);
+      var ord2 = Object.create(null);
+      (elements2 || []).forEach(function (el2, i2) { if (el2 && el2.uid != null && ord2[el2.uid] == null) ord2[el2.uid] = i2; });
+      return bg2.components.map(function (nodes2) {
+        var sorted2 = nodes2.slice().sort(function (a2, b2) { return (ord2[a2] != null ? ord2[a2] : 1e9) - (ord2[b2] != null ? ord2[b2] : 1e9); });
+        var inSet2 = Object.create(null);
+        sorted2.forEach(function (n2) { inSet2[n2] = true; });
+        return { nodes: sorted2, branchCount: bg2.graph.edges.filter(function (e2) { return inSet2[e2.from] && inSet2[e2.to]; }).length };
+      });
+    },
     buildNetworkGraph: buildNetworkGraph, computeNetwork: computeNetwork,
     velocityByConnection: velocityByConnection, bendWeight: bendWeight,
     DEFAULT_DIAMETER_MM: DEFAULT_DIAMETER_MM, DEFAULT_SCALE_MM_PER_UNIT: DEFAULT_SCALE_MM_PER_UNIT };

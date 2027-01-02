@@ -780,6 +780,40 @@ filed here — they are the calculation layer Phase 5 builds on.)
   semantics; new locks §126 P51-01..05. Suite 911/0, smoke PASS.
 - Test locks: §126 P51-01..05. Commit: this commit.
 
+### QA38 — Ultra QA audit fixes on c2dcd6d (CHANGES REQUESTED → addressed)
+- F1 CRITICAL: switching a loop to EG/PG commits the displayed
+  glycol concentration into the circuit override (A51 clearing no
+  longer strips it into a refusal).
+- F2 CRITICAL: SYS refusals paint `system.error` (placeholder pipe
+  error was blanking the readout).
+- F3 HIGH: single-circuit `pipe.flowM3h` is the solved flow in NET
+  and SYS (never the unused slider value); single-loop boundary
+  kind shown in the readout.
+- F4 HIGH: Clear / Load / autosave reset all per-circuit state
+  (overrides, registrations, signatures, scope, picker) and refresh
+  a live sim on load; overrides remap by node-set signature when
+  circuits shift and prune when they vanish.
+- F5 HIGH: units switch repaints circuit-scope widgets (trimmed
+  number formatting, no stepMismatch).
+- F6 HIGH: ISA mirror decoupled in circuit scope — pressure never
+  writes global siteElevationM; elevation control disabled there;
+  invalid inputs snap back.
+- F7 MEDIUM: registry refusals restore the circuit override;
+  programmatic `circuit.<i>.<key>` writes fold into overrides +
+  widgets + live sim; circuit constraints align to widget ranges
+  (temp −50…100, glycol 0…57).
+- F8 MEDIUM/LOW: only applicable overrides route single-circuit
+  drawings nodally (no-op entries stay bit-identical legacy, warn
+  like NET); Loop picker lists components via new
+  `PID_SIM.circuitComponentsOf` before any override exists;
+  pump-less ring injection-pair split documented (uniform
+  circulation is unattainable without a head element — first/
+  last-element pair kept, warning names both nodes); nodal
+  branch-end tee-K gap documented (attempted fix reverted: tee
+  port-pair K semantics differ by path role, needs its own
+  golden-backed change).
+- Test locks: §127 P52-01..06. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

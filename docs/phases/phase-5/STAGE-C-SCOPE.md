@@ -176,6 +176,12 @@ registry gains per-circuit parameter groups (see §5 C3).
   elevation remains drawing-global by design (site altitude, not
   a loop property). Acceptance met browser-independently
   (locks + smoke); browser click-through still pending its runner.
+  Ultra QA audit fixes landed as QA38 (§127 P52): glycol-switch
+  concentration commit, `system.error` readout, solved-flow
+  headline, drawing-lifecycle resets + signature remapping,
+  units/ISA scope isolation, registry-refusal restore +
+  `circuit.<i>.*` subscriber folding, applicable-only routing
+  trigger, picker component fallback.
 
 ## 5. Non-goals (explicit)
 
