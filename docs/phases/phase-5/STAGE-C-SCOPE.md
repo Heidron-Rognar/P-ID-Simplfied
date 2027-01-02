@@ -187,7 +187,9 @@ registry gains per-circuit parameter groups (see §5 C3).
   glycol-badge scoping + adapter circuit-prop purge. Conditional
   pass follow-ups QA40 (§129 P54): remap-time registry sync +
   seed-echo suppression + fluid-handler repaint. QA41 (§130 P55):
-  picker refreshes from components on the refusal path too.
+  picker refreshes from components on the refusal path too. QA42
+  (§131 P56): scoped widgets repaint on same-index occupant
+  shifts after deletions.
 
 ## 5. Non-goals (explicit)
 

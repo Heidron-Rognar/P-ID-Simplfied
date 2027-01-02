@@ -322,6 +322,7 @@
   var lastSummariesC3 = [];
   var lastCircuitSigsC3 = Object.create(null); /* index -> sorted-node signature, for override remapping when circuits appear/vanish/shift */
   var circuitSeedingC3 = false; /* QA40: true while ensureCircuitScenariosC3 registers seeds — registration echoes must not fold into overrides */
+  var scopeOccupantChangedC3 = false; /* QA42: set by the remap when the scoped circuit's node signature changes (same index, new loop) — picker repaints scoped widgets */
   var CIRCUIT_EDITABLE_C3 = ['fluidId', 'temperatureC', 'glycolVolPct', 'flowM3h', 'pressureKpa', 'roughnessMm', 'bendK'];
   var reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   var SIM_IDLE_TEXT = $('sim-readout').textContent;
@@ -570,6 +571,7 @@
       if (lastCircuitSigsC3[cs.index] == null && circuitOverridesC3[cs.index]) remappedC3[cs.index] = circuitOverridesC3[cs.index];
     });
     var prevSigsC3 = lastCircuitSigsC3;
+    if (simScopeC2 !== 'global' && prevSigsC3[simScopeC2] !== newSigsC3[simScopeC2]) scopeOccupantChangedC3 = true; /* QA42: scoped index changed occupant (or vanished) — widgets must repaint even when the index still exists */
     circuitOverridesC3 = remappedC3;
     lastCircuitSigsC3 = newSigsC3;
     syncCircuitRegistryC3(loops, remappedC3, prevSigsC3, newSigsC3); /* QA40: registry mirrors the remapped overrides (no deleted-circuit values linger) */
@@ -618,6 +620,8 @@
     var want = cur && (cur === 'global' || loops.some(function (cs) { return String(cs.index) === cur; })) ? cur : 'global';
     sel.value = want;
     if (simScopeC2 !== want) { simScopeC2 = want; loadScopeWidgetsC3(); }
+    else if (scopeOccupantChangedC3 && simScopeC2 !== 'global') loadScopeWidgetsC3(); /* QA42: same index, new occupant — repaint the surviving loop's effective values instead of the deleted loop's stale widgets */
+    scopeOccupantChangedC3 = false;
   }
   function resetCircuitStateC3() {
     /* QA38 (audit F4): a new/blank drawing starts from global scope —

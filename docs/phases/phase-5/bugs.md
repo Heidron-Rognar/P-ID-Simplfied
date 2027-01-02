@@ -862,6 +862,17 @@ filed here — they are the calculation layer Phase 5 builds on.)
   refusing drawing).
 - Test locks: §130 P55-01. Commit: this commit.
 
+### QA42 — Same-index occupant shift repaint (conditional pass on d2e7848)
+- Deleting the selected Loop 1 ('0') shifts Loop 2 into index
+  '0'; scope stayed '0' (`want === simScopeC2`) so the picker
+  skipped `loadScopeWidgetsC3()` and widgets kept showing the
+  deleted loop's values while solver/registry used the
+  survivor's. The remap now flags scoped-circuit signature
+  changes (`scopeOccupantChangedC3`); the picker repaints scoped
+  widgets on same-index occupant shifts (vanish/global snap-back
+  unchanged).
+- Test locks: §131 P56-01. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports
