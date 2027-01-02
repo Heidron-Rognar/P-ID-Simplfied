@@ -141,7 +141,8 @@
       if (S.ok && impliedW !== null && impliedW > Wsat + 1e-12) viol.push('Supply cannot deliver the space moisture balance (latent load ' + Math.round(spaceLat) + ' W) at ' + sup.temperatureC + ' °C: implied supply humidity ratio ' + impliedW.toFixed(5) + ' kg/kg exceeds saturation ' + Wsat.toFixed(5) + ' kg/kg.');
       viol.forEach(function (m) { warnings.push(m); });
       if (viol.length > 0) { feasible = false; feasReason = viol.join(' '); }
-      else feasible = S.ok ? true : null;
+      else if (S.ok) feasible = true;
+      else { feasible = null; feasReason = 'Supply feasibility not checked: ' + S.error; }
     }
 
     return {

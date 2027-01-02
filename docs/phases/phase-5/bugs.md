@@ -1546,5 +1546,5 @@ before any real design use.
 - Symptom: outdoor air was added to the room sensible load and sized the room supply airflow (G1: 1844.7 m³/h, +35 % over the space-only 1366.24 m³/h). A 13 °C supply that cannot absorb the latent load (saturation) returned ok with no warning. Over-ventilation (OA dry-air flow above supply) was silently accepted. Non-physical inputs to `airDensityAndCp` returned negative density/cp; throwing input getters escaped; SHR out of range had no warning; an undefined coil SHR had no reason; a failed supply-state evaluation was silently null; the A52 density difference was understated (≈1 % instead of +3.8 %).
 - Cause: the D1 first revision merged the ventilation load into the space load; supply feasibility and mass-flow consistency were not checked; input guards missing.
 - Fix: space, ventilation and coil loads reported separately; supply airflow from space sensible only; implied supply humidity from the space enthalpy balance, flagged infeasible against saturation and zero; over-ventilation flagged; input guards, throwing-getter refusal, SHR/coil-SHR warnings and reasons; A52 density corrected; F23/A52 updated.
-- Test lock: §145 P70-01…P70-26 (tests/test-logic.js).
+- Test lock: §145 P70-01…P70-27 (tests/test-logic.js).
 - Commit: 0e9a750 (QA59); QA60 masking/tolerance fix in the following commit.

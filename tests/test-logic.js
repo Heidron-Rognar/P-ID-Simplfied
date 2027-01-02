@@ -8908,6 +8908,11 @@ var ovr145 = THERMAL145.roomLoads(base145(101325, { temperatureC: 35, relativeHu
 ok(ovr145.ok && ovr145.supply.feasible === false && /exceeds the supply dry-air mass flow/.test(ovr145.supply.feasibilityReason || '') &&
   ovr145.warnings.some(function (w) { return /return-air flow would be negative/.test(w); }),
   'over-ventilation: OA dry-air mass flow above supply is infeasible with a named warning (QA59) (P70-22)');
+/* QA61: a supply state that cannot be evaluated keeps its reason on the supply record */
+var nsR145 = THERMAL145.roomLoads(base145(101325, { temperatureC: 24, relativeHumidity: 0.5, airflowM3h: 0 }, { sensibleW: 5000, latentW: 0 }));
+var nsH145 = THERMAL145.roomLoads(Object.assign(base145(101325, { temperatureC: 24, relativeHumidity: 0.5, airflowM3h: 0 }, { sensibleW: 5000, latentW: 0 }), { supply: { temperatureC: -150 } }));
+ok(nsH145.ok && nsH145.supply.feasible === null && /Supply feasibility not checked/.test(nsH145.supply.feasibilityReason || '') && nsR145.ok,
+  'supply state unavailable with no other violation keeps a feasibility reason (QA61) (P70-27)');
 /* QA60: concurrent infeasibilities are all reported, not masked */
 var multi145 = THERMAL145.roomLoads(base145(101325, { temperatureC: 35, relativeHumidity: 0.4, airflowM3h: 500 }, { sensibleW: 1000, latentW: 5000 }));
 ok(multi145.ok && multi145.supply.feasible === false && multi145.warnings.some(function (w) { return /exceeds the supply dry-air/.test(w); }) &&
