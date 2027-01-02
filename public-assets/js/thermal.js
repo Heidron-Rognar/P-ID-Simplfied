@@ -35,8 +35,12 @@
   }
 
   /* Moist-air density (kg/m³) and cp (J/kg_da·K) at a given air state.
-   * Ideal-gas mixture: pv recovered exactly from W and total pressure. */
+   * Ideal-gas mixture: pv recovered exactly from W and total pressure.
+   * Public helper: invalid input returns null (no negative/garbage
+   * density, cp or vapour pressure — QA58 hardening). */
   function airDensityAndCp(Tc, W, P) {
+    if (!finite(Tc) || !finite(W) || !finite(P)) return null;
+    if (W < 0 || P <= 0 || Tc <= -273.15) return null;
     var TK = Tc + 273.15;
     var pv = W * P / (EPS + W);
     var rho = (P - pv) / (R_DA * TK) + pv / (R_V * TK);
@@ -52,6 +56,7 @@
     var r = air({ temperatureC: st.temperatureC, relativeHumidity: st.relativeHumidity, pressurePa: st.pressurePa });
     if (!r || !r.ok) return { ok: false, error: label + ': ' + ((r && r.error) || 'air state could not be evaluated') };
     var dc = airDensityAndCp(r.temperatureC, r.humidityRatioKgKg, r.pressurePa);
+    if (!dc) return { ok: false, error: label + ': air state could not be characterised (non-physical density/cp).' };
     return { ok: true, temperatureC: r.temperatureC, relativeHumidity: r.relativeHumidity,
       pressurePa: r.pressurePa, humidityRatioKgKg: r.humidityRatioKgKg, enthalpyJkg: r.enthalpyJkg,
       densityKgM3: dc.rho, cpJkgK: dc.cp, pvPa: dc.pvPa };
@@ -59,49 +64,74 @@
 
   /* roomLoads(input)
    * input = {
-   *   room:       { temperatureC, relativeHumidity, pressurePa? },   // design (S2: RH stored)
-   *   gains:      { sensibleW, latentW },                           // internal gains, W
-   *   outdoorAir: { temperatureC, relativeHumidity, airflowM3h },   // ventilation; airflowM3h may be 0
-   *   supply:     { temperatureC }                                   // supply-air temperature
+   *   room:       { temperatureC, relativeHumidity, pressurePa? },  // design (S2: RH stored)
+   *   gains:      { sensibleW, latentW },                          // internal space gains, W
+   *   outdoorAir: { temperatureC, relativeHumidity, airflowM3h },  // AHU ventilation; airflowM3h may be 0
+   *   supply:     { temperatureC }                                  // supply-air temperature
    * }
-   * Returns the room moist-air state, ventilation split, total and
-   * sensible/latent loads, SHR, and required supply airflow. */
+   * Separation (QA58, Research §1): SPACE loads = internal gains only
+   * (what the supply air must remove); VENTILATION = outdoor air
+   * treated at the AHU coil; COIL = space + ventilation. Supply airflow
+   * is sized from the SPACE sensible load only. Outdoor air is never a
+   * direct room load here. */
   function roomLoads(input) {
-    if (!input || typeof input !== 'object') return { ok: false, error: 'roomLoads needs an input object.' };
-    var room = input.room, gains = input.gains, oa = input.outdoorAir, sup = input.supply;
-    if (!room || !gains || !oa || !sup) return { ok: false, error: 'roomLoads needs room, gains, outdoorAir and supply.' };
+    var room, gains, oa, sup;
+    try {
+      if (!input || typeof input !== 'object') return { ok: false, error: 'roomLoads needs an input object.' };
+      room = input.room; gains = input.gains; oa = input.outdoorAir; sup = input.supply;
+      if (!room || !gains || !oa || !sup) return { ok: false, error: 'roomLoads needs room, gains, outdoorAir and supply.' };
+      var snap = { room: { temperatureC: room.temperatureC, relativeHumidity: room.relativeHumidity, pressurePa: room.pressurePa },
+        gains: { sensibleW: gains.sensibleW, latentW: gains.latentW },
+        oa: { temperatureC: oa.temperatureC, relativeHumidity: oa.relativeHumidity, airflowM3h: oa.airflowM3h, pressurePa: oa.pressurePa },
+        sup: { temperatureC: sup.temperatureC } };
+      room = snap.room; gains = snap.gains; oa = snap.oa; sup = snap.sup;
+    } catch (e) {
+      return { ok: false, error: 'roomLoads input could not be read (throwing property access).' };
+    }
     if (!finite(gains.sensibleW) || !finite(gains.latentW)) return { ok: false, error: 'gains.sensibleW and gains.latentW must be finite numbers (W).' };
     if (!finite(oa.airflowM3h) || oa.airflowM3h < 0) return { ok: false, error: 'outdoorAir.airflowM3h must be a finite number ≥ 0 (m³/h); 0 means no ventilation.' };
     if (!finite(sup.temperatureC)) return { ok: false, error: 'supply.temperatureC must be a finite number (°C).' };
     var P = room.pressurePa != null ? room.pressurePa : DEFAULT_P;
+    if (oa.pressurePa != null && oa.pressurePa !== P) return { ok: false, error: 'outdoorAir.pressurePa must equal the room site pressure (one site, one barometric pressure); got ' + oa.pressurePa + ' Pa vs ' + P + ' Pa.' };
     var R = evalAir('room', { temperatureC: room.temperatureC, relativeHumidity: room.relativeHumidity, pressurePa: P });
     if (!R.ok) return R;
     var O = evalAir('outdoor air', { temperatureC: oa.temperatureC, relativeHumidity: oa.relativeHumidity, pressurePa: P });
     if (!O.ok) return O;
+    var S = evalAir('supply air', { temperatureC: sup.temperatureC, relativeHumidity: 1, pressurePa: P });
 
     var warnings = [];
-    /* Outdoor-air dry-air mass flow: volume flow at the OA state → moist mass → dry mass. */
+    /* Ventilation (AHU coil load): outdoor dry-air mass flow from the volume at the OA state. */
     var mdaOa = oa.airflowM3h / 3600 * O.densityKgM3 / (1 + O.humidityRatioKgKg);
     var ventTotal = mdaOa * (O.enthalpyJkg - R.enthalpyJkg);
     var ventSensible = mdaOa * R.cpJkgK * (O.temperatureC - R.temperatureC);
     var ventLatent = ventTotal - ventSensible;
     if (oa.airflowM3h === 0) warnings.push('No ventilation stated (outdoorAir.airflowM3h = 0): ventilation load is zero.');
 
-    var sensTot = gains.sensibleW + ventSensible;
-    var latTot = gains.latentW + ventLatent;
-    var total = sensTot + latTot;
+    /* Space loads (what the supply air removes). */
+    var spaceSens = gains.sensibleW, spaceLat = gains.latentW, spaceTot = spaceSens + spaceLat;
+    var coilSens = spaceSens + ventSensible, coilLat = spaceLat + ventLatent, coilTot = coilSens + coilLat;
 
-    var shr = total > 0 ? sensTot / total : null;
-    var shrReason = total > 0 ? null : 'SHR undefined: total cooling load is not positive (' + Math.round(total) + ' W).';
+    var shr = spaceTot > 0 ? spaceSens / spaceTot : null;
+    var shrReason = spaceTot > 0 ? null : 'SHR undefined: space total load is not positive (' + Math.round(spaceTot) + ' W).';
+    var coilShr = coilTot > 0 ? coilSens / coilTot : null;
+    if (shr !== null && (shr < 0 || shr > 1)) warnings.push('Space SHR ' + shr.toFixed(3) + ' is outside [0, 1]: the gains have mixed signs, so SHR is not a coil-selection ratio.');
+    if (coilShr !== null && (coilShr < 0 || coilShr > 1)) warnings.push('Coil SHR ' + coilShr.toFixed(3) + ' is outside [0, 1] (outdoor-air dominated or mixed-sign loads): do not use it for coil selection without review.');
 
     var dT = R.temperatureC - sup.temperatureC;
-    var supplyFlow = null, supplyReason = null, massFlow = null;
+    var supplyFlow = null, supplyReason = null, massFlow = null, impliedW = null, feasible = null, feasReason = null;
     if (!(dT > 0)) supplyReason = 'Supply airflow undefined: supply-air temperature must be below room temperature (ΔT = ' + dT.toFixed(2) + ' K).';
-    else if (!(sensTot > 0)) supplyReason = 'Supply airflow undefined: room sensible load is not positive (' + Math.round(sensTot) + ' W).';
+    else if (!(spaceSens > 0)) supplyReason = 'Supply airflow undefined: space sensible load is not positive (' + Math.round(spaceSens) + ' W).';
     else {
-      massFlow = sensTot / (R.cpJkgK * dT);                 // kg_da/s
-      /* Volume at the room state (Research §1 / F23 basis). */
-      supplyFlow = massFlow * (1 + R.humidityRatioKgKg) / R.densityKgM3 * 3600;
+      massFlow = spaceSens / (R.cpJkgK * dT);                 // kg_da/s, space sensible only
+      supplyFlow = massFlow * (1 + R.humidityRatioKgKg) / R.densityKgM3 * 3600;   // m³/h at room state (F23)
+      /* Implied supply humidity: enthalpy balance over the space. */
+      var hS = R.enthalpyJkg - spaceTot / massFlow;                                  // J/kg_da
+      impliedW = (hS / 1000 - 1.006 * sup.temperatureC) / (2501 + 1.86 * sup.temperatureC);
+      var Wsat = S.ok ? S.humidityRatioKgKg : null;
+      if (!S.ok) { feasible = null; feasReason = 'Supply feasibility not checked: ' + S.error; warnings.push(feasReason); }
+      else if (impliedW < 0) { feasible = false; feasReason = 'Supply cannot deliver the space load: implied supply humidity ratio ' + impliedW.toFixed(5) + ' kg/kg is negative (non-physical).'; warnings.push(feasReason); }
+      else if (impliedW > Wsat + 1e-12) { feasible = false; feasReason = 'Supply cannot deliver the space latent load at ' + sup.temperatureC + ' °C: implied supply humidity ratio ' + impliedW.toFixed(5) + ' kg/kg exceeds saturation ' + Wsat.toFixed(5) + ' kg/kg.'; warnings.push(feasReason); }
+      else feasible = true;
     }
 
     return {
@@ -109,12 +139,14 @@
       room: { temperatureC: R.temperatureC, relativeHumidity: R.relativeHumidity, pressurePa: R.pressurePa,
         humidityRatioKgKg: R.humidityRatioKgKg, enthalpyJkg: R.enthalpyJkg, densityKgM3: R.densityKgM3, cpJkgK: R.cpJkgK },
       outdoorAir: { temperatureC: O.temperatureC, relativeHumidity: O.relativeHumidity, humidityRatioKgKg: O.humidityRatioKgKg,
-        enthalpyJkg: O.enthalpyJkg, airflowM3h: oa.airflowM3h, dryAirMassFlowKgS: mdaOa,
-        totalW: ventTotal, sensibleW: ventSensible, latentW: ventLatent },
-      loads: { sensibleW: sensTot, latentW: latTot, totalW: total,
-        internalSensibleW: gains.sensibleW, internalLatentW: gains.latentW },
-      shr: shr, shrReason: shrReason,
-      supply: { temperatureC: sup.temperatureC, deltaTK: dT, airflowM3h: supplyFlow, massFlowKgS: massFlow, reason: supplyReason },
+        enthalpyJkg: O.enthalpyJkg, airflowM3h: oa.airflowM3h, dryAirMassFlowKgS: mdaOa },
+      space: { sensibleW: spaceSens, latentW: spaceLat, totalW: spaceTot },
+      ventilation: { sensibleW: ventSensible, latentW: ventLatent, totalW: ventTotal },
+      coil: { sensibleW: coilSens, latentW: coilLat, totalW: coilTot },
+      shr: shr, shrReason: shrReason, coilShr: coilShr,
+      supply: { temperatureC: sup.temperatureC, deltaTK: dT, airflowM3h: supplyFlow, massFlowKgS: massFlow,
+        humidityRatioKgKg: impliedW, maxHumidityRatioKgKg: S.ok ? S.humidityRatioKgKg : null,
+        feasible: feasible, feasibilityReason: feasReason, reason: supplyReason },
       warnings: warnings
     };
   }

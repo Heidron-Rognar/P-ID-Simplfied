@@ -80,8 +80,10 @@ altitude-correct by construction.
 - Total load `Q_t = Q_s + Q_l`; `SHR = Q_s / Q_t`.
 - Required supply airflow `V̇ = Q_s / (ρ·cp·ΔT_supply)` with ρ, cp from
   `airProperties` at the room state (not hard-coded air constants).
-- Ventilation/infiltration load computed from OA state vs room state
-  and the ventilation airflow.
+- Outdoor air is an AHU/coil load, reported separately (ventilation
+  load) and summed into the coil load (QA58). It does not size the room
+  supply airflow. Supply airflow and the implied supply state come from
+  the space load alone; an infeasible supply state is flagged.
 
 ### 3.3 Coil model (FCU/AHU/HX — Research §2–§3)
 
