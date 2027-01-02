@@ -149,6 +149,11 @@ registry gains per-circuit parameter groups (see §5 C3).
 - App readout lists per-circuit totals/status (no per-circuit editing
   UI yet — parameters come from the registry defaults per circuit,
   see D2/D3).
+  **Landed (§113 P38):** per-circuit fluids/boundaries via
+  `params.circuits`; `computeSystem` routes multi-circuit drawings
+  nodally in both modes (nodal failure → legacy fallback with
+  warning, hard error when injections stated); readout lists loops;
+  `circuitSummaries` on both solver returns.
 
 ### C3 — integration (UI + scheduler)
 - Per-circuit scenario editing in the sim bar (circuit picker;

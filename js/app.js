@@ -517,6 +517,17 @@
     } else if (system.branchFlowsM3h) {
       text += ' · parallel branches: ' + system.branchFlowsM3h.map(function (f) { return dsp(f, 'm³/h', 2); }).join(' / ');
     }
+    if (system.circuitSummaries && system.circuitSummaries.length > 1) {
+      /* Stage C2: per-loop readout (no per-circuit editing UI until C3). */
+      text += ' · loops: ' + system.circuitSummaries.map(function (cs, csi) {
+        var fl = cs.pumps && cs.pumps.length ? cs.pumps.map(function (u) {
+          return Number.isFinite(cs.pumpFlows[u]) ? u + ' ' + dsp(cs.pumpFlows[u], 'm³/h', 2) : u + ' —';
+        }).join(', ') : 'no pump';
+        var fluidLbl = cs.fluidId + (cs.glycolVolPct ? ' ' + simFmt(cs.glycolVolPct, 0) + '%' : '') +
+          (cs.temperatureC != null ? ' ' + simFmt(cs.temperatureC, 0) + '°C' : '');
+        return 'Loop ' + (csi + 1) + ' (' + fluidLbl + '): ' + fl;
+      }).join(' | ');
+    }
     var componentWarnings = system.warnings.slice(result.warnings.length);
     if (componentWarnings.length) text += ' · ⚠ ' + componentWarnings.join(' ');
     readout.textContent = text;

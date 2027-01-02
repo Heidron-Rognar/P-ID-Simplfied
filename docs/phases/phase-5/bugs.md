@@ -569,6 +569,21 @@ filed here — they are the calculation layer Phase 5 builds on.)
   Commit: this commit. Bot loop closed here — human QA approval
   of `aec276e` governs; further bot Lows become backlog notes.
 
+### QA24 — Stage C2 multi-circuit landed
+- `computeNetwork`: `params.circuits[i]` per-circuit fluid/boundary
+  overrides (fluidId, temperatureC, glycolVolPct, pressurePa,
+  flowM3h, roughnessMm, minorK, bendK, defaultDiameterMm; geometry
+  scale stays drawing-global). Statics + ctx fluid fields are
+  per-circuit; reporting groups pipes by circuit. Results carry
+  `circuitSummaries` (pumps/flows/fluid/boundary per circuit).
+- `computeSystem`: multi-circuit drawings route nodally in both
+  modes (D1/D2); nodal failure falls back to legacy with a warning
+  (hard error only when injections stated, QA20-07 preserved).
+  R10 refusal + SIM-04 scoping locks updated to C2 semantics.
+- App: live readout lists loops when >1 circuit (minimal readout;
+  per-circuit editing UI + scheduler = C3).
+- Test locks: §113 P38-01..08. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

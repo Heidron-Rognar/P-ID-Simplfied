@@ -652,9 +652,18 @@ an unevaluable branch law (branch and reason named). Heads are Pa
 internally (density from the stated fluid/temperature/concentration
 via F20); flows m³/h; display conversion is UI-only (F18).
 
+Stage C2 multi-circuit: `params.circuits[i]` (component order)
+overrides fluid/boundary per circuit (fluidId, temperatureC,
+glycolVolPct, pressurePa, flowM3h, roughnessMm, minorK, bendK,
+defaultDiameterMm); geometry scale stays drawing-global. Results
+carry `circuitSummaries` (per-circuit pumps, flows, fluid, boundary
+kind). `computeSystem` routes multi-circuit drawings to the nodal
+solver in both modes (D1/D2); single-circuit patterns remain
+bit-identical legacy (D5).
+
 Implementation: `js/sim.js` (`computeNetwork`, `netBranchLaw`,
 `netSolveBranchFlow`, `netIllinois`, `netBranchDeriv`); D5 shim
-routing in `computeSystem`; locks §97–§111 in `tests/test-logic.js`.
+routing in `computeSystem`; locks §97–§113 in `tests/test-logic.js`.
 
 ---
 
