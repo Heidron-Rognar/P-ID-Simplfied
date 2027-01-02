@@ -435,6 +435,17 @@ filed here — they are the calculation layer Phase 5 builds on.)
   line likewise.
 - Test lock: §102 P27-03. Commit: this commit.
 
+### QA14 — Gemini bot review (PASS WITH NOTES) follow-ups
+- Medium: PD inspector substituted 0/NaN when flowRatio/ratedFlow
+  missing — now finite-guarded with an explicit not-evaluated text.
+- Low: loadJSON silently shrank pumpCurvePoints / altered
+  curveLabel — dropped points and label alteration now count
+  toward the load warning. Pipe-less branch guard hoisted above
+  the Q>0 block in netBranchLaw. Scope budget doc 300k -> 600k
+  (matches enforcement). Bot diff-truncation scope note accepted
+  (100 KB harness cap; manual full-scope QA covers the rest).
+- Test locks: §103 P28-01..04. Commit: this commit.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

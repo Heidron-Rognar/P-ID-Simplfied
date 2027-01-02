@@ -864,8 +864,8 @@
     if (ctx.evals > 600000) return { invalid: 'network solver evaluation budget exceeded' };
     var aQ = Math.abs(Q), sgn = Q > 0 ? 1 : (Q < 0 ? -1 : 0);
     var pipeLoss = 0, detPipes = detail ? [] : null, velByIdx = null;
+    if (!branch.statics.length) return { invalid: 'branch has no pipes' }; /* bot QA: guard at every Q, not only Q > 0 */
     if (aQ > 0) {
-      if (!branch.statics.length) return { invalid: 'branch has no pipes' };
       velByIdx = [];
       for (var si = 0; si < branch.statics.length; si++) {
         var st = branch.statics[si];

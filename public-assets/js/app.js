@@ -1059,8 +1059,10 @@
     var engLiveText = '';
     if (engLive) {
       engLiveText = engLive.skipped ? 'Live: — (' + escapeHtml(engLive.skipReason || '') + ')'
-        : (engLive.kind === 'pump-pd' ? 'Live: PD fixed flow ' + dsp(engLive.ratedFlowM3h * (engLive.flowRatio != null ? engLive.flowRatio : 0), 'm³/h', 2) +
-            ' · rise set by system' + (engLive.flowRatio != null ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : '')
+        : (engLive.kind === 'pump-pd' ? (Number.isFinite(engLive.ratedFlowM3h) && engLive.flowRatio != null && Number.isFinite(engLive.flowRatio)
+            ? 'Live: PD fixed flow ' + dsp(engLive.ratedFlowM3h * engLive.flowRatio, 'm³/h', 2) +
+              ' · rise set by system · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated'
+            : 'Live: PD fixed flow · rise set by system (flow not evaluated)') /* bot QA: never substitute 0/NaN for a missing ratio */
           : (engLive.headM != null ? 'Live: head ' + dsp(engLive.headM, 'm', 1) + ' · shaft ' + dsp(engLive.shaftPowerKw, 'kW', 2) +
             (engLive.flowRatio != null ? ' · flow ' + Math.round(engLive.flowRatio * 100) + '% of rated' : '')
           : (engLive.pressureDropPa == null ? 'Live: — (no live value for this component)'

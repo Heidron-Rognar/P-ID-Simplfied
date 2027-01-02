@@ -1105,13 +1105,16 @@
               var v = el.eng[k];
               if (!Object.prototype.hasOwnProperty.call(engRes.values, k)) return; /* extension key: keep */
               if (k === 'pumpCurvePoints') {
-                if (engRes.values.pumpCurvePoints && engRes.values.pumpCurvePoints.length) el.eng[k] = engRes.values.pumpCurvePoints;
-                else { delete el.eng[k]; engDropped++; }
+                if (engRes.values.pumpCurvePoints && engRes.values.pumpCurvePoints.length) {
+                  el.eng[k] = engRes.values.pumpCurvePoints;
+                  /* bot QA: points dropped by cleaning count as dropped fields (warning fires) */
+                  if (Array.isArray(v) && engRes.values.pumpCurvePoints.length < v.length) engDropped += v.length - engRes.values.pumpCurvePoints.length;
+                } else { delete el.eng[k]; engDropped++; }
                 return;
               }
               if (k === 'curveSource' || k === 'condenserType' || k === 'curveLabel') {
                 if (v === engRes.values[k]) return;
-                if (k === 'curveLabel' && typeof v === 'string') { el.eng[k] = engRes.values[k]; return; }
+                if (k === 'curveLabel' && typeof v === 'string') { el.eng[k] = engRes.values[k]; engDropped++; return; } /* altered by valuesFor (slice): not silent */
                 delete el.eng[k]; engDropped++;
                 return;
               }
