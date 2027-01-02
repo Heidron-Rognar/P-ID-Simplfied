@@ -58,19 +58,20 @@ the register stores the *user's chosen* values, not these defaults.
 
 | Property | Category | Status | Depends on | Brief explanation |
 | --- | --- | --- | --- | --- |
-| Room design dry-bulb T (°C) | User Input (design) | 🔭 | — (design choice/code) | The temperature the space is held at; drives envelope ΔT, SHR, supply-air ΔT |
-| Room humidity (RH % *or* humidity ratio W — store one) | User Input (design) | 🔭 | — (design choice) | The other humidity parameter is Affected via psychrometrics (PsychroLib, §12); never store both as independent inputs |
-| Internal sensible load (kW) | User Input (design) | 🔭 | occupancy, lights, equipment, envelope/solar (sub-inputs, future) | Heat that raises temperature; sum of component gains |
-| Internal latent load (kW) | User Input (design) | 🔭 | occupancy moisture, processes | Moisture to be condensed at coils; drives dehumidification |
-| Outdoor-air design state (DB/WB °C) | User Input (design) | 🔭 | climate data (ASHRAE climatic design conditions) | Ventilation + infiltration load driver; wet bulb is the tower's driver too (§7) |
-| Ventilation airflow (m³/h) | User Input (design) | 🔭 | occupancy/area, code minimums | Enters at AHU; a coil/system load, not a direct room load |
-| Total room cooling load (kW) | **Affected** | 🔭 | sensible + latent loads, ventilation state | Rate heat must be removed to hold design conditions ([ASHRAE Ch. 17](https://handbook.ashrae.org/Handbooks/F21/SI/F21_Ch17/F21_Ch17_si.aspx)) |
-| Sensible/latent split, SHR (–) | **Affected** | 🔭 | sensible, latent loads | SHR = Q_s/Q_t; equipment must be selected to match it |
-| Required supply airflow (m³/h) | **Affected** | 🔭 | Q_s, room T, supply-air T | ≈ Q_s/(ρ·cp·ΔT); sizes FCU/AHU/VAV airflows downstream |
+| Room design dry-bulb T (°C) | User Input (design) | ✅ engine (D1) | — (design choice/code) | The temperature the space is held at; drives envelope ΔT, SHR, supply-air ΔT |
+| Room humidity (RH % *or* humidity ratio W — store one) | User Input (design) | ✅ engine (D1) | — (design choice) | The other humidity parameter is Affected via psychrometrics (PsychroLib, §12); never store both as independent inputs |
+| Internal sensible load (kW) | User Input (design) | ✅ engine (D1) | occupancy, lights, equipment, envelope/solar (sub-inputs, future) | Heat that raises temperature; sum of component gains |
+| Internal latent load (kW) | User Input (design) | ✅ engine (D1) | occupancy moisture, processes | Moisture to be condensed at coils; drives dehumidification |
+| Outdoor-air design state (DB/WB °C) | User Input (design) | ✅ engine (D1) | climate data (ASHRAE climatic design conditions) | Ventilation + infiltration load driver; wet bulb is the tower's driver too (§7) |
+| Ventilation airflow (m³/h) | User Input (design) | ✅ engine (D1) | occupancy/area, code minimums | Enters at AHU; a coil/system load, not a direct room load |
+| Total room cooling load (kW) | **Affected** | ✅ engine (D1) | sensible + latent loads, ventilation state | Rate heat must be removed to hold design conditions ([ASHRAE Ch. 17](https://handbook.ashrae.org/Handbooks/F21/SI/F21_Ch17/F21_Ch17_si.aspx)) |
+| Sensible/latent split, SHR (–) | **Affected** | ✅ engine (D1) | sensible, latent loads | SHR = Q_s/Q_t; equipment must be selected to match it |
+| Required supply airflow (m³/h) | **Affected** | ✅ engine (D1) | Q_s, room T, supply-air T | ≈ Q_s/(ρ·cp·ΔT); sizes FCU/AHU/VAV airflows downstream |
 
-**Stale risk today:** maximal — no room model exists, so *nothing*
-downstream can respond to a room change. This is the first thermal
-slice to build (§11).
+**Status (Stage D1, F23/A52):** the room engine (`js/thermal.js`) computes
+the load chain from these inputs. Not yet wired to the app UI or to the
+coil/chiller/tower (D2–D5), so room edits still reach nothing downstream
+in the app — the register §10 row stays open until D5.
 
 ## 2. FCU — Fan Coil Unit (in the room)
 
@@ -232,7 +233,7 @@ Change → should affect → today:
 
 | If you change… | Should affect… | Today |
 | --- | --- | --- |
-| Room design conditions | everything thermal downstream | 🔭 no room model — affects **nothing** |
+| Room design conditions | everything thermal downstream | ✅ engine (D1) computes loads/airflow; **app wiring pending D5** — still affects nothing in the app |
 | FCU/AHU capacity or airflow | delivered cooling, CHWR, chiller load | 💾 stored only — affects nothing |
 | Chiller capacity or COP | utilisation, electrical power, tower duty | 💾 stored only — affects nothing |
 | Tower heat rejection / fan power | tower duty, condenser temp | 💾 stored only |

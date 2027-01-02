@@ -1259,3 +1259,49 @@ non-pump equipment is reverted — tees only (QA43); junction-end
 equipment is excluded from nodal laws with named warnings (C1b
 deferral), and junction-end head drops apply per-leg in the
 head walk (§134).
+
+
+## A52. Stage D1 room loads — psychrometric basis, ventilation split, supply sizing (2027-01-02)
+
+Stage D1 (`STAGE-D-SCOPE.md` §4, decisions S1–S6 confirmed 2027-01-02)
+adds the first thermal calculation: the room design load and the
+required supply airflow (F23).
+
+- **Basis of moist-air state.** All humidity ratio, enthalpy and dew
+  point values come from the vendored PsychroLib (A49). Design
+  humidity is stored as RH (S2); W is derived, never stored.
+- **PsychroLib enhancement-factor basis (VERIFY).** PsychroLib's
+  RH→W conversion uses the saturation vapour pressure without the
+  enhancement factor f (ASHRAE 2017 applies f ≈ 1.0041 at 1 atm and
+  24 °C). Measured 2027-01-02: PsychroLib saturation pressure at 24 °C
+  is 2985.127 Pa (matches the Hyland–Wexler form exactly), and its W
+  is 0.4 % below the f-inclusive value. Effect on D1 goldens: total
+  load 0.10 % and latent load 0.35 % from the f-inclusive reference.
+  The vendored primary is kept (A49, no silent swap); D1 locks the
+  PsychroLib basis to 1e-6 and the f-inclusive reference to 0.5 %.
+  Revisit if a D-slice needs the ASHRAE-2017 basis exactly.
+- **Density and humid heat.** Moist-air density uses the ideal-gas
+  mixture relation with $p_v$ recovered from W; humid specific heat
+  uses the ASHRAE form $1006 + 1860\,W$ J/(kg_da·K). Both are standard
+  closed forms, locked against independent values; no air constant is
+  tuned.
+- **Ventilation load split.** Total outdoor-air load is the exact
+  enthalpy difference times the dry-air mass flow; the sensible part
+  uses the room-state humid heat; the latent part is the remainder
+  (so sensible + latent reconciles exactly to ṁ·Δh). This is a
+  modelling convention, stated here so the split is auditable.
+- **Supply airflow basis (VERIFY).** Supply airflow is sized from the
+  room sensible load at the **room-state** density and humid heat
+  (Research §1 basis). The supply-air state differs slightly (≈1 %
+  density at 13 °C supply); the room-state basis is stated, not
+  silently substituted. Moist-air volume uses the (1+W) dry-to-moist
+  mass correction.
+- **Sign convention.** Heat into the room is positive. A colder or
+  drier outdoor air reduces the load (signed negative) and is never
+  clipped.
+- **Honesty.** SHR and supply airflow are null with a named reason
+  when undefined (non-positive total load; supply not below room);
+  zero ventilation is valid and warned.
+- **Not assumed in D1.** Internal gains are user-stated design values,
+  not derived from occupancy, lighting or equipment schedules; no
+  envelope or solar model; no code-compliance check (ASHRAE 55/62.1).

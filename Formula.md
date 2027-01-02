@@ -742,6 +742,67 @@ Implementation: `js/sim.js` (`computeNetwork`, `netBranchLaw`,
 `netSolveBranchFlow`, `netIllinois`, `netBranchDeriv`); D5 shim
 routing in `computeSystem`; locks §97–§127 in `tests/test-logic.js`.
 
+## F23. Room design conditions and cooling-load engine (`PID_THERMAL.roomLoads`, Stage D1) — Implemented
+
+Pure engine in `js/thermal.js`; every moist-air quantity comes from
+`PID_FLUIDS.airProperties` (PsychroLib basis, F21/A49). Gains and loads
+are positive when heat enters the room (cooling demand).
+
+Room state (design, RH stored per S2): $T_r$, $\varphi_r$, $P$ (ISA
+site pressure when stated, else 101 325 Pa). Outdoor air: $T_o$,
+$\varphi_o$, volume flow $\dot V_o$ [m³/h] at the OA state.
+
+Ideal-gas moist-air density from the humidity ratio $W$ (vapour partial
+pressure recovered exactly as $p_v = WP/(0.621945+W)$):
+
+$$\rho = \frac{P-p_v}{R_{da}T} + \frac{p_v}{R_v T},\qquad R_{da}=287.042,\;R_v=461.495\ \mathrm{J/(kg\,K)}$$
+
+Humid specific heat per kg dry air (ASHRAE humid form):
+$c_{p,h} = 1006 + 1860\,W$ [J/(kg$_{da}$·K)].
+
+Outdoor-air dry-air mass flow and ventilation split:
+
+$$\dot m_{da,o} = \frac{\dot V_o}{3600}\cdot\frac{\rho_o}{1+W_o},\qquad
+Q_{vent,t} = \dot m_{da,o}\,(h_o - h_r),\qquad
+Q_{vent,s} = \dot m_{da,o}\,c_{p,h,r}\,(T_o - T_r),\qquad
+Q_{vent,l} = Q_{vent,t} - Q_{vent,s}$$
+
+Room loads (internal gains $Q_{s,int}$, $Q_{l,int}$ in W):
+
+$$Q_s = Q_{s,int} + Q_{vent,s},\quad Q_l = Q_{l,int} + Q_{vent,l},\quad Q_t = Q_s + Q_l,\quad
+\mathrm{SHR} = \frac{Q_s}{Q_t}\ \ (Q_t>0;\ \text{else null})$$
+
+Required supply airflow at the room-state density and humid heat
+(Research §1 basis, with the moist-to-dry volume correction):
+
+$$\dot m_{da} = \frac{Q_s}{c_{p,h,r}\,(T_r - T_{supply})},\qquad
+\dot V_{supply} = \dot m_{da}\,\frac{1+W_r}{\rho_r}\cdot 3600\ \ [\mathrm{m^3/h}]$$
+
+defined only for $T_r > T_{supply}$ and $Q_s > 0$; otherwise null with
+a named reason.
+
+**Goldens (independent, Python from the published ASHRAE 2017 Ch.1
+Hyland–Wexler / W / h equations, not the JS code):** room 24 °C / 50 %,
+gains $Q_s=5000$ W, $Q_l=1000$ W, OA 35 °C / 40 % at 500 m³/h, supply
+13 °C. Sea level: $Q_t=9680.512$ W, $Q_s=6751.108$ W, $Q_l=2929.404$ W,
+SHR 0.6974, $\dot V_{supply}=1844.73$ m³/h. At 89 875 Pa (1000 m ISA):
+$Q_t=9485.209$ W, $\dot V_{supply}=2017.88$ m³/h. Locked to 1e-6
+relative on the PsychroLib basis (§145 P70-01/P70-02); agreement with
+an ASHRAE-with-enhancement-factor reference within 0.5 % (P70-03, see
+A52).
+
+**Refusals (explicit, never a number):** missing sections; non-finite
+gains; negative or non-finite ventilation flow; non-finite supply
+temperature; out-of-envelope RH or pressure (via `airProperties`).
+Zero ventilation is valid and warned. Colder/drier outdoor air yields a
+signed negative ventilation load (not clipped).
+
+Not in F23 (later Stage D slices): coil duty (D2), chiller (D3), tower
+(D4), room/port UI (D5).
+
+Implementation: `js/thermal.js` (`roomLoads`, `airDensityAndCp`);
+locks §145 in `tests/test-logic.js`.
+
 ---
 
 *Update rule: any change to calculation code must add/revise the matching

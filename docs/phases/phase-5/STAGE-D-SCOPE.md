@@ -1,8 +1,9 @@
 # Stage D scope — thermal / energy-balance modules + room design conditions (2027-01-02)
 
-**Status: SCOPED, not built.** This document defines the slice so the
-build can start from agreed decisions. No code changes in the scoping
-commit. Roadmap context: Stages A–C are landed (Stage C closed by C3,
+**Status: SCOPED 2027-01-02; decisions S1–S6 CONFIRMED (all recommended
+options). D1 landed (engine only — `js/thermal.js`, F23/A52, §145 P70-01…13).
+D2–D5 not started.**
+This document defines the slice; the scoping commit carried no code. Roadmap context: Stages A–C are landed (Stage C closed by C3,
 §126 P51 and the QA38–QA56 follow-ups). Stage D is the thermal stage
 that Stage C deliberately stopped short of (`STAGE-C-SCOPE.md` §5, §7:
 "C3 ends where duty math would begin"). Stage E (brine, air/duct
@@ -120,7 +121,7 @@ sim-bar and inspector remain the editors.
 
 ## 4. Slice breakdown
 
-### D1 — Room design conditions + load engine (no coupling yet)
+### D1 — Room design conditions + load engine (no coupling yet) — LANDED (engine; UI in D5)
 - Room element + inputs; psychrometric derivation (RH ↔ W);
   `Q_s`, `Q_l`, `Q_t`, SHR, required supply airflow; ventilation
   load.
@@ -174,29 +175,29 @@ sim-bar and inspector remain the editors.
 - Occupant comfort / code compliance checks (ASHRAE 55/62.1) — inputs
   are user-stated design values, not validated against code.
 
-## 6. Owner decisions — TO CONFIRM
+## 6. Owner decisions — CONFIRMED 2027-01-02
 
-Each has a recommendation; the build does not start until the owner
-confirms or overrides.
+The owner confirmed the recommended option for every decision (asked via
+the decision prompt, 2027-01-02).
 
-- **S1 — Order.** Room-first (D1 → D2 → D3 → D4), matching
+- **S1 — Order. CONFIRMED: room-first.** Room-first (D1 → D2 → D3 → D4), matching
   `Research.md` §11. *Recommended.* Alternative: chiller-first
   (D3 → D4 with a stated CHW load), which delivers the chiller/tower
   pair sooner but leaves the room input dangling.
-- **S2 — Humidity storage.** Store **RH** as the user input, derive
+- **S2 — Humidity storage. CONFIRMED: RH.** Store **RH** as the user input, derive
   W. *Recommended* (`Research.md` §1 says store one; RH is the
   familiar design input). Alternative: store W.
-- **S3 — Design-basis defaults.** Seed indoor 24 °C DB and 50 % RH
+- **S3 — Design-basis defaults. CONFIRMED: 24 °C / 50 % placeholders.** Seed indoor 24 °C DB and 50 % RH
   as *placeholder* defaults only; the register stores the user's
   chosen values. *Recommended.* Alternative: no defaults (force entry).
-- **S4 — Coil method.** NTU–effectiveness (closed form, no
+- **S4 — Coil method. CONFIRMED: NTU–effectiveness.** NTU–effectiveness (closed form, no
   iteration). *Recommended.* Alternative: UA–LMTD with a per-row
   discretisation.
-- **S5 — Chiller model form.** Performance map (COP at conditions
+- **S5 — Chiller model form. CONFIRMED: performance map.** Performance map (COP at conditions
   from a stated curve set) with nameplate as a comparison only.
   *Recommended.* Alternative: constant COP (simpler, less honest at
   part load — would need an explicit assumption entry).
-- **S6 — Stage boundary.** Stage D ends at tower closure + readouts
+- **S6 — Stage boundary. CONFIRMED: ends at tower closure + readouts.** Stage D ends at tower closure + readouts
   (D1–D5). VAV control, cycles, duct law, and Modelica stay out.
   *Recommended.*
 
