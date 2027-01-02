@@ -147,6 +147,13 @@ Implemented in `js/equipment.js` (kind `rated-dp`).
 Reference: quadratic (turbulent) pressure-drop scaling used by coil/equipment
 catalogues. Turbulent-regime scaling (see Assumptions.md A20).
 
+**Density assumption (QA51):** Δp_rated is a catalogue value rated on
+water (SG ≈ 1.0) and is applied as-is at any circuit density — the
+(Q/Q_rated)² scaling does **not** rescale by ρ/SG when the fluid
+changes (e.g. 30–40 % glycol, ρ ≈ 1040–1050 kg/m³, would raise a
+density-corrected drop by ~4–5 %; that correction is deliberately not
+made — see Assumptions.md A13b).
+
 ## F8. Control-valve pressure drop from Cv — Implemented
 
 Implemented in `js/equipment.js` (kind `control-valve`).
@@ -486,7 +493,12 @@ connection (fromEl/toEl). No flows, duties, or capacities are
 computed here.
 
 Implementation: `js/equipment.js` (`systemIssues`), merged into
-`PID_SIM.computeSystem` warnings (js/sim.js).
+`PID_SIM.computeSystem` warnings (js/sim.js). QA45: `computeSystem`
+also returns `blockingIssues` (the error-level subset) on both ok
+return paths, and the app readout leads with a blocking notice +
+provisional-hydraulics label — completeness stays advisory for
+validity (presence logic cannot judge a partial-scope drawing),
+but it can no longer trail solved-looking figures (§133 P58-05).
 
 
 
@@ -637,12 +649,30 @@ difference in flow space; damped Newton with L∞ backtracking line
 search (≤30 halvings, ≤100 iterations), tolerance
 $\max|r| \le 10^{-10}\,\max(1, \mathrm{scaleHint})$ m³/h.
 Warm start: spanning-tree KCL leaf-elimination flow assignment plus
-tree head walk, with a flat-datum retry if the first residual is
-unevaluable. PD pumps (F11/A14) are fixed-flow branches ($Q$ pinned
+tree head walk, with multi-start Newton retries (domain-clamped,
+pump-seeded, flat) and a bracketed bisection-secant fallback for
+single-unknown circuits if the first residual is unevaluable or
+Newton stalls (QA48). The pinned datum is canonical — the lowest
+junction uid in each island (QA56) — so reported junction heads are
+invariant to element input ordering, and the single-unknown bracket
+search refines only finite↔unevaluable scan edges (binary search on
+the evaluability boundary) when a root hides in a boundary sliver. PD pumps (F11/A14) are fixed-flow branches ($Q$ pinned
 at rated flow, $dQ/dH=0$) splitting the circuit into pressure-zone
 islands with independent datums; the island injection balance against
 the PD cut flow is checked explicitly, and interior heads across a
 sole-bridge PD branch are left unreported (no common datum).
+Interior `heads[uid]` is the head at the element's downstream
+(flow-exit) face — for a pump in its solved flow direction, its
+discharge face — independent of branch traversal orientation
+(QA47); branch inversion anchors at each branch's evaluable
+pump domain, so depicted curves with minQ > 0 solve nodally.
+The same domain clamping seeds every warm-start walk (QA48) —
+depicted branches solve even when $dH=0$ lies outside their
+evaluable range (short pipes, parallel/series depicted pumps);
+genuinely infeasible curve ranges refuse as non-convergence,
+never as a false no-head-at-zero. In a pump-less-junction pure
+ring the pinned datum element likewise stores its downstream
+face (QA48), so the guarantee is unconditional.
 Terminology: *theta* topology = two junctions joined by three
 internally disjoint paths (the legacy manual pattern solver, F16) —
 a graph term, not a typo. Explicit refusals (`ok:false`, never
@@ -666,10 +696,26 @@ QA38: only *applicable* overrides (in-range index, plain-object
 entry with an effective key) trigger nodal routing — no-op entries
 (`{0: undefined}`, `{99: {}}`, malformed-only) stay legacy and warn
 identically to `computeNetwork`; the single-circuit headline
-`pipe.flowM3h` is the solved flow. Known gap: the nodal branch law
-does not yet charge branch-end tee junction K (F17 legacy paths
-do); multi-circuit/theta drawings via `computeNetwork` therefore
-differ slightly from legacy theta goldens.
+`pipe.flowM3h` is the solved flow. QA43: the nodal branch law now
+charges single-port tee K (F17) at every branch end terminated by
+a tee element (per-leg fitting loss), with tee reporting summing
+the applied end charges — `computeNetwork` theta matches an
+independent Python golden (§132); the legacy pattern solvers'
+trunk-end exemption (F17/A33) remains a pattern convention, so
+nodal theta (38.39 m³/h) deliberately differs from legacy theta
+(39.07 m³/h) while unstated single-circuit results stay
+bit-identical. QA45: the per-leg branch-end convention generalizes
+from tees to any non-pump junction-end equipment (component loss
+at the branch flow per incident end, reporting sums the applied
+charges — injection-node chiller/HX no longer vanish from the
+law); an unstated pump-less closed ring routes nodally (named
+injection-pair split, Python golden §133) instead of legacy
+uniform circulation with no head element. QA46 correction (Ultra
+QA HIGH-1): per-leg charging applies ONLY to tees — non-tee
+junction-end equipment reverts to the C1b deferral (excluded from
+laws/totals with named warnings), since a 2-port whole-device
+drop cannot be charged per incident leg without mis-scaling;
+the head walk drops junction-end legs per-leg (§134).
 Reported pump rises/powers in
 `computeNetwork` use each circuit's own density (QA26).
 `circuitSummaries` carry per-circuit totals (`pipeDpPa`,
@@ -677,7 +723,9 @@ Reported pump rises/powers in
 `shaftPowerKw`); the PD relief/back-driven judgement (QA12/QA20/
 QA21) runs on every single-loop circuit, not only single-circuit
 drawings — judged in the flow direction (losses − loop-sign ×
-traversal-signed centrifugal rise), orientation-independent.
+traversal-signed internal centrifugal rise; the REPORTED
+`pumpRisePa` is the flow-direction net rise on single loops and
+the unsigned gross sum off-loop, QA52), orientation-independent.
 Invalid drawing-global fluid/K values defer when
 `params.circuits` is stated (per-circuit refusals name the
 circuit); a stated per-circuit `pressurePa` must be finite > 0

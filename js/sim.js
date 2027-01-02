@@ -936,6 +936,43 @@
           vels: vels, seqIdx: seqIdx });
       }
     }
+    /* QA43 (audit F8a root cause): branch-end junction losses — a tee
+     * at a branch endpoint node charges its single-port K (F17:
+     * 'branch' port 1.5, run port 0.5) on the incident edge velocity,
+     * mirroring the legacy theta/segment end losses. Mid-branch tees
+     * are already charged via evaluateComponent above; endpoint tees
+     * belong to no branch's evalUids. Convention note: the legacy
+     * pattern solvers exempt trunk ends (F17/A33 pattern artifact);
+     * the nodal solver charges every tee end (standard per-leg
+     * fitting loss) — NET theta therefore differs from legacy theta
+     * goldens by design (independent golden §132). */
+    if (aQ > 0 && velByIdx) {
+      var endSpecC2 = [{ uid: branch.from, si: 0 }, { uid: branch.to, si: branch.statics.length - 1 }];
+      for (var eiJ = 0; eiJ < endSpecC2.length; eiJ++) {
+        var eUidJ = endSpecC2[eiJ].uid, eSiJ = endSpecC2[eiJ].si;
+        if (eUidJ == null || eSiJ < 0 || velByIdx[eSiJ] == null) continue;
+        var eResJ = ctx.graph.resolved[eUidJ];
+        if (!eResJ || isPumpResolved(eResJ)) continue; /* pumps at junctions: rise not modelled (C1b warning at reporting) */
+        if (branch.evalUids.indexOf(eUidJ) >= 0) continue; /* cycle branch: the start element is already interior-charged (QA45) */
+        var eEdgeJ = branch.edges[eSiJ];
+        if (!eEdgeJ) continue;
+        var vEndJ = velByIdx[eSiJ];
+        /* Tee-only (QA46 reverts QA45's generalization): a tee's F17
+         * loss is genuinely a per-leg port fitting, but 2-port
+         * equipment (chiller/HX/valve) models a WHOLE-device drop —
+         * charging it per incident branch mis-scales it (×3 on a
+         * degree-3 header, ~½× on an injection ring). Non-tee
+         * junction equipment contributes no loss in branch laws
+         * (C1b deferral) and is reported skipped WITH a warning at
+         * reporting — never silently dropped (QA46, Ultra QA HIGH). */
+        if (eResJ.type.id !== 'tee') continue;
+        var kEndJ = junctionK(eResJ, endpointPort(eEdgeJ.item || eEdgeJ, eUidJ));
+        if (!(kEndJ > 0) || !Number.isFinite(kEndJ)) continue;
+        var lossEndJ = kEndJ * 0.5 * ctx.densityKgM3 * vEndJ * vEndJ;
+        compLoss += lossEndJ;
+        if (detEls) detEls.push({ uid: eUidJ, junctionEnd: true, endLeg: eiJ, lossPa: lossEndJ, velSi: eSiJ, vels: [{ si: eSiJ, id: branch.statics[eSiJ].item.id, velocityMps: vEndJ }] });
+      }
+    }
     /* Bot QA L1: an overflowed/non-finite sum must be invalid, never
      * a pin-able fixedQOk=true with an infinite drop. */
     if (!Number.isFinite(pipeLoss) || !Number.isFinite(compLoss) || !Number.isFinite(pumpRisePa)) {
@@ -970,6 +1007,31 @@
     return (lo + hi) / 2;
   }
 
+  /* QA48: evaluable |Q| domain of a branch = intersection of its
+   * curve pumps' ranges (points curves start at minQ>0; parametric
+   * at 0..Infinity-ish). Shared by inversion anchoring and warm-start
+   * flow clamping. */
+  function branchPumpDomain48(branch, ctx) {
+    var lo = 0, hi = Infinity;
+    branch.evalUids.forEach(function (uid48) {
+      var rr48 = ctx.graph.resolved[uid48];
+      if (!rr48 || !isPumpResolved(rr48) || rr48.type.kind !== 'pump-curve') return;
+      var rng48 = EQUIP.pumpCurveRange(rr48.values);
+      if (!rng48) return;
+      if (rng48.minQ > lo) lo = rng48.minQ;
+      if (rng48.maxQ < hi) hi = rng48.maxQ;
+    });
+    return { lo: lo, hi: hi };
+  }
+  function clampFlowToDomain48(branch, ctx, Q) {
+    var dom48 = branchPumpDomain48(branch, ctx);
+    if (!(dom48.lo > 0) && dom48.hi === Infinity) return Q;
+    var a48 = Math.abs(Q), s48 = Q < 0 ? -1 : (branch.pumpPref < 0 ? -1 : 1);
+    if (a48 < dom48.lo) return s48 * dom48.lo;
+    if (a48 > dom48.hi) return s48 * dom48.hi;
+    return Q;
+  }
+
   function netSolveBranchFlow(branch, dH, ctx, scaleHint) {
     /* Invert the branch law: flow Q with law(Q) = dH, by a geometric
      * ladder + false-position. A PD branch (fixedQ) is pinned. The
@@ -989,24 +1051,34 @@
       var law = netBranchLaw(branch, Q, ctx, false);
       return law.invalid ? NaN : law.dropPa - dH;
     }
-    var g0 = g(0);
-    if (!Number.isFinite(g0)) return null;
-    if (g0 === 0) return 0;
+    /* QA47 (Ultra QA HIGH-1): anchor each side at the branch's
+     * evaluable pump domain [domLo, domHi] (intersection of curve
+     * ranges over branch pumps) instead of assuming Q=0 is always
+     * in-domain — a depicted ('points') curve starting at minQ>0
+     * has no head at 0, and the old unconditional g(0) aborted
+     * every nodal solve on such branches while legacy solved. */
+    var dom48 = branchPumpDomain48(branch, ctx);
+    var domLo47 = dom48.lo, domHi47 = dom48.hi;
+    if (domLo47 > domHi47) return null; /* pump ranges in this branch do not overlap */
     var B = Math.max(1, Math.abs(scaleHint) || 1);
     /* A branch containing a pump against the traversal can be
      * non-monotone (two roots — QA10): collect one root per side and
      * prefer the branch-consistent one (nearest the last iterate,
      * else the pump-direction side). */
     function findSide(dirSign) {
-      var lastQ = 0, lastG = g0, q = B;
-      /* QA20-03 warm start: seed from the last accepted iterate (branch.lastQ is committed only on accepted steps) — the root is usually within a hair of it, so bracket [0, seed] or continue the ladder from |seed| instead of re-climbing from 0 on every Newton evaluation. */
+      var qAnchor = dirSign * domLo47;
+      var gAnchor = g(qAnchor);
+      if (!Number.isFinite(gAnchor)) return null;
+      if (gAnchor === 0) return qAnchor;
+      var lastQ = qAnchor, lastG = gAnchor, q = Math.max(B, domLo47);
+      /* QA20-03 warm start: seed from the last accepted iterate (branch.lastQ is committed only on accepted steps) — the root is usually within a hair of it, so bracket [anchor, seed] or continue the ladder from |seed| instead of re-climbing from the anchor on every Newton evaluation. */
       var seed20 = branch.lastQ;
-      if (Number.isFinite(seed20) && dirSign * seed20 > 0) {
+      if (Number.isFinite(seed20) && dirSign * seed20 > 0 && Math.abs(seed20) >= domLo47) {
         var gs20 = g(seed20);
         if (gs20 === 0) return seed20;
         if (Number.isFinite(gs20)) {
-          if ((g0 < 0) !== (gs20 < 0)) {
-            var sr20 = netIllinois(g, Math.min(0, seed20), Math.max(0, seed20));
+          if ((gAnchor < 0) !== (gs20 < 0)) {
+            var sr20 = netIllinois(g, Math.min(qAnchor, seed20), Math.max(qAnchor, seed20));
             if (Number.isFinite(sr20)) return sr20;
           } else { lastQ = seed20; lastG = gs20; q = Math.max(B, Math.abs(seed20) * 2); }
         }
@@ -1042,18 +1114,27 @@
       return null;
     }
     var rPos = findSide(1);
-    if (rPos != null && branch.pumpPref > 0 && !(Number.isFinite(branch.lastQ) && branch.lastQ < 0)) {
+    /* QA54 (Ultra QA CRITICAL): pumpPref is DECISIVE for pump branches —
+     * a committed negative lastQ (accepted Newton steps through the
+     * wall) must not disable the preference. The reverse root of a
+     * centrifugal pump branch is a phantom of H_pump(|Q|) evaluated at
+     * Q<0 (the curve is undefined there); nearer-to-lastQ selection
+     * locked onto it order-dependently in ~30% of random parallel-pump
+     * fuzz cases (accepted reverse-flow solutions beside the true
+     * all-forward root). Honour pumpPref whenever its root exists;
+     * lastQ tiebreak survives only for pumpPref==0 branches. */
+    if (rPos != null && branch.pumpPref > 0 && (ctx.fwdOnlyQ54 || !(Number.isFinite(branch.lastQ) && branch.lastQ < 0))) {
       return rPos;
     }
     if (ctx.evals > 600000) return null; /* QA20-03: budget spent probing the positive ladder — do not burn more on the negative side */
     var rNeg = findSide(-1);
     if (rPos != null && rNeg != null) {
+      if (ctx.fwdOnlyQ54 && branch.pumpPref > 0) return rPos;
+      if (ctx.fwdOnlyQ54 && branch.pumpPref < 0) return rNeg;
       if (branch.pumpPref < 0 && !(Number.isFinite(branch.lastQ) && branch.lastQ > 0)) return rNeg;
       if (Number.isFinite(branch.lastQ)) {
         return Math.abs(rPos - branch.lastQ) <= Math.abs(rNeg - branch.lastQ) ? rPos : rNeg;
       }
-      if (branch.pumpPref > 0) return rPos;
-      if (branch.pumpPref < 0) return rNeg;
       return Math.abs(rPos) <= Math.abs(rNeg) ? rPos : rNeg;
     }
     return rPos != null ? rPos : rNeg;
@@ -1262,6 +1343,7 @@
     /* Per-component branch assembly + solve. */
     var heads = Object.create(null), circuits = [], branchFlows = new Map();
     var interiorDetail = Object.create(null); /* uid -> detail record */
+    var junctionEndDetail = Object.create(null); /* QA43: tee uid -> [{branch, Q, de}] branch-end charges (a junction tee is an end of several branches; interiorDetail's overwrite would keep only the last) */
     var junctionSetAll = Object.create(null), consumedInj = Object.create(null);
     var compErr = null, compErrParamC2 = false; /* QA30: stated-parameter refusals flagged structurally (computeSystem must not rely on error wording alone) */
     var elOrder = Object.create(null);
@@ -1475,8 +1557,16 @@
             isl.push(cn);
             (adjI[cn] || []).forEach(function (nx) { if (!seenI[nx]) { seenI[nx] = true; stackI.push(nx); } });
           }
+          /* QA56 (Ultra QA round 12 follow-up): canonical datum — the
+           * island reference is the lowest junction uid (lexicographic),
+           * NOT the first by element insertion order. Insertion-order
+           * datums flip with input ordering, sending Newton/bisect down
+           * different numeric paths per order (the QA54/QA55 order-
+           * sensitivity mechanism); a uid-canonical datum makes the
+           * unknown set identical for any input permutation. */
           var r0 = isl.slice().sort(function (a, b) {
-            return (elOrder[a] != null ? elOrder[a] : 1e9) - (elOrder[b] != null ? elOrder[b] : 1e9);
+            var sa56 = String(a), sb56 = String(b);
+            return sa56 < sb56 ? -1 : (sa56 > sb56 ? 1 : 0);
           })[0];
           islandRefs.push(r0); refSet[r0] = true;
           isl.forEach(function (j) { islandOf[j] = islIdx; });
@@ -1520,6 +1610,7 @@
       var unkIdx = Object.create(null);
       unknowns.forEach(function (u, ui) { unkIdx[u] = ui; });
       var budgetMsg20 = 'network solve exceeded the 600000 branch-law evaluation budget in circuit (' + compNodes.join(', ') + ') — refusing partial results; simplify the network or reduce pump-curve detail.';
+      ctx.fwdOnlyQ54 = boundaryKindC2 === 'pump-circulation'; /* QA54: forward-root enforcement ONLY where the solver chooses the operating point; injection-imposed reverse flow (P23-12) stays modelled+warned */
       function residuals(Hmap, commitHints) {
         var netr = Object.create(null);
         junctions.forEach(function (j) { netr[j] = -(inj[j] || 0); });
@@ -1575,7 +1666,7 @@
         normalBranches.forEach(function (b, bi) {
           var qv = null;
           if (b.fixedQ != null) qv = b.fixedQ;
-          else if (!inTree[bi]) { var qs = netSolveBranchFlow(b, 0, ctx, scaleHint); qv = qs == null ? 0 : qs; }
+          else if (!inTree[bi]) { var qs = netSolveBranchFlow(b, 0, ctx, scaleHint); qv = qs == null ? clampFlowToDomain48(b, ctx, 0) : qs; } /* QA48: no dH=0 root (pump head exceeds loss over the whole depicted range) — seed at the domain edge in pump direction, never at unevaluable 0 */
           if (qv != null) {
             bq0[bi] = qv; assignedB[bi] = true;
             need[b.from] -= qv; need[b.to] += qv;
@@ -1597,6 +1688,11 @@
           if (lb2.from === leafJ) need[lb2.to] += qLeaf; else need[lb2.from] -= qLeaf;
           if (++guardW > normalBranches.length + 2) break;
         }
+        /* QA48: clamp warm-start flows into each branch pump domain —
+         * a tree flow of 0 (or below minQ) makes walkHeads evaluate an
+         * unevaluable law and silently substitute dh=0, poisoning the
+         * initial heads (audit: false 'no head at |Q|=0' aborts). */
+        normalBranches.forEach(function (b, bi) { bq0[bi] = clampFlowToDomain48(b, ctx, bq0[bi]); });
         /* Heads from the SPANNING TREE at bq0 flows (their KCL flows
          * are consistent by assignment); remaining junctions (reached
          * only via PD/non-tree branches) follow afterwards. Walking a
@@ -1623,68 +1719,373 @@
           walkHeads(adjBAll, false);
         })();
         normalBranches.forEach(function (b, bi) { b.lastQ = bq0[bi]; });
-        var cur = residuals(H, true);
-        if (!cur.ok && ctx.evals <= 600000) {
-          /* QA20-04: spanning-tree warm heads can place a pump branch outside its curve's evaluable domain, failing the very first residual. Retry from flat datum heads before giving up. */
-          var Hz20 = Object.create(null);
-          junctions.forEach(function (j) { Hz20[j] = 0; });
-          var curZ20 = residuals(Hz20, true);
-          if (curZ20.ok) { H = Hz20; cur = curZ20; }
+        /* QA48: multi-start Newton. Warm-start heads can land in a
+         * spurious basin (pump branches at ~0 flow near shutoff where
+         * the Jacobian degenerates — audit case e diverged to the
+         * shutoff ceiling with residual stuck at the trunk flow), or
+         * outside sibling branches' evaluable dH ranges entirely
+         * (case f). Attempt Newton from several seeded head sets —
+         * tree-walk clamped, all-branch clamped, mid-domain pump
+         * flows, flat — and, for single-unknown circuits, fall back
+         * to bracketed bisection on the (monotone) KCL residual. */
+        function seedFlow48(bb48) {
+          var hasPump48 = false, rated48 = 0;
+          bb48.evalUids.forEach(function (uid48) {
+            var rr48 = ctx.graph.resolved[uid48];
+            if (rr48 && isPumpResolved(rr48) && rr48.type.kind === 'pump-curve') {
+              hasPump48 = true;
+              if (!(rated48 > 0)) rated48 = +rr48.values.ratedFlowM3h || 0;
+            }
+          });
+          if (!hasPump48) return null;
+          var domS48 = branchPumpDomain48(bb48, ctx), mag48;
+          if (domS48.lo > 0) mag48 = isFinite(domS48.hi) ? Math.sqrt(domS48.lo * domS48.hi) : domS48.lo * 1.5;
+          else if (rated48 > 0) mag48 = rated48;
+          else if (isFinite(domS48.hi)) mag48 = domS48.hi / 2;
+          else mag48 = scaleHint;
+          return (bb48.pumpPref < 0 ? -1 : 1) * mag48;
         }
-        if (!cur.ok) {
+        var cap48 = Math.max(scaleHint, 1);
+        normalBranches.forEach(function (bb48) {
+          var dm48 = branchPumpDomain48(bb48, ctx);
+          if (isFinite(dm48.hi)) cap48 = Math.max(cap48, dm48.hi);
+        });
+        cap48 *= 2;
+        function walkCandidate48(flowFn48) {
+          var Hc48 = Object.create(null);
+          junctions.forEach(function (j) { Hc48[j] = 0; });
+          var seenC48 = Object.create(null);
+          islandRefs.forEach(function (rj) { seenC48[rj] = true; });
+          var stackC48 = islandRefs.slice();
+          while (stackC48.length) {
+            var chC48 = stackC48.pop();
+            (adjBAll[chC48] || []).forEach(function (en) {
+              if (seenC48[en.other]) return;
+              var bbC48 = normalBranches[en.bi];
+              var qW48 = flowFn48(bbC48, en.bi);
+              if (!Number.isFinite(qW48)) qW48 = 0;
+              qW48 = Math.max(-cap48, Math.min(cap48, qW48));
+              var lwC48 = netBranchLaw(bbC48, qW48, ctx, false);
+              var dhC48 = lwC48.invalid ? 0 : lwC48.dropPa;
+              Hc48[en.other] = bbC48.from === chC48 ? Hc48[chC48] - dhC48 : Hc48[chC48] + dhC48;
+              seenC48[en.other] = true; stackC48.push(en.other);
+            });
+          }
+          return Hc48;
+        }
+        var flatH48 = Object.create(null);
+        junctions.forEach(function (j) { flatH48[j] = 0; });
+        var step48Hint48 = 10000;
+        normalBranches.forEach(function (bbh48) {
+          var lwh48 = netBranchLaw(bbh48, clampFlowToDomain48(bbh48, ctx, 0), ctx, false);
+          if (!lwh48.invalid) step48Hint48 = Math.max(step48Hint48, Math.abs(lwh48.dropPa));
+        });
+        var cand48 = [H,
+          walkCandidate48(function (bb48, bi48) { return clampFlowToDomain48(bb48, ctx, bq0[bi48]); }),
+          walkCandidate48(function (bb48, bi48) { var sf48 = seedFlow48(bb48); return sf48 == null ? bq0[bi48] : clampFlowToDomain48(bb48, ctx, sf48); }),
+          flatH48];
+        function attemptNewton48(H0_48) {
+          /* QA49 (Ultra QA HIGH-1): branch.lastQ is shared mutable state —
+           * accepted steps commit it (QA20-03 warm-start seeds), and
+           * netSolveBranchFlow's root preference flips on its sign. A
+           * FAILED attempt that drove a pump branch negative therefore
+           * poisoned every later attempt and bisect48() (whose residual
+           * jumped across the reverse-root discontinuity and locked
+           * onto it). Snapshot on entry; restore on every failure exit
+           * so attempts are isolated. */
+          var snapQ48 = normalBranches.map(function (b) { return b.lastQ; });
+          function fail48() {
+            normalBranches.forEach(function (b, bi) { b.lastQ = snapQ48[bi]; });
+            return null;
+          }
+          var HA48 = Object.create(null);
+          junctions.forEach(function (j) { HA48[j] = H0_48[j] || 0; });
+          var curA48 = residuals(HA48, true);
+          if (!curA48.ok) return fail48();
+          for (var itA48 = 0; itA48 < 100; itA48++) {
+            var curMaxA48 = maxAbs(curA48.r);
+            if (curMaxA48 <= tol) return { H: HA48, bq: curA48.bq };
+            if (ctx.evals > 600000) return { budget: true };
+            var nUA48 = unknowns.length, JA48 = [];
+            for (var jiA48 = 0; jiA48 < nUA48; jiA48++) JA48.push(new Array(nUA48).fill(0));
+            for (var biA48 = 0; biA48 < normalBranches.length; biA48++) {
+              var bbA48 = normalBranches[biA48];
+              var gpA48 = 0;
+              if (bbA48.fixedQ == null) {
+                var dvA48 = netBranchDeriv(bbA48, curA48.bq[biA48], ctx);
+                if (Number.isFinite(dvA48) && dvA48 !== 0) gpA48 = 1 / dvA48;
+                else if (dvA48 === 0) gpA48 = 1e9;
+                if (gpA48 > 1e9) gpA48 = 1e9; else if (gpA48 < -1e9) gpA48 = -1e9;
+              }
+              var iuA48 = unkIdx[bbA48.from], ivA48 = unkIdx[bbA48.to];
+              if (iuA48 != null) { JA48[iuA48][iuA48] += gpA48; if (ivA48 != null) JA48[iuA48][ivA48] -= gpA48; }
+              if (ivA48 != null) { JA48[ivA48][ivA48] += gpA48; if (iuA48 != null) JA48[ivA48][iuA48] -= gpA48; }
+            }
+            var stepA48 = netSolveLinear(JA48, curA48.r.map(function (v) { return -v; }));
+            if (!stepA48) return fail48();
+            var lambdaA48 = 1, acceptedA48 = false;
+            for (var lsA48 = 0; lsA48 <= 30; lsA48++) {
+              var HnA48 = Object.create(null);
+              junctions.forEach(function (j) { HnA48[j] = HA48[j]; });
+              unknowns.forEach(function (u, ui) { HnA48[u] = HA48[u] + lambdaA48 * stepA48[ui]; });
+              var rnA48 = residuals(HnA48, false);
+              if (rnA48.ok && (maxAbs(rnA48.r) <= tol || maxAbs(rnA48.r) < curMaxA48 * (1 - 1e-12))) {
+                HA48 = HnA48; curA48 = rnA48; acceptedA48 = true;
+                normalBranches.forEach(function (bb3, bj3) { bb3.lastQ = rnA48.bq[bj3]; });
+                break;
+              }
+              lambdaA48 /= 2;
+            }
+            if (!acceptedA48) return fail48();
+          }
+          return maxAbs(curA48.r) <= tol ? { H: HA48, bq: curA48.bq } : fail48();
+        }
+        function bisect48() {
+          var u48 = unknowns[0];
+          function rAt48(hv48) {
+            var Ht48 = Object.create(null);
+            junctions.forEach(function (j) { Ht48[j] = flatH48[j]; });
+            Ht48[u48] = hv48;
+            var rr48 = residuals(Ht48, false);
+            return rr48.ok ? rr48.r[0] : NaN;
+          }
+          var center48 = cand48[2][u48] || 0, step48 = 10000;
+          normalBranches.forEach(function (bb48) {
+            var lw48 = netBranchLaw(bb48, clampFlowToDomain48(bb48, ctx, 0), ctx, false);
+            if (!lw48.invalid) step48 = Math.max(step48, Math.abs(lw48.dropPa));
+          });
+          /* QA48: dense-then-expanding scan — feasible dH intervals can
+           * be narrower than the pump head scale (step48), so a purely
+           * geometric scan jumps clean over the evaluable region. */
+          var pts48 = [];
+          [center48, cand48[0][u48] || 0, cand48[1][u48] || 0, flatH48[u48] || 0].forEach(function (cv48) {
+            pts48.push([cv48, rAt48(cv48)]);
+          });
+          var unit48 = step48 / 16;
+          for (var k48 = 1; k48 <= 16 && ctx.evals <= 600000; k48++) {
+            pts48.push([center48 + unit48 * k48, rAt48(center48 + unit48 * k48)]);
+            pts48.push([center48 - unit48 * k48, rAt48(center48 - unit48 * k48)]);
+          }
+          for (var k2_48 = 1; k2_48 <= 24 && ctx.evals <= 600000; k2_48++) {
+            var st48 = step48 * Math.pow(2, k2_48 - 1);
+            pts48.push([center48 + st48, rAt48(center48 + st48)]);
+            pts48.push([center48 - st48, rAt48(center48 - st48)]);
+          }
+          pts48.sort(function (a48, b48) { return a48[0] - b48[0]; });
+          var lo48 = null, hi48 = null, rLo48 = 0;
+          function findBracket48() {
+            for (var pi48 = 0; pi48 + 1 < pts48.length && lo48 == null; pi48++) {
+              var pa48 = pts48[pi48], pb48 = pts48[pi48 + 1];
+              if (Number.isFinite(pa48[1]) && Number.isFinite(pb48[1]) && pa48[1] * pb48[1] <= 0) { lo48 = pa48[0]; hi48 = pb48[0]; rLo48 = pa48[1]; }
+            }
+          }
+          findBracket48();
+          /* QA55 (Ultra QA round 11 HIGH) + QA56 (round 12 follow-up):
+           * the sign change can hide in a sliver between the last finite
+           * scan point and the evaluability boundary (depicted minQ>0
+           * parallel REV case: finite window [~-358k,-243k], root at
+           * ~-343k, scan unit 23.6k sampled only r>0 points — root
+           * 4.9 kPa past the first finite point). QA55 refined midpoints
+           * around EVERY finite interval for 4 rounds (worst-case scan
+           * 4.3 s on depicted refusals). QA56 refines only finite<->NaN
+           * edges: binary-search each evaluability boundary, checking
+           * every finite midpoint against the previous finite sample —
+           * a root inside the sliver crosses sign within a few halvings,
+           * and monotone finite-finite intervals need no refinement (a
+           * sign change there is already bracketed). */
+          if (lo48 == null) {
+            var nPts56 = pts48.length;
+            for (var ei56 = 0; ei56 + 1 < nPts56 && lo48 == null && ctx.evals <= 600000; ei56++) {
+              var pa56 = pts48[ei56], pb56 = pts48[ei56 + 1];
+              var finA56 = Number.isFinite(pa56[1]), finB56 = Number.isFinite(pb56[1]);
+              if (finA56 === finB56 || pa56[0] === pb56[0]) continue;
+              var xa56 = finA56 ? pa56[0] : pb56[0], ra56 = finA56 ? pa56[1] : pb56[1];
+              var xb56 = finA56 ? pb56[0] : pa56[0];
+              for (var it56 = 0; it56 < 50 && ctx.evals <= 600000; it56++) {
+                if (Math.abs(xb56 - xa56) <= 1e-12 * Math.max(1, Math.abs(xa56))) break;
+                var xm56 = (xa56 + xb56) / 2, rm56 = rAt48(xm56);
+                if (Number.isFinite(rm56)) {
+                  if (ra56 * rm56 <= 0) {
+                    if (xa56 <= xm56) { lo48 = xa56; hi48 = xm56; rLo48 = ra56; }
+                    else { lo48 = xm56; hi48 = xa56; rLo48 = rm56; }
+                    break;
+                  }
+                  xa56 = xm56; ra56 = rm56; pts48.push([xm56, rm56]);
+                } else xb56 = xm56;
+              }
+            }
+            if (lo48 == null) { /* belt-and-braces: edge midpoints may bracket against other finite samples */
+              pts48.sort(function (a48, b48) { return a48[0] - b48[0]; });
+              findBracket48();
+            }
+          }
+          if (lo48 == null) return null;
+          for (var bi48 = 0; bi48 < 200 && ctx.evals <= 600000; bi48++) {
+            var mid48 = (lo48 + hi48) / 2, rm48 = rAt48(mid48);
+            if (rm48 === 0) { lo48 = hi48 = mid48; break; }
+            if (!Number.isFinite(rm48)) { hi48 = mid48; continue; }
+            if (rLo48 * rm48 <= 0) hi48 = mid48; else { lo48 = mid48; rLo48 = rm48; }
+            /* QA49: stop on residual size, not just width — dR/dH can be
+             * steep enough that a 1e-7-relative width still leaves the
+             * residual above the acceptance threshold (minQ=5 parallel
+             * depicted stalled at r=-2.7e-6 vs a 2e-6 gate). */
+            if (Math.abs(rm48) <= 1e-11 * Math.max(1, scaleHint)) { lo48 = hi48 = mid48; break; }
+            if (hi48 - lo48 <= 1e-10 * Math.max(1, Math.abs(mid48))) break;
+          }
+          var Hf48 = Object.create(null);
+          junctions.forEach(function (j) { Hf48[j] = flatH48[j]; });
+          Hf48[u48] = (lo48 + hi48) / 2;
+          var fin48 = residuals(Hf48, true);
+          return fin48.ok && maxAbs(fin48.r) <= Math.max(tol, 1e-7 * Math.max(1, scaleHint)) ? { H: Hf48, bq: fin48.bq } : null;
+        }
+        var solved48 = null;
+        /* QA48: hydrostatic-fallback candidates can carry absurd magnitudes
+         * (huge deltaH pathologies); attempts whose heads exceed a generous
+         * band around the pump-head scale are skipped (the flat candidate
+         * is always attempted). */
+        var band48 = 40 * Math.max(step48Hint48 || 0, 0) + 50000;
+        function inBand48(Hx48) {
+          var okB48 = true;
+          Object.keys(Hx48).forEach(function (jj48) { if (Math.abs(Hx48[jj48]) > band48) okB48 = false; });
+          return okB48;
+        }
+        /* QA54 (Ultra QA CRITICAL, defence in depth): never accept a
+         * converged solution in which a centrifugal-pump branch flows
+         * AGAINST its pumpPref — such a root can only come from the
+         * phantom H_pump(|Q|) reverse evaluation (or a genuinely
+         * deadheaded pump, which must refuse + be diagnosed, QA52).
+         * Decisive pumpPref selection (netSolveBranchFlow) already
+         * prevents the lock-in; this validation catches any residue
+         * (e.g. heads where the forward root was absent mid-path). */
+        function pumpReverse54(bq54) {
+          for (var bi54 = 0; bi54 < normalBranches.length; bi54++) {
+            var bb54 = normalBranches[bi54];
+            if (bb54.pumpPref && bb54.fixedQ == null && Number.isFinite(bq54[bi54]) &&
+                bq54[bi54] * Math.sign(bb54.pumpPref) < -1e-9 * Math.max(1, scaleHint)) return true;
+          }
+          return false;
+        }
+        for (var ci48 = 0; ci48 < cand48.length && !solved48; ci48++) {
+          if (ci48 < cand48.length - 1 && !inBand48(cand48[ci48])) continue;
+          var snapBefore54 = normalBranches.map(function (b54) { return b54.lastQ; });
+          var att48 = attemptNewton48(cand48[ci48]);
+          if (att48 && att48.budget) { compErr = budgetMsg20; return; }
+          if (att48 && ctx.fwdOnlyQ54 && pumpReverse54(att48.bq)) {
+            normalBranches.forEach(function (b54, bi54) { b54.lastQ = snapBefore54[bi54]; });
+            att48 = null; /* rejected phantom-root solution: try next candidate */
+          }
+          if (att48) solved48 = att48;
+        }
+        /* QA49/QA50 (HIGH-1): bisect scans residuals at many heads —
+         * branch root preference must stay pumpPref-consistent across
+         * the whole scan (a stale opposite-sign lastQ flips selection
+         * to the reverse root mid-scan and the residual jumps
+         * discontinuously). QA49 reset to clampFlowToDomain48(bq0),
+         * but clampFlow preserves bq0's sign — and leaf elimination
+         * can assign bq0 opposite pumpPref depending on spanning-tree
+         * / input ordering (t1->P->t2 orientation), re-poisoning the
+         * scan. QA50: reset to NaN — netSolveBranchFlow then always
+         * honors pumpPref (Number.isFinite(lastQ) false) regardless
+         * of orientation (audit counterfactual-verified). */
+        if (!solved48 && unknowns.length === 1 && ctx.evals <= 600000) {
+          normalBranches.forEach(function (b) { b.lastQ = NaN; });
+          solved48 = bisect48();
+          if (solved48 && ctx.fwdOnlyQ54 && pumpReverse54(solved48.bq)) solved48 = null; /* QA54: phantom-root bisection result rejected -> deadhead diagnosis path */
+        }
+        if (!solved48) {
           if (ctx.evals > 600000) { compErr = budgetMsg20; return; }
           var diag20 = null;
           for (var db20 = 0; db20 < normalBranches.length && !diag20; db20++) {
             var bb20 = normalBranches[db20];
-            var lw20 = netBranchLaw(bb20, Number.isFinite(bb20.lastQ) ? bb20.lastQ : 0, ctx, false);
+            var lw20 = netBranchLaw(bb20, clampFlowToDomain48(bb20, ctx, Number.isFinite(bb20.lastQ) ? bb20.lastQ : 0), ctx, false);
             if (lw20.invalid) diag20 = 'branch (' + bb20.edges.map(function (e) { return e.id; }).join(', ') + ') could not be evaluated: ' + lw20.invalid;
           }
+          /* QA52 (Ultra QA MEDIUM): parallel-pump deadhead identification.
+           * A common non-convergence cause: a weak parallel pump whose
+           * shutoff head is below the head its stronger sibling imposes
+           * between the same junctions — it would have to run backward
+           * (back-driven), which the forward pump laws refuse. Name it
+           * instead of a generic non-convergence: group centrifugal-pump
+           * branches by unordered junction pair; deliverable = head rise
+           * along the pair at the branch's minimum forward (domain-edge)
+           * flow; flag any branch weaker than the group's strongest
+           * whose forward root vanishes at the strongest sibling's
+           * imposed head difference. */
+          var diagDead52 = null;
+          if (!diag20) {
+            var groups52 = {};
+            normalBranches.forEach(function (bb52) {
+              if (bb52.from === bb52.to || bb52.fixedQ != null) return;
+              var pumpUid52 = null, rated52 = 0;
+              (bb52.evalUids || []).forEach(function (uu52) {
+                var rr52 = ctx.graph.resolved[uu52];
+                if (!pumpUid52 && rr52 && isPumpResolved(rr52) && rr52.type.kind === 'pump-curve') {
+                  pumpUid52 = uu52;
+                  rated52 = +rr52.values.ratedFlowM3h || 0;
+                }
+              });
+              if (!pumpUid52) return;
+              var pair52 = JSON.stringify([bb52.from, bb52.to].sort());
+              var AJ52 = JSON.parse(pair52)[0];
+              /* QA52: deliverable measured in the pump's OWN direction at a
+               * representative forward flow — domain edge when minQ>0
+               * (shutoff end), else min(scaleHint, rated) so a small pump
+               * is not probed far past its rated point. */
+              var dom52 = branchPumpDomain48(bb52, ctx);
+              var mag52 = dom52.lo > 0 ? dom52.lo : Math.max(scaleHint, 1);
+              if (!(dom52.lo > 0) && rated52 > 0) mag52 = Math.min(mag52, rated52);
+              if (isFinite(dom52.hi) && dom52.hi > 0) mag52 = Math.min(mag52, dom52.hi);
+              var qEdge52 = clampFlowToDomain48(bb52, ctx, (bb52.pumpPref < 0 ? -1 : 1) * mag52);
+              var law52 = netBranchLaw(bb52, qEdge52, ctx, false);
+              if (law52.invalid || !qEdge52) return;
+              var sgnQ52 = qEdge52 > 0 ? 1 : -1;
+              var rise52 = -sgnQ52 * law52.dropPa; /* head rise in pump-push direction */
+              var dropHi52 = null; /* QA53: branch drop along pump direction at max forward flow (runout boundary) */
+              if (isFinite(dom52.hi)) {
+                var lawHi52 = netBranchLaw(bb52, clampFlowToDomain48(bb52, ctx, sgnQ52 * dom52.hi), ctx, false);
+                if (!lawHi52.invalid) dropHi52 = sgnQ52 * lawHi52.dropPa;
+              }
+              var dirAlong52 = ((bb52.from === AJ52 && qEdge52 > 0) || (bb52.from !== AJ52 && qEdge52 < 0)) ? 1 : -1; /* +1 pushes A->B */
+              (groups52[pair52] = groups52[pair52] || []).push({ b: bb52, uid: pumpUid52, qEdge: qEdge52, rise: rise52, dirAlong: dirAlong52, dropHi: dropHi52, depE55: !!(dom52.lo > 0) });
+            });
+            /* QA53 (Ultra QA MEDIUM): compare only SAME-DIRECTION siblings
+             * (an opposing pump aids a sibling forward past its range —
+             * runout, never deadhead), and classify a null root by where
+             * the imposed drop falls: below the weak branch's edge drop
+             * (imposed rise beyond its shutoff) = deadhead; above its
+             * max-flow drop = runout past the curve range; a reverse-sign
+             * root = back-driven (deadhead family). */
+            Object.keys(groups52).forEach(function (pk52) {
+              if (diagDead52 || groups52[pk52].length < 2) return;
+              var AJ52 = JSON.parse(pk52)[0];
+              [1, -1].forEach(function (dir52) {
+                if (diagDead52) return;
+                var sub52 = groups52[pk52].filter(function (g52) { return g52.dirAlong === dir52; });
+                if (sub52.length < 2) return;
+                var strong52 = sub52[0];
+                sub52.forEach(function (g52) { if (g52.rise > strong52.rise) strong52 = g52; });
+                sub52.forEach(function (g52) {
+                  if (diagDead52 || g52 === strong52 || !(g52.rise < strong52.rise - 1)) return;
+                  var imposedAB52 = -strong52.dirAlong * strong52.rise; /* H_A - H_B imposed by strongest */
+                  var imposedAlong52 = -strong52.rise; /* branch drop along the weak pump's own direction (same-dir subgroup) */
+                  var dH52 = g52.b.from === AJ52 ? imposedAB52 : -imposedAB52;
+                  var qq52 = netSolveBranchFlow(g52.b, dH52, ctx, scaleHint);
+                  var rev52 = qq52 != null && g52.qEdge !== 0 && ((qq52 > 0) !== (g52.qEdge > 0));
+                  var dead52 = rev52 || (qq52 == null && imposedAlong52 < -g52.rise - 1);
+                  var runout52 = !dead52 && qq52 == null && g52.dropHi != null && imposedAlong52 > g52.dropHi + 1;
+                  if (dead52) diagDead52 = 'pump ' + g52.uid + ' appears deadheaded/back-driven: its shutoff head is below the head imposed by parallel pump ' + strong52.uid + ' between the same junctions, so it cannot deliver forward flow there \u2014 resize the parallel pump ratings (or model a check valve)' + (g52.depE55 ? ' (comparison at depicted-curve domain-edge heads, not the operating head)' : ''); /* QA55: edge-head comparison caveat for minQ>0 depicted curves */
+                  else if (runout52) diagDead52 = 'pump ' + g52.uid + ' appears driven past its curve range (runout) by parallel pump ' + strong52.uid + ' between the same junctions: the imposed head difference would require flow beyond its depicted/rated range \u2014 resize the parallel pump ratings';
+                });
+              });
+            });
+          }
           compErr = diag20 ? 'branch flow could not be evaluated during the network solve (circuit ' + compNodes.join(', ') + '): ' + diag20
-            : 'branch flow could not be evaluated during the network solve (circuit ' + compNodes.join(', ') + ').';
+            : diagDead52 ? 'network solve did not converge in circuit (' + compNodes.join(', ') + '): ' + diagDead52 + '.'
+            : 'network solve did not converge in circuit (' + compNodes.join(', ') + ').';
           return;
         }
-        var converged = false, iter = 0;
-        for (; iter < 100; iter++) {
-          var curMax = maxAbs(cur.r);
-          if (curMax <= tol) { converged = true; break; }
-          if (ctx.evals > 600000) { compErr = budgetMsg20; return; } /* QA20-03: surface the budget, don't swallow it as generic non-convergence */
-          /* Analytic Jacobian: J[i][j] from dQ/dH per branch. */
-          var nU = unknowns.length, J = [];
-          for (var ji = 0; ji < nU; ji++) J.push(new Array(nU).fill(0));
-          for (var bi2 = 0; bi2 < normalBranches.length; bi2++) {
-            var bb2 = normalBranches[bi2];
-            var gp = 0;
-            if (bb2.fixedQ == null) {
-              var dv = netBranchDeriv(bb2, cur.bq[bi2], ctx);
-              if (Number.isFinite(dv) && dv !== 0) gp = 1 / dv;
-              else if (dv === 0) gp = 1e9;
-              if (gp > 1e9) gp = 1e9; else if (gp < -1e9) gp = -1e9;
-            }
-            var iu = unkIdx[bb2.from], iv = unkIdx[bb2.to];
-            if (iu != null) { J[iu][iu] += gp; if (iv != null) J[iu][iv] -= gp; }
-            if (iv != null) { J[iv][iv] += gp; if (iu != null) J[iv][iu] -= gp; }
-          }
-          var step = netSolveLinear(J, cur.r.map(function (v) { return -v; }));
-          if (!step) { compErr = 'network solve failed (singular junction system) in circuit (' + compNodes.join(', ') + ').'; return; }
-          var lambda = 1, accepted = false;
-          for (var ls = 0; ls <= 30; ls++) {
-            var Hn = Object.create(null);
-            junctions.forEach(function (j) { Hn[j] = H[j]; });
-            unknowns.forEach(function (u, ui) { Hn[u] = H[u] + lambda * step[ui]; });
-            var rn2 = residuals(Hn, false);
-            if (rn2.ok && (maxAbs(rn2.r) <= tol || maxAbs(rn2.r) < curMax * (1 - 1e-12))) {
-              H = Hn; cur = rn2; accepted = true;
-              normalBranches.forEach(function (bb3, bj3) { bb3.lastQ = rn2.bq[bj3]; });
-              break;
-            }
-            lambda /= 2;
-          }
-          if (!accepted) { compErr = ctx.evals > 600000 ? budgetMsg20 : 'network solve did not converge in circuit (' + compNodes.join(', ') + ').'; return; }
-        }
-        if (!converged && maxAbs(cur.r) > tol) {
-          compErr = ctx.evals > 600000 ? budgetMsg20 : 'network solve did not converge in circuit (' + compNodes.join(', ') + ').';
-          return;
-        }
+        H = solved48.H;
+        var cur = { r: unknowns.map(function () { return 0; }), bq: solved48.bq, ok: true };
         junctions.forEach(function (j) { compHeads[j] = H[j]; });
         normalBranches.forEach(function (b, bi) { branchFlows.set(b, cur.bq[bi]); });
       }
@@ -1706,14 +2107,24 @@
         if (law.invalid) { compErr = 'branch (' + b.edges.map(function (e) { return e.id; }).join(', ') + ') could not be evaluated at the solution: ' + law.invalid; return; }
         var det = law.detail, sgn2 = Q > 0 ? 1 : (Q < 0 ? -1 : 0);
         var elemDrop = Object.create(null), pdNodes = [];
+        /* QA46 (Ultra QA HIGH-2): junction-end records are PER-LEG —
+         * a self-cycle branch (b.from === b.to) carries two records
+         * for the same tee uid (departure leg endLeg 0, arrival leg
+         * endLeg 1). Keying drops by uid overwrote the departure leg
+         * with the arrival leg and double-summed the survivor in
+         * sumElem (PD jumps and interior heads inherited the error).
+         * Drops are now keyed per leg, and sumElem sums the RECORDS
+         * themselves. */
+        function recDrop46(de) { return de.pump ? -de.dir * de.risePa : (de.skipped ? 0 : sgn2 * (de.lossPa || 0)); }
         det.elements.forEach(function (de) {
           if (de.pd) { pdNodes.push(de.uid); interiorDetail[de.uid] = { branch: b, Q: Q, de: de }; return; }
-          elemDrop[de.uid] = de.pump ? -de.dir * de.risePa : (de.skipped ? 0 : sgn2 * (de.lossPa || 0));
+          elemDrop[de.junctionEnd ? (de.uid + '@leg' + de.endLeg) : de.uid] = recDrop46(de);
+          if (de.junctionEnd) { (junctionEndDetail[de.uid] = junctionEndDetail[de.uid] || []).push({ branch: b, Q: Q, de: de }); return; } /* QA43: accumulate, never overwrite */
           interiorDetail[de.uid] = { branch: b, Q: Q, de: de };
         });
         var sumEdge = 0, sumElem = 0;
         det.pipes.forEach(function (pp) { sumEdge += sgn2 * pp.dropPa; });
-        det.elements.forEach(function (de) { if (!de.pd) sumElem += elemDrop[de.uid] || 0; });
+        det.elements.forEach(function (de) { if (!de.pd) sumElem += recDrop46(de); });
         var headFrom = compHeads[b.from] != null ? compHeads[b.from] : 0;
         var headTo = compHeads[b.to] != null ? compHeads[b.to] : headFrom;
         if (pdNodes.length) {
@@ -1721,15 +2132,44 @@
           pdNodes.forEach(function (u) { elemDrop[u] = jumpEach; });
         }
         var curH = headFrom;
-        if (b.cycle) curH -= (elemDrop[b.from] || 0); /* ring start element sits between last and first edge */
+        /* QA46 (HIGH-2b): the departure junction-end leg (endLeg 0)
+         * drops the head BEFORE the first pipe on EVERY branch —
+         * interior heads previously omitted it on non-cycle branches
+         * (theta branch interiors sat one tee-leg too high). Pure-ring
+         * cycle branches have no endLeg record: their start element
+         * (interior-charged) sits between last and first edge. */
+        var fromEndDrop46 = 0;
+        det.elements.forEach(function (de) { if (de.junctionEnd && de.endLeg === 0 && !de.skipped) fromEndDrop46 = recDrop46(de); });
+        if (fromEndDrop46) curH -= fromEndDrop46;
+        else if (b.cycle) curH -= (elemDrop[b.from] || 0);
+        /* QA48 (Ultra QA MEDIUM): pure-ring datum — the islandRef is an
+         * ELEMENT pinned at 0 Pa on its traversal-entry face, but every
+         * other element stores its downstream (flow-exit) face. Store the
+         * ref element's downstream face too (exit face when Q>0, entry
+         * face when Q<0), so heads[ref] matches the Formula.md F22
+         * guarantee (audit: ring heads.P1 was suction 0 while its
+         * discharge face is +112,488 Pa). Junction datums (branched
+         * circuits) are untouched. */
+        if (b.cycle && b.from === b.to && junctions.indexOf(b.from) < 0) {
+          compHeads[b.from] = sgn2 < 0 ? headFrom : curH;
+        }
         for (var si2 = 1; si2 < b.seq.length; si2++) {
           var node = b.seq[si2];
           var eDrop = sgn2 * (det.pipes[si2 - 1] ? det.pipes[si2 - 1].dropPa : 0);
           var isLast = si2 === b.seq.length - 1;
           if (!isLast) {
-            curH = curH - eDrop - (elemDrop[node] || 0);
+            var beforeElemH47 = curH - eDrop;
+            curH = beforeElemH47 - (elemDrop[node] || 0);
+            /* QA47 (Ultra QA MEDIUM): heads[uid] is canonicalized to the
+             * element's DOWNSTREAM (flow-exit) face — traversal-exit
+             * when Q>0, traversal-entry (beforeElemH) when Q<0 — so a
+             * pump's reported head is its discharge-side head in the
+             * solved flow direction regardless of arbitrary DFS branch
+             * orientation. (Previously the same physical head flipped
+             * suction/discharge with traversal sign.) */
+            var storeH47 = sgn2 < 0 ? beforeElemH47 : curH;
             /* QA20-05: across a sole-bridge PD branch into another pressure-zone island the datum is independent — interior heads there stay unpopulated (null) instead of mixing two unrelated 0 Pa datums. */
-            if (compHeads[node] == null && !(pdNodes.length && islandOf[b.from] !== islandOf[b.to])) compHeads[node] = curH;
+            if (compHeads[node] == null && !(pdNodes.length && islandOf[b.from] !== islandOf[b.to])) compHeads[node] = storeH47;
           }
         }
       });
@@ -1932,8 +2372,8 @@
     });
     var circuitIdxByUidC2 = Object.create(null);
     circuits.forEach(function (cc2) { cc2.nodes.forEach(function (n2) { if (circuitIdxByUidC2[n2] == null) circuitIdxByUidC2[n2] = cc2.index; }); }); /* QA28: key by recorded component index, not push position */
-    var components = [], compDpTotal = 0, pumpRiseTotal = 0, hasPD = false;
-    var compDpByCircuitC2 = [], pumpRiseByCircuitC2 = [], shaftByCircuitC2 = []; /* QA32: per-circuit accumulators (C2-02 summaries, C2b-01 PD judgement) */
+    var components = [], compDpTotal = 0, pumpRiseTotal = 0, pumpRiseAbsTotal = 0, hasPD = false; /* QA51/QA52: signed pumpRiseTotal feeds loop balances internally; REPORTED pumpRisePa = flow-direction net rise on single loops (loopSgn*signed, so pumpRisePa - losses = netPa and pumpRisePa/rhog = headM), unsigned gross sum off-loop */
+    var compDpByCircuitC2 = [], pumpRiseByCircuitC2 = [], pumpRiseAbsByCircuitC2 = [], shaftByCircuitC2 = []; /* QA32: per-circuit accumulators (C2-02 summaries, C2b-01 PD judgement) */
     function addCircC2(arr, uid, v) { var cix = circuitIdxByUidC2[uid]; if (cix != null && Number.isFinite(v)) arr[cix] = (arr[cix] || 0) + v; }
     var pumpUidsW = [], pumpFlowsW = Object.create(null);
     els.forEach(function (el) {
@@ -1943,14 +2383,49 @@
       var entry = { uid: el.uid, typeId: res.type.id, kind: res.type.kind,
         label: el.tag || el.label || el.uid };
       var detRec = interiorDetail[el.uid];
+      var jEndsRec = junctionEndDetail[el.uid];
+      var jChargeable = jEndsRec ? jEndsRec.filter(function (jr) { return !jr.de.skipped; }) : null;
+      if (jEndsRec && jEndsRec.length && jChargeable.length) {
+        /* QA43 tee reporting, generalized by QA45 to any junction-end
+         * equipment: reporting = the branch-end charges the law
+         * actually applied (summed over incident branches), so headline
+         * totals reconcile with pump rise instead of a re-evaluated
+         * single-K component estimate. */
+        var jSum = 0;
+        jChargeable.forEach(function (jr) { jSum += jr.de.lossPa || 0; });
+        entry.pressureDropPa = jSum;
+        /* QA46 (LOW): flow/velocity of ONE leg beside a multi-leg sum
+         * misreports (theta tee: summed Δp with trunk-only flow). Null
+         * the scalars; per-leg values ride explicit arrays. */
+        entry.flowM3h = null;
+        entry.velocityMps = null;
+        entry.junctionEndFlowsM3h = jChargeable.map(function (jr) { return Math.abs(jr.Q); });
+        entry.junctionEndVelocitiesMps = jChargeable.map(function (jr) { return jr.de.vels && jr.de.vels.length ? jr.de.vels[0].velocityMps : null; });
+        entry.junctionEndLosses = jChargeable.length;
+        compDpTotal += jSum;
+        addCircC2(compDpByCircuitC2, el.uid, jSum);
+        components.push(entry);
+        return;
+      }
+      if (jEndsRec && jEndsRec.length && !jChargeable.length) {
+        entry.skipped = true;
+        entry.skipReason = 'junction element (' + res.type.id + '): ' + (jEndsRec[0].de.skipReason || 'component could not be evaluated at a branch end') + ' — excluded from totals.';
+        components.push(entry);
+        warnings.push(el.uid + ' (' + res.type.id + '): ' + entry.skipReason);
+        return;
+      }
       if (!detRec && junctionSetAll[el.uid]) {
         entry.skipped = true;
         entry.skipReason = isPumpResolved(res)
           ? 'pump element at a network junction (degree ≠ 2 or carrying a stated injection) — its rise is not modelled by the network solver (C1b)'
-          : 'junction element — port-pair loss is not modelled by the network solver (C1b); interior elements are charged by their through-path ports';
+          : (res.type.id === 'tee'
+            ? 'junction element (tee) — branch-end tee losses are charged per incident branch (F17/QA43); this tee has no chargeable end at the solution (zero flow, K=0, or no incident pipe) — excluded from totals'
+            : 'junction element (' + res.type.id + ') — whole-component loss is not modelled at a network junction (C1b deferral: per-leg charging would mis-scale a 2-port device, QA46); excluded from branch laws and totals — make it a two-connection run element (degree 2, no stated injection) to include it');
         components.push(entry);
         if (isPumpResolved(res)) {
           warnings.push(el.uid + ' (' + res.type.id + '): pump element sits at a network junction (degree ≠ 2 or carrying a stated injection) — its rise is not modelled by the network solver (C1b); make it a two-connection run element to include it and state no injection on it.');
+        } else if (res.type.id !== 'tee') {
+          warnings.push(el.uid + ' (' + res.type.id + '): ' + entry.skipReason + '.');
         }
         return;
       }
@@ -1994,7 +2469,9 @@
           /* Signed rise (QA10/CRITICAL-3): a pump opposing the branch
            * traversal subtracts, exactly as in the branch law. */
           if (de.pump && !de.pd) pumpRiseTotal += de.dir * (ev.pressureRisePa || 0);
+          if (de.pump && !de.pd) pumpRiseAbsTotal += Math.abs(ev.pressureRisePa || 0); /* QA51: unsigned reporting accumulator */
           if (de.pump && !de.pd) addCircC2(pumpRiseByCircuitC2, el.uid, de.dir * (ev.pressureRisePa || 0));
+          if (de.pump && !de.pd) addCircC2(pumpRiseAbsByCircuitC2, el.uid, Math.abs(ev.pressureRisePa || 0)); /* QA51 */
           if (ev.shaftPowerKw != null) addCircC2(shaftByCircuitC2, el.uid, ev.shaftPowerKw);
         } else if (!ev.skipped) { compDpTotal += ev.pressureDropPa || 0; addCircC2(compDpByCircuitC2, el.uid, ev.pressureDropPa || 0); }
         if (de.pump && detRec.Q * de.dir < 0) {
@@ -2038,7 +2515,7 @@
      * flow direction so a reversed-traversal loop balances to ~0
      * instead of −2×losses. */
     var netPa = (singleLoop && !hasPD) ? (pumpRiseTotal - loopSgn * (totalDp + compDpTotal)) : null;
-    /* QA20-08 (documentation): totals deliberately mix conventions — pumpRisePa is traversal-signed while pipe/component losses are unsigned magnitudes; loopSgn reconciles them in netPa/headM above. Read pumpRisePa as signed along traversal, losses as magnitudes. */
+    /* QA52 (supersedes QA20-08 note): REPORTED totals.pumpRisePa is the flow-direction net rise on single loops (loopSgn * traversal-signed internal sum) — pumpRisePa - (pipeDpPa+componentDpPa) = netPa and pumpRisePa/rhog = headM by construction — and the unsigned gross pump-rise sum off-loop (where netPa/headM are null). The raw traversal-signed sum is internal only. */
     var headMOk = singleLoop && !hasPD; /* QA11-03: summed heads are meaningless off-loop */
     /* QA12: a PD pump's required rise is the system loss it works
      * against. On a single loop that is exactly the loop loss total;
@@ -2080,16 +2557,92 @@
       }
     });
     var totals = { pipeDpPa: totalDp, componentDpPa: compDpTotal,
-      pumpRisePa: pumpRiseTotal, netPa: netPa };
+      pumpRisePa: (singleLoop && !hasPD) ? loopSgn * pumpRiseTotal : pumpRiseAbsTotal, netPa: netPa }; /* QA52 HIGH: single-loop reports net flow-direction rise; off-loop unsigned gross */
     /* C2 review (M1): loop heads divide by the single circuit's RECORDED rhoG, never the mutable shared ctx — order-independent by construction (multi-circuit heads are null anyway). */
     var loopRhoG51 = singleLoop && circuits[0] && circuitRecords[circuits[0].index] && circuitRecords[circuits[0].index].props ? circuitRecords[circuits[0].index].props.densityKgM3 * EQUIP.G : ctx.rhoG; /* QA29: recorded index, parity with QA28 */
     var opPumps = pumpUidsW;
+    /* QA47 (HIGH-2 related): on a single circuit whose pumps all carry
+     * one common flow (series pumps), that flow IS the scalar operating
+     * flow — previously null unless exactly one pump existed, leaving
+     * circuitSummaries/pipe.flowM3h/headline stale. Multi-circuit or
+     * unequal parallel pump flows stay null (per-pump flows ride
+     * pumpFlows / summaries; the app renders those, never 0). */
+    /* QA49 (Ultra QA HIGH-2): equal pump flows collapse to a scalar
+     * operating flow ONLY for SERIES pumps — pumps sharing one branch
+     * (interiorDetail branch identity). Identical parallel pumps carry
+     * equal branch flows that are not the system total; collapsing
+     * them reported half the real flow as flowM3h/totalFlowM3h/
+     * headline. Parallel case: scalar stays null (per-pump flows ride
+     * pumpFlows), totalFlowM3h is the pump-flow sum. */
+    function sameBranch49(list49) {
+      if (!list49.length) return false;
+      var b0_49 = interiorDetail[list49[0]] && interiorDetail[list49[0]].branch;
+      return !!b0_49 && list49.every(function (u49) { var d49 = interiorDetail[u49]; return d49 && d49.branch === b0_49; });
+    }
+    var opCommonFlow47 = null, opTotalFlow49 = null;
+    if (opPumps.length && circuits.length === 1) {
+      var f0_47 = pumpFlowsW[opPumps[0]];
+      var eq47 = opPumps.every(function (u47) { return Math.abs((pumpFlowsW[u47] || NaN) - f0_47) <= 1e-9 * Math.max(1, Math.abs(f0_47)); });
+      if (eq47 && sameBranch49(opPumps)) opCommonFlow47 = f0_47;
+      /* QA50 (Ultra QA HIGH-2): blind pump-flow summation double-counts
+       * series stages (booster in a common trunk, or 2 series pumps
+       * per parallel branch: audit showed exact 2x totals). The total
+       * is defined ONLY for a clean parallel bank: >=2 distinct pump
+       * branches, every pump interior to one, all joining the same
+       * junction pair, in a circuit with exactly those two junctions.
+       * Total = one representative pump flow per distinct pump branch
+       * (series pumps on a branch share its flow). Anything else
+       * (booster / primary-secondary / mixed) -> null. */
+      var groups49 = [], missing49 = false;
+      opPumps.forEach(function (u49) {
+        var d49 = interiorDetail[u49];
+        if (!d49 || !d49.branch) { missing49 = true; return; }
+        var g49 = null;
+        groups49.forEach(function (gg49) { if (gg49.branch === d49.branch) g49 = gg49; });
+        if (!g49) { g49 = { branch: d49.branch, rep: u49 }; groups49.push(g49); }
+      });
+      if (!missing49 && groups49.length >= 2 && circuits[0] && circuits[0].junctions && circuits[0].junctions.length === 2) {
+        var pair49 = function (bb49) { return JSON.stringify([bb49.from, bb49.to].sort()); }; /* QA52 LOW: JSON keys — string joins collide on ids containing separators ('e1'+'e2' vs 'e1,e2') */
+        var pair0_49 = pair49(groups49[0].branch);
+        var clean49 = groups49[0].branch.from !== groups49[0].branch.to && groups49.every(function (gg49) {
+          return gg49.branch.from !== gg49.branch.to && pair49(gg49.branch) === pair0_49;
+        });
+        if (clean49) {
+          /* QA51 (Ultra QA HIGH): same-pair is not enough — (a) a trunk
+           * booster occupying the third path between the pair makes
+           * every path a pump branch (sum double-counts the booster),
+           * and (b) opposing pumps between the pair sum magnitudes of
+           * fighting flows. Require: all pump branches carry flow in
+           * the SAME directed sense along the pair (branch-record
+           * signed flows normalized to pair order), AND at least one
+           * branch joining the pair is a non-pump return/load path.
+           * Pump-branch identity matched by edge-id key. */
+          var pairAB49 = [groups49[0].branch.from, groups49[0].branch.to].sort();
+          var pumpKey49 = {};
+          groups49.forEach(function (gg49) {
+            var bb49 = gg49.branch;
+            pumpKey49[JSON.stringify([pair49(bb49), (bb49.edges || []).map(function (e49) { return e49.id; }).sort()])] = true;
+          });
+          var sense49 = 0, senseOk49 = true, hasPassive49 = false;
+          (circuits[0].branches || []).forEach(function (rec49) {
+            if (pair49(rec49) !== pair0_49) return;
+            var key49 = JSON.stringify([pair49(rec49), (rec49.edges || []).slice().sort()]);
+            var along49 = rec49.from === pairAB49[0] ? (rec49.flowM3h || 0) : -(rec49.flowM3h || 0);
+            if (pumpKey49[key49]) {
+              var s49 = along49 > 1e-12 ? 1 : (along49 < -1e-12 ? -1 : 0);
+              if (s49 === 0 || (sense49 && sense49 !== s49)) senseOk49 = false; else sense49 = s49;
+            } else hasPassive49 = true;
+          });
+          if (senseOk49 && hasPassive49) opTotalFlow49 = groups49.reduce(function (acc49, gg49) { return acc49 + (pumpFlowsW[gg49.rep] || 0); }, 0);
+        }
+      }
+    }
     var operatingPoint = {
       solved: opPumps.length > 0, topology: 'network', case: null,
       pumps: opPumps.slice(), pumpUid: opPumps.join(', '), pumpFlows: pumpFlowsW,
       source: opPumps.length ? 'network' : null,
-      flowM3h: opPumps.length === 1 ? pumpFlowsW[opPumps[0]] : null,
-      totalFlowM3h: opPumps.length === 1 ? pumpFlowsW[opPumps[0]] : null,
+      flowM3h: opCommonFlow47,
+      totalFlowM3h: opCommonFlow47 != null ? opCommonFlow47 : opTotalFlow49,
       branchFlowsM3h: null,
       headM: headMOk ? loopSgn * pumpRiseTotal / loopRhoG51 : null,
       systemHeadM: headMOk ? (totalDp + compDpTotal) / loopRhoG51 : null,
@@ -2106,6 +2659,7 @@
       pipeResults.forEach(function (rS, idxS) { if (!rS.skipped && itemCircuitIdx[idxS] === cci) pipeDpS += rS.pressureDropPa || 0; });
       var compDpS = compDpByCircuitC2[cci] || 0;
       var pumpRiseS = pumpRiseByCircuitC2[cci] || 0;
+      var pumpRiseAbsS = pumpRiseAbsByCircuitC2[cci] || 0; /* QA52: unsigned reporting off-loop (netPa/headM below keep signed pumpRiseS; on-loop reporting is sgnS*pumpRiseS net) */
       var loopBrS = cc.branches.length === 1 && cc.branches[0].loop ? cc.branches[0] : null;
       var flowS = loopBrS ? (loopBrS.flowM3h || 0) : 0;
       var sgnS = flowS > 0 ? 1 : (flowS < 0 ? -1 : 0);
@@ -2113,8 +2667,8 @@
       var rhoS = rec.props ? rec.props.densityKgM3 : props.densityKgM3;
       var loopOkS = !!loopBrS && !hasPDS;
       return { index: cci, nodes: cc.nodes, pumps: pumpsC, pumpFlows: pfC,
-        flowM3h: pumpsC.length === 1 && pumpFlowsW[pumpsC[0]] != null ? pumpFlowsW[pumpsC[0]]
-          : (cc.boundary === 'stated-flow' && rec.params && Number.isFinite(+rec.params.flowM3h) && +rec.params.flowM3h > 0 ? +rec.params.flowM3h : null), /* QA37: pump-less stated-flow display */
+        flowM3h: (pumpsC.length >= 1 && sameBranch49(pumpsC) && pumpsC.every(function (u47) { return pumpFlowsW[u47] != null && Math.abs(pumpFlowsW[u47] - pumpFlowsW[pumpsC[0]]) <= 1e-9 * Math.max(1, Math.abs(pumpFlowsW[pumpsC[0]])); }) ? pumpFlowsW[pumpsC[0]] /* QA49 HIGH-2: same-branch (series) only — parallel equal flows stay null */
+          : (cc.boundary === 'stated-flow' && rec.params && Number.isFinite(+rec.params.flowM3h) && +rec.params.flowM3h > 0 ? +rec.params.flowM3h : null)), /* QA37 pump-less stated-flow display; QA47: series pumps share one common flow */
         boundary: cc.boundary || null,
         /* QA37: named boundary nodes — Stage D coupling-port stub (no duty
          * math in C3): pump nodes for pump-circulation circuits, injection
@@ -2126,12 +2680,14 @@
         temperatureC: rec.params ? rec.params.temperatureC : undefined,
         glycolVolPct: rec.params && rec.params.glycolVolPct != null ? rec.params.glycolVolPct : null,
         densityKgM3: rhoS,
-        pipeDpPa: pipeDpS, componentDpPa: compDpS, pumpRisePa: pumpRiseS,
+        pipeDpPa: pipeDpS, componentDpPa: compDpS, pumpRisePa: loopOkS ? sgnS * pumpRiseS : pumpRiseAbsS, /* QA52 HIGH: loop summaries report flow-direction net rise */
         netPa: loopOkS ? (pumpRiseS - sgnS * (pipeDpS + compDpS)) : null,
         headM: loopOkS ? sgnS * pumpRiseS / (rhoS * EQUIP.G) : null,
         systemHeadM: loopOkS ? (pipeDpS + compDpS) / (rhoS * EQUIP.G) : null,
         shaftPowerKw: shaftByCircuitC2[cci] || 0 };
     });
+    /* QA53 LOW: multi-circuit totals.pumpRisePa reconciles with the per-circuit summaries it sits beside (sum of reported per-circuit values — net on loops) instead of switching convention to the unsigned gross. */
+    if (circuits.length > 1) totals.pumpRisePa = circuitSummaries.reduce(function (acc53, cs53) { return acc53 + (cs53.pumpRisePa || 0); }, 0);
     if (circuitSummaries.length === 1 && circuitSummaries[0].flowM3h != null) pipe.flowM3h = circuitSummaries[0].flowM3h; /* QA38 (audit F3): single-circuit headline flow is the solved flow (pump-circulation/stated), never the unused stated slider value */
     return { ok: true, pipe: pipe, components: components, warnings: warnings,
       totals: totals, heads: heads, circuits: circuits, circuitSummaries: circuitSummaries,
@@ -2247,6 +2803,25 @@
       Object.keys(params.injections).some(function (k) { return params.injections[k] !== 0; });
     /* Only components with pipes (≥2 nodes) count as circuits for routing — unpiped spares never trigger phantom loops (A51). */
     var multiCircuitC2 = buildNetworkGraph(items, elements).components.filter(function (c) { return c.length >= 2; }).length > 1;
+    /* QA45 (#4): a single-circuit pump-less CLOSED RING (every node
+     * degree 2, no pump) must not take the legacy pattern path, which
+     * imposes the stated flow uniformly around the ring — a
+     * circulation with no head element to sustain it, silently
+     * differing from the nodal split for the same drawing. Route it
+     * nodally in both modes: the stated flow becomes the documented
+     * first/last-element injection pair (warned by name). Pumped
+     * rings keep the legacy series path bit-identical. */
+    var pumplessRingC2 = false;
+    (function () {
+      var bgR2 = buildNetworkGraph(items, elements);
+      var pipedR2 = bgR2.components.filter(function (c) { return c.length >= 2; });
+      if (pipedR2.length !== 1) return;
+      var compR2 = pipedR2[0];
+      if (!compR2.every(function (n) { return ((bgR2.graph.adjacency[n] || []).length === 2); })) return;
+      if (compR2.some(function (n) { return isPumpResolved(bgR2.graph.resolved[n]); })) return;
+      pumplessRingC2 = true;
+    })();
+    if (pumplessRingC2 && !(params.flowM3h > 0)) pumplessRingC2 = false; /* QA47 (LOW): at stated flow 0 the nodal attempt can only fail for a missing boundary and fall through to the zero-flow refusal — skip the redundant work (solve flow>0 and manual stated>0 still route) */
     var multiNetWarnC2 = null;
     /* QA37 (Stage C3): stated per-circuit overrides now route nodally in
      * BOTH modes on single-circuit drawings too (the QA26 D5-not-applied
@@ -2257,7 +2832,7 @@
      * legacy path handles the drawing (NET warns identically). */
     var circuitsMalformedC2 = (params.circuits != null && typeof params.circuits !== 'object')
       ? 'params.circuits ignored — it must be an array or index-keyed object of per-circuit overrides.' : null;
-    if (injSupplied20 || multiCircuitC2 || circuitsStatedC2 ||
+    if (injSupplied20 || multiCircuitC2 || circuitsStatedC2 || pumplessRingC2 ||
         (!params.solveOperatingPoint && topo.unsupportedReason && topo.hasBranching && !topo.kind &&
           topo.unsupportedReason.indexOf('junction element') !== 0)) {
       var net1b = computeNetwork(items, elements, params);
@@ -2269,7 +2844,8 @@
         });
         return { ok: true, pipe: net1b.pipe, components: net1b.components,
           warnings: net1b.warnings.concat(issues1b.map(function (i) { return i.text; })),
-          systemIssues: issues1b, totals: net1b.totals,
+          systemIssues: issues1b, blockingIssues: issues1b.filter(function (i) { return i.level === 'error'; }), /* QA45 (#5): structured blocking subset — completeness errors never hide inside ok:true */
+          totals: net1b.totals,
           operatingPoint: params.solveOperatingPoint ? net1b.operatingPoint : null,
           circuitSummaries: net1b.circuitSummaries,
           branchFlowsM3h: null, flowSignsByConnection: signs1b };
@@ -2282,8 +2858,10 @@
         /* C2 review (M2) + QA30: invalid explicitly stated per-circuit params refuse by circuit name in computeSystem too — detected via the structured paramError flag (regex kept as backstop) — legacy fallback is only for solver/topology failures, never for stated-parameter refusals. */
         return { ok: false, error: net1b.error, pipe: usedSanManualC2 ? origManualC2.pipe : manual.pipe, components: [], warnings: [net1b.error], /* QA35: sanitized placeholder provenance */
           operatingPoint: null, branchFlowsM3h: null, flowSignsByConnection: {} };
-      } else if (multiCircuitC2 || circuitsStatedC2) {
-        multiNetWarnC2 = 'multi-circuit nodal solve failed (' + (net1b.error || 'network solve failed') + ') — falling back to legacy single-circuit handling; other circuits are not solved.';
+      } else if (multiCircuitC2 || circuitsStatedC2 || pumplessRingC2) {
+        multiNetWarnC2 = pumplessRingC2 && !multiCircuitC2 && !circuitsStatedC2
+          ? 'pump-less closed-ring nodal solve failed (' + (net1b.error || 'network solve failed') + ') — falling back to legacy pattern handling; the stated flow is imposed uniformly and does not represent an injection-pair split.'
+          : 'multi-circuit nodal solve failed (' + (net1b.error || 'network solve failed') + ') — falling back to legacy single-circuit handling; other circuits are not solved.';
         if (circuitsStatedC2 && !multiCircuitC2) multiNetWarnC2 += ' Stated per-circuit overrides were not applied — drawing-global parameters are used instead.';
         /* QA34: if the manual placeholder only succeeded on SANITIZED
          * defaults, the legacy fallback would report fabricated numbers —
@@ -2979,6 +3557,7 @@
     return { ok: true, pipe: finalRes.pipe, components: finalRes.components,
       warnings: finalRes.warnings.concat(multiNetWarnC2 ? [multiNetWarnC2] : [], circuitsMalformedC2 ? [circuitsMalformedC2] : [], circuitsIgnoredWarnC2, hhWarnsM, completenessIssues.map(function (i) { return i.text; })), /* QA38: inapplicable circuits entries warn on the legacy path too */
       systemIssues: completenessIssues,
+      blockingIssues: completenessIssues.filter(function (i) { return i.level === 'error'; }), /* QA45 (#5): structured blocking subset (both return paths) */
       totals: totalsOut, operatingPoint: operatingPoint, branchFlowsM3h: branchFlowsM3h,
       flowSignsByConnection: flowSignsForTopology(topo, items) };
   }

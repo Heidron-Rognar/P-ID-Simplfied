@@ -360,6 +360,11 @@
     var Q = num(ctx.flowM3h), rho = num(ctx.densityKgM3), v = ctx.velocityMps == null ? null : num(ctx.velocityMps);
     if (!(Q > 0) || !(rho > 0)) return skipped('simulation flow/density not set');
     if (type.kind === 'rated-dp') {
+      /* QA51 (doc): rated Δp is applied AS-IS at any fluid density —
+       * catalogue Δp_rated is a water (SG≈1.0) value and the
+       * (Q/Q_rated)^2 scaling does NOT rescale by rho/SG when the
+       * circuit fluid changes (glycol density effect ~4-5% ignored;
+       * see Formula.md F7 / Assumptions.md A13b). */
       var ratedQ = num(values.ratedFlowM3h), ratedDp = num(values.ratedDpKpa);
       if (!(ratedQ > 0) || !(ratedDp >= 0)) return skipped('rated flow / pressure drop not set');
       return finish({ kind: type.kind, pressureDropPa: ratedDp * 1000 * Math.pow(Q / ratedQ, 2),

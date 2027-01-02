@@ -651,6 +651,7 @@
         eng: el.eng, tag: el.tag, label: el.label };
     });
     remapCircuitOverridesC3(pickerLoopsC3(null, items, simElements)); /* QA39: remap BEFORE the solve so a deletion this turn already carries the surviving circuits' own overrides */
+    var solveRequested45 = scenarioMode($('sim-mode') ? $('sim-mode').value : 'manual') === 'solve'; /* QA45 (#3): a refused operating-point solve must lead the readout, not trail it */
     var system = window.PID_SIM.computeSystem(items, simElements, {
       fluidId: scenarioString('fluidId', $('sim-fluid').value),
       /* Slice 4: the temp/flow sliders are display-valued, so
@@ -662,7 +663,7 @@
       glycolVolPct: scenarioNumber('glycolVolPct', $('sim-glycol') ? +$('sim-glycol').value : 30, 'vol%'),
       flowM3h: scenarioNumber('flowM3h', toCanonicalValue($('sim-flow') ? +$('sim-flow').value : 10, 'm³/h'), 'm³/h'),
       roughnessMm: scenarioNumber('roughnessMm', +$('sim-rough').value, 'mm'), minorK: 0,
-      solveOperatingPoint: scenarioMode($('sim-mode') ? $('sim-mode').value : 'manual') === 'solve',
+      solveOperatingPoint: solveRequested45,
       bendK: scenarioNumber('bendK', $('sim-bendk') ? +$('sim-bendk').value : 0.3),
       pressurePa: effectivePressurePa(),
       circuits: buildCircuitParamsC3(), /* Stage C3: per-circuit overrides (undefined on plain global drawings) */
@@ -681,7 +682,9 @@
       return;
     }
     readout.classList.remove('sim-error');
-    if (system.systemIssues && system.systemIssues.some(function (i) { return i.level === 'error'; })) {
+    var blockingIssues45 = (system.blockingIssues && system.blockingIssues.length) ? system.blockingIssues
+      : (system.systemIssues || []).filter(function (i) { return i.level === 'error'; }); /* QA45 (#5): structured blocking subset, systemIssues fallback */
+    if (blockingIssues45.length) {
       readout.classList.add('sim-error'); /* e.g. chiller without a tower: hydraulics ran, system cannot */
     }
     refreshCircuitPickerC3(system.circuitSummaries, items, simElements); /* Stage C3 + QA38: circuit picker + per-circuit registry groups (component fallback for legacy returns) */
@@ -690,7 +693,13 @@
     editor.setSimFlow(true, simVelocities);
     var velocities = result.results.filter(function (r) { return !r.skipped; }).map(function (r) { return r.velocityMps; });
     var skipped = result.results.filter(function (r) { return r.skipped; }).length;
-    var text = dsp(result.flowM3h, 'm³/h', 1) + ' · ' + result.fluid.fluidId + ' ' +
+    /* QA48 (Ultra QA LOW): in a multi-circuit/network solve with no single
+     * scalar Q, result.flowM3h still carries the manual slider value
+     * (sim.js overwrites it only for single-circuit solves) — leading the
+     * headline with it presented the slider as the solved flow. Omit the
+     * scalar; the ⚙ segment below lists the per-pump solved flows. */
+    var opNullScalar48 = !!(system.operatingPoint && system.operatingPoint.solved && system.operatingPoint.flowM3h == null);
+    var text = (opNullScalar48 ? '' : dsp(result.flowM3h, 'm³/h', 1) + ' · ') + result.fluid.fluidId + ' ' +
       fmtScenarioVal(toDisplayValue(result.fluid.temperatureC, '°C')) + ' ' + dispUnitFor('°C') +
       ' · ΣΔp ' + dsp(result.totalPressureDropPa / 1000, 'kPa', 2) + ' over ' + result.computedCount +
       ' pipe(s)' + (velocities.length ? ' · v ' + simFmt(toDisplayValue(Math.min.apply(null, velocities), 'm/s'), 2) + '–' +
@@ -720,16 +729,22 @@
       text += ' · components ΣΔp ' + dsp(system.totals.componentDpPa / 1000, 'kPa', 2) + ' (' +
         computedComponents.length + ' live)';
       if (system.totals.pumpRisePa > 0) text += ' · pump rise ' + dsp(system.totals.pumpRisePa / 1000, 'kPa', 1);
-      text += ' · net ' + dsp(system.totals.netPa / 1000, 'kPa', 1);
+      text += system.totals.netPa == null ? ' · net — (no single-loop balance)' : ' · net ' + dsp(system.totals.netPa / 1000, 'kPa', 1); /* QA46 (LOW): null net (branched/PD networks) rendered as 0.0 kPa via null/1000===0 */
     }
     if (system.operatingPoint && system.operatingPoint.solved) {
       var op = system.operatingPoint;
       var opLabel = op.topology === 'parallel-section' ? 'solved parallel-section operating point'
+        : op.topology === 'network' ? 'solved network operating point' /* QA47 (HIGH-2): nodal multi-pump/multi-loop solves are networks, not a series point — never mislabelled */
         : (op.pumps && op.pumps.length > 1 ? 'solved series operating point (' + op.pumps.length + ' pumps)' : 'solved operating point');
-      var opSource = op.source === 'points' ? 'depicted curve' : op.source === 'mixed' ? 'mixed pump curves'
+      var opSource = op.topology === 'network' ? 'nodal network' : op.source === 'points' ? 'depicted curve' : op.source === 'mixed' ? 'mixed pump curves'
         : op.source === 'pd-fixed-flow' ? 'PD fixed flow' : op.source === 'pd-constant' ? 'PD constant rise' : 'parametric curve'; /* APP-01: PD model is fixed-flow (A14); 'pd-fixed-flow' must not fall through to 'parametric curve' */
-      text += ' · ⚙ ' + opLabel + ': Q' + (op.topology === 'parallel-section' ? ' total ' : '=') + dsp(op.flowM3h, 'm³/h', 2) +
-        ' · H(eq)=' + dsp(op.headM, 'm', 1) +
+      /* QA47 (HIGH-2): flowM3h/headM are null when no single scalar Q/H
+       * exists (multi-loop / unequal parallel pumps) — dsp(null) used
+       * to print Q=0.00 · H(eq)=0.0. Render per-pump flows instead. */
+      var opFlowText47 = op.flowM3h != null ? ('Q' + (op.topology === 'parallel-section' ? ' total ' : '=') + dsp(op.flowM3h, 'm³/h', 2))
+        : (op.pumpFlows ? 'pump flows ' + Object.keys(op.pumpFlows).map(function (u47) { return u47 + ' ' + dsp(op.pumpFlows[u47], 'm³/h', 2); }).join(', ') : 'Q —');
+      text += ' · ⚙ ' + opLabel + ': ' + opFlowText47 +
+        (op.headM != null ? ' · H(eq)=' + dsp(op.headM, 'm', 1) : '') +
         (op.branchFlowsM3h ? ' · branches ' + op.branchFlowsM3h.map(function (f) { return dsp(f, 'm³/h', 2); }).join(' / ') : '') +
         ' (' + opSource + ')';
     } else if (system.branchFlowsM3h) {
@@ -749,8 +764,29 @@
     } else if (loopSummariesC2.length === 1 && loopSummariesC2[0].boundary) {
       text += ' · ' + loopSummariesC2[0].boundary; /* QA38 (audit F3): single-loop boundary kind is visible (headline flow is the solved flow) */
     }
-    var componentWarnings = system.warnings.slice(result.warnings.length);
+    var fbWarn45 = (system.warnings || []).filter(function (w) { return /falling back to legacy/.test(w); })[0]; /* QA46: hoisted — the lead below carries it, the tail must not repeat it */
+    var blockingTexts46 = blockingIssues45.map(function (i) { return i.text; });
+    var componentWarnings = system.warnings.slice(result.warnings.length).filter(function (w) {
+      return blockingTexts46.indexOf(w) < 0 && w !== fbWarn45; /* QA46 (MEDIUM): blocking/fallback texts lead the readout — never duplicated at the tail */
+    });
     if (componentWarnings.length) text += ' · ⚠ ' + componentWarnings.join(' ');
+    /* QA45 (#3/#5): refusals and blocking completeness gaps LEAD the
+     * readout — solved/manual figures must never headline over a
+     * refused solve or a blocking system gap (previously both were
+     * buried at the tail while headline flows read as valid). */
+    var lead45 = '';
+    if (blockingIssues45.length) {
+      lead45 += '⚠ System incomplete (blocking): ' + blockingIssues45.map(function (i) { return i.text; }).join(' ') + ' Hydraulics below are provisional. ';
+    }
+    if (solveRequested45 && system.operatingPoint && !system.operatingPoint.solved) {
+      lead45 += '⚠ Operating point NOT solved: ' + (system.operatingPoint.reason || 'no operating point inside the pump curve ranges') + ' — figures below are the manual stated-flow evaluation, not a solution. ';
+      readout.classList.add('sim-error');
+    }
+    if (fbWarn45) {
+      lead45 += '⚠ ' + fbWarn45 + ' ';
+      readout.classList.add('sim-error');
+    }
+    if (lead45) text = lead45 + text;
     readout.textContent = text;
     /* UI-06: never rebuild the inspector while the user is typing in it —
      * replacing its DOM would drop the focused field (and its text). */

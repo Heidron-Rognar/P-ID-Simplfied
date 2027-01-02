@@ -4779,9 +4779,9 @@ var fs70 = require('fs');
 var idx70 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var idxMirror70 = fs70.readFileSync(__dirname + '/../public-assets/index.html', 'utf8');
 var appSrc70 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
-ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v31/.test(idx70) &&
+ok(/js\/adapter\.js\?v=20270101-p4-v10/.test(idx70) && /js\/app\.js\?v=20270101-p5-v44/.test(idx70) &&
   /js\/deps\.js\?v=20270101-qa-v3/.test(idx70) &&
-  /js\/sim\.js\?v=20270101-p5-v31/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v9/.test(idx70) &&
+  /js\/sim\.js\?v=20270101-p5-v44/.test(idx70) && /js\/equipment\.js\?v=20270101-qa-v9/.test(idx70) &&
   /js\/scheduler\.js\?v=20270101-qa-v2/.test(idx70) && idx70 === idxMirror70 &&
   !/parseFloat\(input\.value\)/.test(appSrc70) && /Number\(input\.value\)/.test(appSrc70) &&
   !/parseFloat\(row\.querySelector/.test(appSrc70),
@@ -4865,7 +4865,7 @@ ok(/function scenarioNumber\(name, domValue, expectedUnit\)/.test(appSrc72) && /
   /fluidId: scenarioString\('fluidId'/.test(appSrc72) && /temperatureC: scenarioNumber\('temperatureC'/.test(appSrc72) &&
   /glycolVolPct: scenarioNumber\('glycolVolPct'/.test(appSrc72) && /flowM3h: scenarioNumber\('flowM3h'/.test(appSrc72) &&
   /roughnessMm: scenarioNumber\('roughnessMm'/.test(appSrc72) && /bendK: scenarioNumber\('bendK'/.test(appSrc72) &&
-  /solveOperatingPoint: scenarioMode\(/.test(appSrc72) && /temperatureC.*'°C'\)/.test(appSrc72) &&
+  /solveOperatingPoint: solveRequested45/.test(appSrc72) && /var solveRequested45 = scenarioMode\(/.test(appSrc72) && /temperatureC.*'°C'\)/.test(appSrc72) &&
   !/fluidId: \$\('sim-fluid'\)\.value, temperatureC:/.test(appSrc72),
   'refreshLiveSimNow reads all seven scenario params through validated registry helpers with DOM fallback (slice 3 wiring lock)');
 
@@ -5560,7 +5560,7 @@ ok(/window\.PID_FLUIDS\.elevationFromPressurePa\(kpa \* 1000\)/.test(appSrc82) &
   /reflectPressureMirror\('pressureKpa'/.test(appSrc82) &&
   /function strictInputVal\(el\)/.test(appSrc82),
   'listeners keep Pressure <-> Elevation mirrors consistent via ISA helpers; strict parse (P7-09 lock)');
-ok(/js\/app\.js\?v=20270101-p5-v31/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
+ok(/js\/app\.js\?v=20270101-p5-v44/.test(idx82) && idx82.indexOf('id="sim-pressure-out"') >= 0 &&
   idx82.indexOf('101.325 kPa by default') >= 0,
   'app cache tag bumped for the new widgets; readout documents the sea-level default (P7-10 lock)');
 
@@ -5768,10 +5768,10 @@ ok(/constraints: \{ min: 10, max: 2000 \}/.test(appSrc85) &&
   idx85.indexOf('id="sim-pressure" min="10" max="2000"') >= 0 &&
   FLUIDS.elevationFromPressurePa(2000000).ok === false,
   'loop-pressure cap is 2000 kPa (widget, registry, ranges); pressurized loops have no ISA elevation mirror (P10-05)');
-ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v31') >= 0 &&
-  idx85.indexOf('js/sim.js?v=20270101-p5-v31') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
+ok(idx85.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx85.indexOf('js/app.js?v=20270101-p5-v44') >= 0 &&
+  idx85.indexOf('js/sim.js?v=20270101-p5-v44') >= 0 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v2') >= 0 &&
   idx85.indexOf('js/fluids.js?v=20270101-p5-v8') === -1 && idx85.indexOf('js/app.js?v=20270101-p5-v9') === -1 &&
-  idx85.indexOf('js/sim.js?v=20270101-p5-v4') === -1 && idx85.indexOf('js/sim.js?v=20270101-p5-v2"') === -1 && /* quoted: the v20 tag must not trip the v2 guard by prefix */ idx85.indexOf('js/sim.js?v=20270101-p5-v1"') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
+  idx85.indexOf('js/sim.js?v=20270101-p5-v4"') === -1 && /* quoted: the v40 tag must not trip the v4 guard by prefix */ idx85.indexOf('js/sim.js?v=20270101-p5-v2"') === -1 && /* quoted: the v20 tag must not trip the v2 guard by prefix */ idx85.indexOf('js/sim.js?v=20270101-p5-v1"') === -1 && idx85.indexOf('js/psychrolib.js?v=20270101-p5-v1') === -1,
   'cache tags follow content for fluids/app/sim/psychrolib (P10-04)');
 var psychroSrc85 = fs70.readFileSync(__dirname + '/../js/psychrolib.js', 'utf8');
 var notices85 = fs70.readFileSync(__dirname + '/../THIRD_PARTY_NOTICES.md', 'utf8');
@@ -5862,8 +5862,8 @@ var dead86 = FLUIDS.properties('water', { temperatureC: 212, pressurePa: 2000000
 ok(dead86.ok === false && /0\.5 K from 212 °C/.test(dead86.error) &&
   FLUIDS.properties('water', { temperatureC: 150 }).ok === false,
   'above-table-range error explains the saturation deadband when pressure is stated (P11-06)');
-ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v31') >= 0 &&
-  idx86.indexOf('js/sim.js?v=20270101-p5-v31') >= 0,
+ok(idx86.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx86.indexOf('js/app.js?v=20270101-p5-v44') >= 0 &&
+  idx86.indexOf('js/sim.js?v=20270101-p5-v44') >= 0,
   'cache tags bumped for QA4-changed fluids/app (P11-06)');
 FLUIDS.setCoolpropLoader(null);
 
@@ -5966,7 +5966,7 @@ ok(appSrc88.indexOf("'r134a'") >= 0 && appSrc88.indexOf("'r507a'") >= 0 &&
   idx88.indexOf('value="refrigerant"') === -1 &&
   (fluidsSrc88.match(/fluid\.coolpropName/g) || []).length >= 4,
   'UI offers the registered refrigerants grouped; generic refrigerant option retired (P13-06)');
-ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx88.indexOf('js/app.js?v=20270101-p5-v31') >= 0,
+ok(idx88.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx88.indexOf('js/app.js?v=20270101-p5-v44') >= 0,
   'cache tags bumped for slice-4 fluids/app (P13-06)');
 
 /* §89 QA5 audit fixes on PR #48 (2027-01-01): the saturation guard
@@ -6114,7 +6114,7 @@ var idx90 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var css90 = fs70.readFileSync(__dirname + '/../css/style.css', 'utf8');
 ok(idx90.indexOf('id="sim-fluid-note"') >= 0 && appSrc90.indexOf('refreshFluidNote') >= 0 &&
   appSrc90.indexOf('f.warning') >= 0 && css90.indexOf('#sim-fluid-note') >= 0 &&
-  idx90.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx90.indexOf('js/app.js?v=20270101-p5-v31') >= 0 &&
+  idx90.indexOf('js/fluids.js?v=20270101-p5-v9') >= 0 && idx90.indexOf('js/app.js?v=20270101-p5-v44') >= 0 &&
   idx90.indexOf('css/style.css?v=20270101-p4-v5') >= 0,
   'warning line wired in UI (note element + refreshFluidNote + CSS); cache tags bumped (P15-06)');
 
@@ -6278,7 +6278,7 @@ ok(graph95m.components.length === 1 && graph95m.graph.edges.length === 5 &&
 var scope95 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx95 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(scope95.indexOf('8831.57') >= 0 && scope95.indexOf('10.6132') >= 0 && scope95.indexOf('CONFIRMED') >= 0 &&
-  idx95.indexOf('js/sim.js?v=20270101-p5-v31') >= 0,
+  idx95.indexOf('js/sim.js?v=20270101-p5-v44') >= 0,
   'mesh golden recorded pre-implementation; decisions D1-D5 confirmed; sim tag bumped (P20-02)');
 
 /* §96 QA9 stress follow-ups (2027-01-01): Appendix A golden was
@@ -6298,7 +6298,7 @@ ok(simSrc96.indexOf('focusEdgeCount') >= 0 && simSrc96.indexOf('pathEdgeSet') >=
   simSrc96.indexOf('pathEdges.length > compEdges()') === -1 && simSrc96.indexOf('pathEdges.indexOf') === -1,
   'walkFrom hoisted: edge count once + Set membership, no per-step rescans (P21-02)');
 var idx96 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx96.indexOf('js/sim.js?v=20270101-p5-v31') >= 0,
+ok(idx96.indexOf('js/sim.js?v=20270101-p5-v44') >= 0,
   'sim cache tag bumped for QA9-01 (P21-03)');
 
 
@@ -6401,7 +6401,7 @@ ok(guard97.ok && near97(q97(guard97, 'm1'), 10.6102) &&
 
 var idx97 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 var scope97 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
-ok(idx97.indexOf('js/sim.js?v=20270101-p5-v31') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
+ok(idx97.indexOf('js/sim.js?v=20270101-p5-v44') >= 0 && scope97.indexOf('25717.45') >= 0 && scope97.indexOf('20959.23') >= 0 &&
   scope97.indexOf('Appendix B') >= 0,
   'sim cache tag p5-v3; segment/uneven goldens recorded in scope Appendix B (P22-08)');
 
@@ -6541,7 +6541,7 @@ ok(rev98.ok && (rev98.warnings || []).join(' ').indexOf('opposite the pump disch
 
 var scope98 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/STAGE-C-SCOPE.md', 'utf8');
 var idx98 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx98.indexOf('js/sim.js?v=20270101-p5-v31') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
+ok(idx98.indexOf('js/sim.js?v=20270101-p5-v44') >= 0 && scope98.indexOf('single unbranched loop') >= 0 &&
   scope98.indexOf('fixed-flow') >= 0 && scope98.indexOf('QA10') >= 0,
   'sim cache tag p5-v4; scope §7 records PD/netPa/QA10 rules (P23-13)');
 
@@ -6571,7 +6571,10 @@ var dupZero99 = SIM.computeNetwork([
   Object.assign({}, topoBase, { flowM3h: 18, injections: { S: 18, T: -18 } }));
 var dupRows99 = (dupZero99.pipe.results || []).filter(function (r) { return r.id === 'DUP'; });
 ok(dupZero99.ok && dupRows99.length === 2 && dupRows99.every(function (r) {
-  return r.flowM3h === 0 && r.signedFlowM3h === 0 && r.pressureDropPa === 0 && !r.skipped;
+  /* QA56: canonical datum (lowest uid) changes the Newton path — the
+   * bridge now reports a ~1e-16 m3/h residual instead of exact 0.0;
+   * tolerance still proves no fabricated fallback flow (QA20-01). */
+  return Math.abs(r.flowM3h) < 1e-9 && Math.abs(r.signedFlowM3h) < 1e-9 && Math.abs(r.pressureDropPa) < 1e-6 && !r.skipped;
 }), 'duplicate-id zero-flow bridge/spur report true zeros (no fabricated fallback flow) (QA11-02) (P24-02)');
 
 ok(mesh97.operatingPoint.headM === null && mesh97.operatingPoint.systemHeadM === null &&
@@ -6602,7 +6605,7 @@ ok(simSrc99.indexOf('central difference cancelled at a fold') === -1 &&
 var bugs99 = fs70.readFileSync(__dirname + '/../docs/phases/phase-5/bugs.md', 'utf8');
 var wf99 = fs70.readFileSync(__dirname + '/../.github/workflows/pr-verification-protocol.yml', 'utf8');
 var idx99 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
-ok(idx99.indexOf('js/sim.js?v=20270101-p5-v31') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
+ok(idx99.indexOf('js/sim.js?v=20270101-p5-v44') >= 0 && bugs99.indexOf('QA11-01') >= 0 &&
   bugs99.indexOf('QA11-04') >= 0 && wf99.indexOf('intentional') >= 0,
   'sim tag p5-v6; QA11 registry entries; workflow opened-only trigger documented intentional (QA11-07) (P24-06)');
 
@@ -6734,7 +6737,7 @@ ok(idx100.indexOf('id="sim-glycol" min="0" max="57"') >= 0 &&
   idx100.indexOf('id="sim-temp" min="-50" max="100"') >= 0 &&
   asm100.indexOf('Water only today') === -1 && asm100.indexOf('EG/PG glycol') >= 0 && asm100.indexOf('Water and EG/PG glycol') >= 0 /* QA23 heading */ &&
   fml100.indexOf('contribute constant head') === -1 && fml100.indexOf('contribute NO head') >= 0 &&
-  idx100.indexOf('js/sim.js?v=20270101-p5-v31') >= 0,
+  idx100.indexOf('js/sim.js?v=20270101-p5-v44') >= 0,
   'glycol slider capped at the correlation-safe 57 vol%; temp slider -50..100; A6/A23/A14/A27 + F16 drift corrected; sim tag p5-v6 (QA12) (P25-10)');
 
 var regS100 = reg58();
@@ -6791,7 +6794,7 @@ var smoke102 = fs70.readFileSync(__dirname + '/smoke-wasm.mjs', 'utf8');
 var research102 = fs70.readFileSync(__dirname + '/../Research.md', 'utf8');
 var idx102 = fs70.readFileSync(__dirname + '/../index.html', 'utf8');
 ok(appSrc102.indexOf("fmtTrimVal(toDisplayValue(10, 'mm'))") >= 0 &&
-  idx102.indexOf('js/app.js?v=20270101-p5-v31') >= 0,
+  idx102.indexOf('js/app.js?v=20270101-p5-v44') >= 0,
   'route-length default display uses the 3dp trim (no unrounded 0.393701 in/unit); app tag p5-v9 (QA13-01) (P27-01)');
 ok(smoke102.indexOf("await import('../js/coolprop.js')") >= 0 &&
   smoke102.indexOf('MODULE_TYPELESS_PACKAGE_JSON') >= 0 &&
@@ -7914,6 +7917,871 @@ ok(remapSeg131.indexOf('prevSigsC3[simScopeC2] !== newSigsC3[simScopeC2]') >= 0 
   pickerSeg131.indexOf("else if (scopeOccupantChangedC3 && simScopeC2 !== 'global') loadScopeWidgetsC3();") >= 0 &&
   pickerSeg131.indexOf('scopeOccupantChangedC3 = false;') >= 0,
   'remap flags scoped-circuit occupant changes; picker repaints scoped widgets on same-index shift (and clears the flag) (QA42) (P56-01)');
+
+
+/* §132 Nodal branch-end tee K (QA43, 2027-01-01): computeNetwork now
+ * charges single-port tee K (F17) at every branch end whose endpoint
+ * element is a tee (standard per-leg fitting loss), with reporting
+ * summing the applied end charges per tee. Independent Python nodal
+ * golden (Haaland friction, analytic pump parabola 43.75(1-Q^2/2000),
+ * CH 20Q^2 / HX 300Q^2 component quadratics, K=0.5 run-port ends):
+ * Qtot=38.3897, q_chiller=27.6203, q_hx=10.7694, Hb=38530 Pa.
+ * Legacy pattern solvers keep the F17 trunk-end exemption (unstated
+ * single-circuit results bit-identical); NET theta diverges from
+ * legacy theta (39.0703) by this documented convention. */
+var thetaItems132 = [
+  tEdge('t1', 'el11', 'out', 'el1', 'suction', 5), tEdge('t2', 'el1', 'discharge', 'el10', 'in', 5),
+  tEdge('b1a', 'el10', 'out', 'el2', 'in', 2.5), tEdge('b1b', 'el2', 'out', 'el11', 'in', 2.5),
+  tEdge('b2a', 'el10', 'out', 'el3', 'in', 2.5), tEdge('b2b', 'el3', 'out', 'el11', 'in', 2.5) ];
+var thetaEls132 = [
+  { uid: 'el1', symbolId: 'centrifugal-pump', tag: 'P1' },
+  { uid: 'el2', symbolId: 'chiller', tag: 'CH' },
+  { uid: 'el3', symbolId: 'heat-exchanger', tag: 'HX' },
+  { uid: 'el10', symbolId: 'tee', tag: 'J1' }, { uid: 'el11', symbolId: 'tee', tag: 'J2' } ];
+var thetaNet132 = SIM.computeNetwork(thetaItems132, thetaEls132, Object.assign({}, topoBase, { solveOperatingPoint: true }));
+function q132(id) { var r = thetaNet132.pipe.results.filter(function (x) { return x.id === id; })[0]; return r ? r.flowM3h : NaN; }
+function comp132(uid) { return thetaNet132.components.filter(function (c) { return (c.uid || c.id) === uid; })[0] || {}; }
+var hb132 = thetaNet132.heads.el10 - thetaNet132.heads.el11;
+ok(thetaNet132.ok && near97(thetaNet132.operatingPoint.flowM3h, 38.3897) &&
+  near97(q132('b1a'), 27.6203) && near97(q132('b2a'), 10.7694) && near97(hb132, 38530),
+  'computeNetwork theta matches the independent all-ends tee-K golden ±0.5% (Qtot, branch split, junction head) (QA43) (P57-01)');
+var tot132 = thetaNet132.totals;
+ok(comp132('el10').junctionEndLosses === 3 && comp132('el11').junctionEndLosses === 3 &&
+  comp132('el10').pressureDropPa > 10000 && near97(comp132('el10').pressureDropPa, 11750.46) &&
+  Math.abs((tot132.pipeDpPa + tot132.componentDpPa) - Math.abs(tot132.pumpRisePa) - hb132) < 1.0,
+  'tee reporting sums the law-applied end charges per tee (3 ends each); headline totals reconcile exactly: Σ(pipe+comp) = pump rise + junction head (QA43) (P57-02)');
+var thetaLeg132 = SIM.computeSystem(thetaItems132, thetaEls132, Object.assign({}, topoBase, { solveOperatingPoint: true }));
+var thetaOvr132 = SIM.computeSystem(thetaItems132, thetaEls132, Object.assign({}, topoBase, { solveOperatingPoint: true, circuits: { 0: { temperatureC: 20 } } }));
+ok(thetaLeg132.ok && Math.abs(thetaLeg132.operatingPoint.flowM3h - 39.0703) < 0.02 &&
+  thetaOvr132.ok && near97(thetaOvr132.operatingPoint.flowM3h, 38.3897),
+  'legacy theta (unstated) keeps the F17 trunk-exemption golden 39.0703 bit-identical; applicable-override theta routes nodally under the all-ends convention (QA43) (P57-03)');
+/* §133 Solver-refusal honesty, pump-less ring routing, blocking
+ * completeness (QA45, 2027-01-01 — risks #3/#4/#5):
+ * #4 nodal law charges non-tee junction-end equipment per incident
+ * branch (QA43 convention generalized); unstated pump-less closed
+ * rings route nodally (injection-pair split) instead of legacy
+ * uniform circulation. Independent Python golden (Haaland pipes,
+ * verified component quadratics CH 20Q²/HX 300Q²/gate K): split
+ * 12.2925/12.7075 at 25 m³/h, pipeDp 10143.4, compDp 100254.0.
+ * #3/#5 app leads are execution-locked in tests/browser-dom.mjs;
+ * here the engine-side structured signals (operatingPoint.reason,
+ * blockingIssues on BOTH ok return paths) are locked. */
+var ringItems133 = [
+  tEdge('e1', 'CH1', 'out', 'B1', 'in', 5), tEdge('e2', 'B1', 'out', 'HX1', 'in', 5),
+  tEdge('e3', 'HX1', 'out', 'CH1', 'in', 5) ];
+var ringEls133 = [
+  { uid: 'CH1', symbolId: 'chiller', tag: 'CH1' }, { uid: 'B1', symbolId: 'gate-valve', tag: 'B1' },
+  { uid: 'HX1', symbolId: 'heat-exchanger', tag: 'HX1' } ];
+function flowById133(res, id) {
+  var f = null;
+  (res.pipe.results || []).forEach(function (r) { if (r.id === id) f = r.flowM3h; });
+  return f;
+}
+function compByUid133(res, uid) {
+  var f = null;
+  (res.components || []).forEach(function (c) { if (c.uid === uid) f = c; });
+  return f;
+}
+var ringNet133 = SIM.computeNetwork(ringItems133, ringEls133,
+  Object.assign({}, topoBase, { flowM3h: 25 })); /* QA46: golden reverted to pipes+B1 only (see P58-01) */
+var ringSys133 = SIM.computeSystem(ringItems133, ringEls133,
+  Object.assign({}, topoBase, { flowM3h: 25 }));
+var ringSysSolve133 = SIM.computeSystem(ringItems133, ringEls133,
+  Object.assign({}, topoBase, { flowM3h: 25, solveOperatingPoint: true }));
+ok(ringNet133.ok && near97(flowById133(ringNet133, 'e1'), 10.1349) && near97(flowById133(ringNet133, 'e3'), 14.8651) &&
+  Math.abs(flowById133(ringNet133, 'e1') - flowById133(ringNet133, 'e2')) < 1e-6 &&
+  near97(ringNet133.totals.pipeDpPa, 9346.08) && near97(ringNet133.totals.componentDpPa, 153.91),
+  'pump-less ring split matches the independent pipes+B1 golden (10.1349 via B1 / 14.8651 direct at 25 m³/h) — QA46 reverts QA45 per-leg equipment charging, which mis-scaled 2-port whole-device drops (Ultra QA HIGH-1) (P58-01)');
+ok(compByUid133(ringNet133, 'CH1') && compByUid133(ringNet133, 'CH1').skipped &&
+  /not modelled at a network junction/.test(compByUid133(ringNet133, 'CH1').skipReason || '') &&
+  compByUid133(ringNet133, 'HX1') && compByUid133(ringNet133, 'HX1').skipped &&
+  !compByUid133(ringNet133, 'B1').skipped && near97(compByUid133(ringNet133, 'B1').pressureDropPa, 153.91) &&
+  (ringNet133.warnings || []).some(function (w) { return /^CH1 \(chiller\): junction element/.test(w); }) &&
+  (ringNet133.warnings || []).some(function (w) { return /^HX1 \(heat-exchanger\): junction element/.test(w); }),
+  'junction-end equipment is excluded from branch laws/totals WITH named warnings (C1b deferral) — never silently dropped, never per-leg mis-scaled (QA46 HIGH-1) (P58-02)');
+ok(ringSys133.ok && ringSys133.circuitSummaries && ringSys133.circuitSummaries[0].boundary === 'stated-flow' &&
+  Math.abs(flowById133(ringSys133, 'e1') - flowById133(ringNet133, 'e1')) < 1e-9 &&
+  Math.abs(flowById133(ringSys133, 'e3') - flowById133(ringNet133, 'e3')) < 1e-9 &&
+  (ringSys133.warnings || []).some(function (w) { return /injected at CH1 and extracted at HX1/.test(w); }) &&
+  ringSysSolve133.ok && ringSysSolve133.operatingPoint && ringSysSolve133.operatingPoint.solved === false &&
+  /no pump in the network/.test(ringSysSolve133.operatingPoint.reason || '') &&
+  Math.abs(flowById133(ringSysSolve133, 'e1') - flowById133(ringNet133, 'e1')) < 1e-9,
+  'unstated pump-less closed ring routes nodally in SYS (manual + solve): same injection-pair split as NET with the named-boundary warning, never silent uniform circulation (QA45 #4) (P58-03)');
+var chainItems133 = [tEdge('o1', 'A', 'out', 'B', 'in', 10), tEdge('o2', 'B', 'out', 'C', 'in', 10)];
+var chainEls133 = [{ uid: 'A', symbolId: 'chiller' }, { uid: 'B', symbolId: 'heat-exchanger' }, { uid: 'C', symbolId: 'wye-strainer' }];
+var chainLeg133 = SIM.computeSystem(chainItems133, chainEls133, Object.assign({}, topoBase, { flowM3h: 10 }));
+var chainNet133 = SIM.computeNetwork(chainItems133, chainEls133, Object.assign({}, topoBase, { flowM3h: 10 }));
+ok(chainLeg133.ok && chainNet133.ok && chainNet133.totals.componentDpPa === 30000 &&
+  compByUid133(chainNet133, 'A').skipped && compByUid133(chainNet133, 'C').skipped &&
+  !compByUid133(chainNet133, 'B').skipped &&
+  (chainNet133.warnings || []).some(function (w) { return /^A \(chiller\): junction element/.test(w); }) &&
+  (chainNet133.warnings || []).some(function (w) { return /^C \(strainer\): junction element/.test(w); }) &&
+  chainLeg133.totals.componentDpPa > chainNet133.totals.componentDpPa &&
+  Math.abs(flowById133(chainNet133, 'o1') - 10) < 1e-9,
+  'nodal open chain: interior B charged; endpoint A/C excluded WITH named warnings (legacy includes them — the delta is explicit, not silent) (QA46) (P58-04)');
+var plantItems133 = [
+  tEdge('c1', 'elP', 'discharge', 'elC', 'in', 10), tEdge('c2', 'elC', 'out', 'elF', 'in', 10) ];
+var plantEls133 = [
+  { uid: 'elP', symbolId: 'centrifugal-pump' }, { uid: 'elC', symbolId: 'chiller' },
+  { uid: 'elF', symbolId: 'fan-coil-unit' } ];
+var plantLeg133 = SIM.computeSystem(plantItems133, plantEls133, topoBase);
+var plantNet133 = SIM.computeSystem(plantItems133, plantEls133,
+  Object.assign({}, topoBase, { circuits: { 0: { temperatureC: 20 } } }));
+ok(plantLeg133.ok && plantLeg133.blockingIssues && plantLeg133.blockingIssues.length === 1 &&
+  plantLeg133.blockingIssues[0].level === 'error' && /no cooling tower/i.test(plantLeg133.blockingIssues[0].text) &&
+  plantNet133.ok && plantNet133.blockingIssues && plantNet133.blockingIssues.length === 1 &&
+  /no cooling tower/i.test(plantNet133.blockingIssues[0].text),
+  'blockingIssues (error-level completeness subset) rides BOTH ok return paths — legacy and nodal — so a missing tower can never hide inside ok:true (QA45 #5) (P58-05)');
+var appSrc133 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(appSrc133.indexOf("solveRequested45 && system.operatingPoint && !system.operatingPoint.solved") >= 0 &&
+  appSrc133.indexOf("Operating point NOT solved: ") >= 0 &&
+  appSrc133.indexOf("figures below are the manual stated-flow evaluation, not a solution") >= 0 &&
+  appSrc133.indexOf("if (lead45) text = lead45 + text;") >= 0 &&
+  appSrc133.indexOf("System incomplete (blocking): ") >= 0 &&
+  appSrc133.indexOf("Hydraulics below are provisional. ") >= 0,
+  'app leads the readout with solve-refusal and blocking-completeness notices — refused/blocked figures never headline as valid (QA45 #3/#5) (P58-06)');
+
+/* §134 Head-walk per-leg drops + junction-end reporting shape
+ * (QA46, Ultra QA on QA45): elemDrop keyed by uid overwrote a
+ * self-cycle tee's departure leg with its arrival leg (sumElem
+ * double-summed the survivor; PD jumps and interior heads
+ * inherited the error), and interior heads on non-cycle branches
+ * omitted the upstream junction-end leg entirely. Independent
+ * expectations below use CALC pipe drops (reported per-pipe) plus
+ * tee leg K·ρv²/2 at incident-edge velocities. */
+function tEdge134(id, a, pa, b, pb, lenM, dn) {
+  return { id: id, sizeDN: dn || 'DN50', floating: false, fromEl: a, fromPort: pa, toEl: b, toPort: pb,
+    points: [{ x: 0, y: 0 }, { x: lenM * 100, y: 0 }] };
+}
+var b1a134 = (thetaNet132.pipe.results || []).filter(function (r) { return r.id === 'b1a'; })[0];
+var el2134 = compByUid133(thetaNet132, 'el2');
+var teeLeg134 = 0.5 * 998.2 * b1a134.velocityMps * b1a134.velocityMps / 2; /* el10 'out' run port, K=0.5 */
+ok(thetaNet132.ok && thetaNet132.heads && el2134 && !el2134.skipped &&
+  Math.abs((thetaNet132.heads.el2 - thetaNet132.heads.el10) + (teeLeg134 + b1a134.pressureDropPa + el2134.pressureDropPa)) < 1.0,
+  'theta interior head includes the upstream tee departure leg: H(el2)-H(el10) = -(tee run leg + b1a pipe + chiller) (QA46 HIGH-2b) (P59-01)');
+var scItems134 = [
+  tEdge134('l1', 'J1', 'branch', 'P2', 'suction', 5, 'DN50'),
+  tEdge134('l2', 'P2', 'discharge', 'J1', 'in', 5, 'DN100'),
+  tEdge134('l3', 'J1', 'out', 'A', 'in', 5, 'DN50'),
+  tEdge134('l4', 'A', 'out', 'B', 'in', 5, 'DN50'),
+  tEdge134('l5', 'B', 'out', 'J1', 'branch', 5, 'DN50') ];
+function scExpect134(res) {
+  var byId = {};
+  (res.pipe.results || []).forEach(function (r) { byId[r.id] = r; });
+  var q = Math.abs(byId.l1.flowM3h);
+  var p1 = CALC.pipePressureDrop({ flowM3h: q, diameterMm: 50, lengthM: 5, roughnessMm: 0.045,
+    density: 998.2, dynamicViscosity: 0.001002, minorK: 0 });
+  var depLeg = 1.5 * 998.2 * byId.l1.velocityMps * byId.l1.velocityMps / 2; /* J1 'branch' port on l1 */
+  var arrLeg = 0.5 * 998.2 * byId.l2.velocityMps * byId.l2.velocityMps / 2; /* J1 'in' run port on l2 */
+  var loopLoss = p1.pressureDropPa + byId.l2.pressureDropPa + depLeg + arrLeg;
+  return { q: q, p1: p1.pressureDropPa, depLeg: depLeg, arrLeg: arrLeg, loopLoss: loopLoss,
+    p2pipe: byId.l2.pressureDropPa };
+}
+var scEls134 = [{ uid: 'J1', symbolId: 'tee' },
+  { uid: 'P2', symbolId: 'centrifugal-pump' },
+  { uid: 'A', symbolId: 'chiller' }, { uid: 'B', symbolId: 'heat-exchanger' }];
+var scCent134 = SIM.computeNetwork(scItems134, scEls134, Object.assign({}, topoBase, { flowM3h: 10 }));
+var scExpC134 = scExpect134(scCent134);
+ok(scCent134.ok && Math.abs(scCent134.heads.P2 - (scExpC134.p2pipe + scExpC134.arrLeg)) < 1.0,
+  'self-cycle branch (centrifugal): interior head walks BOTH tee legs per-leg — H(P2)=l2 pipe + arrival leg, no uid-overwrite (QA46 HIGH-2a) (P59-02)');
+var scPdEls134 = [{ uid: 'J1', symbolId: 'tee' },
+  { uid: 'P2', symbolId: 'centrifugal-pump', engType: 'pump-pd',
+    eng: { ratedFlowM3h: 10, ratedPressureRiseKpa: 500, efficiency: 0.8 } },
+  { uid: 'A', symbolId: 'chiller' }, { uid: 'B', symbolId: 'heat-exchanger' }];
+var scPd134 = SIM.computeNetwork(scItems134, scPdEls134, Object.assign({}, topoBase, { flowM3h: 10 }));
+var scExpP134 = scExpect134(scPd134);
+var pdRise134 = -((scPd134.heads.J1 - scExpP134.depLeg - scExpP134.p1) - scPd134.heads.P2);
+ok(scPd134.ok && Math.abs(scPd134.heads.P2 - (scExpP134.p2pipe + scExpP134.arrLeg)) < 1.0 &&
+  Math.abs(pdRise134 - scExpP134.loopLoss) < 1.0,
+  'self-cycle branch (PD): per-record sumElem — implied PD rise equals the full loop loss (both tee legs + pipes), not the double-summed survivor leg (QA46 HIGH-2a) (P59-03)');
+var tee132_134 = comp132('el10');
+ok(tee132_134.flowM3h === null && tee132_134.velocityMps === null &&
+  Array.isArray(tee132_134.junctionEndFlowsM3h) && tee132_134.junctionEndFlowsM3h.length === 3 &&
+  tee132_134.junctionEndFlowsM3h.every(function (v) { return Number.isFinite(v) && v > 0; }) &&
+  Array.isArray(tee132_134.junctionEndVelocitiesMps) && tee132_134.junctionEndVelocitiesMps.length === 3 &&
+  tee132_134.junctionEndVelocitiesMps.every(function (v) { return Number.isFinite(v) && v > 0; }),
+  'summed junction-end reporting nulls scalar flow/velocity (no arbitrary single leg beside a multi-leg Δp); per-leg arrays carry the values (QA46 LOW) (P59-04)');
+var appSrc134 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(appSrc134.indexOf("system.totals.netPa == null ? ' · net — (no single-loop balance)'") >= 0 &&
+  appSrc134.indexOf("blockingTexts46.indexOf(w) < 0 && w !== fbWarn45") >= 0,
+  'app: null net renders as an em-dash (never net 0.0 kPa); lead-carried texts are filtered from the tail append (no duplication) (QA46 MEDIUM/LOW) (P59-05)');
+
+/* §135 Points-curve domain, common-flow operating point, canonical
+ * heads, ring-at-zero gate (QA47, Ultra QA round 3 on QA46):
+ * HIGH-1 netSolveBranchFlow anchored at Q=0 aborted branches whose
+ * depicted pump curve starts at minQ>0; HIGH-2 null scalar Q/H
+ * rendered as 0.00 in the app and series pumps left the network
+ * operating flow null; MEDIUM interior heads flipped
+ * suction/discharge with traversal sign; LOW redundant nodal
+ * attempt for pump-less rings at stated flow 0. */
+var pts135 = [{ qM3h: 10, hM: 25 }, { qM3h: 30, hM: 20 }, { qM3h: 50, hM: 10 }];
+var thEls135 = [
+  { uid: 'el1', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: pts135 } },
+  { uid: 'el2', symbolId: 'chiller' }, { uid: 'el3', symbolId: 'heat-exchanger' },
+  { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' } ];
+var thPtsLeg135 = SIM.computeSystem(thetaItems132, thEls135, Object.assign({}, topoBase, { solveOperatingPoint: true }));
+var thPtsNet135 = SIM.computeNetwork(thetaItems132, thEls135, Object.assign({}, topoBase, { solveOperatingPoint: true }));
+var thPtsSys135 = SIM.computeSystem(thetaItems132, thEls135,
+  Object.assign({}, topoBase, { solveOperatingPoint: true, circuits: { 0: { temperatureC: 20 } } }));
+var trunk135 = null;
+(thPtsNet135.pipe ? thPtsNet135.pipe.results : []).forEach(function (r) { if (r.id === 't2') trunk135 = r.flowM3h; });
+ok(thPtsLeg135.ok && thPtsLeg135.operatingPoint && thPtsLeg135.operatingPoint.solved &&
+  thPtsNet135.ok && thPtsNet135.operatingPoint && thPtsNet135.operatingPoint.solved &&
+  trunk135 != null && Math.abs(trunk135 / thPtsLeg135.operatingPoint.flowM3h - 1) < 0.05 &&
+  thPtsSys135.ok && thPtsSys135.operatingPoint && thPtsSys135.operatingPoint.solved,
+  'depicted pump curve starting at minQ=10 solves nodally (NET + SYS-circuits), trunk flow within the documented all-ends divergence of legacy — no g(0) abort (QA47 HIGH-1) (P60-01)');
+var sItems135 = [
+  tEdge('c1', 'el1', 'discharge', 'el2', 'suction', 10), tEdge('c2', 'el2', 'discharge', 'el3', 'in', 5),
+  tEdge('c3', 'el3', 'out', 'el4', 'in', 5), tEdge('c4', 'el4', 'out', 'el1', 'suction', 5) ];
+var sEls135 = [
+  { uid: 'el1', symbolId: 'centrifugal-pump' }, { uid: 'el2', symbolId: 'centrifugal-pump' },
+  { uid: 'el3', symbolId: 'chiller' }, { uid: 'el4', symbolId: 'wye-strainer' } ];
+var sLeg135 = SIM.computeSystem(sItems135, sEls135, Object.assign({}, topoBase, { flowM3h: 5, solveOperatingPoint: true }));
+var sNet135 = SIM.computeNetwork(sItems135, sEls135,
+  Object.assign({}, topoBase, { flowM3h: 5, circuits: { 0: { temperatureC: 20 } } }));
+ok(sNet135.ok && sNet135.operatingPoint && sNet135.operatingPoint.flowM3h != null &&
+  Math.abs(sNet135.operatingPoint.flowM3h - sLeg135.operatingPoint.flowM3h) < 1e-6 &&
+  sNet135.circuitSummaries[0].flowM3h === sNet135.operatingPoint.flowM3h &&
+  sNet135.pipe.flowM3h === sNet135.operatingPoint.flowM3h &&
+  sNet135.operatingPoint.headM != null &&
+  Math.abs(sNet135.operatingPoint.headM - sLeg135.operatingPoint.headM) < 1e-6,
+  'single-circuit series pumps routed nodally: common pump flow is the scalar operating flow in operatingPoint, circuit summary and headline (matches legacy to 1e-6) (QA47 HIGH-2 related) (P60-02)');
+var twoNet135 = SIM.computeNetwork(
+  sItems135.concat(sItems135.map(function (it) {
+    return Object.assign({}, it, { id: it.id + 'b', fromEl: it.fromEl + 'b', toEl: it.toEl + 'b' });
+  })),
+  sEls135.concat(sEls135.map(function (el) { return { uid: el.uid + 'b', symbolId: el.symbolId }; })),
+  Object.assign({}, topoBase, { flowM3h: 5 }));
+ok(twoNet135.ok && twoNet135.operatingPoint && twoNet135.operatingPoint.solved &&
+  twoNet135.operatingPoint.flowM3h === null && twoNet135.operatingPoint.headM === null &&
+  twoNet135.circuitSummaries.length === 2 &&
+  twoNet135.circuitSummaries.every(function (cs) { return cs.flowM3h != null && cs.pumps.length === 2; }),
+  'multi-circuit nodal solve: scalar Q/H stay null (no single operating point across loops) while per-circuit common flows are populated (QA47 HIGH-2) (P60-03)');
+var t2_135 = (thetaNet132.pipe.results || []).filter(function (r) { return r.id === 't2'; })[0];
+var arrLeg135 = 0.5 * 998.2 * t2_135.velocityMps * t2_135.velocityMps / 2; /* el10 'in' run port on t2 */
+ok(thetaNet132.heads && Math.abs((thetaNet132.heads.el1 - t2_135.pressureDropPa - arrLeg135) - thetaNet132.heads.el10) < 1.0 &&
+  thetaNet132.heads.el1 > thetaNet132.heads.el11,
+  'interior pump head is canonical downstream (discharge-face) head regardless of traversal orientation: H(el1) - t2 pipe - arrival leg = H(el10) (QA47 MEDIUM) (P60-04)');
+var ring135 = SIM.computeSystem(
+  [tEdge('r1', 'A', 'out', 'B', 'in', 5), tEdge('r2', 'B', 'out', 'A', 'in', 5)],
+  [{ uid: 'A', symbolId: 'chiller' }, { uid: 'B', symbolId: 'heat-exchanger' }],
+  Object.assign({}, topoBase, { flowM3h: 0, solveOperatingPoint: true }));
+ok(ring135.ok === false && /positive volumetric flow/.test(ring135.error || '') &&
+  !(ring135.warnings || []).some(function (w) { return /closed-ring nodal/.test(w); }),
+  'pump-less ring at stated flow 0 (solve): zero-flow refusal directly, no redundant nodal attempt/fallback warning (QA47 LOW) (P60-05)');
+var appSrc135 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(appSrc135.indexOf("'solved network operating point'") >= 0 &&
+  appSrc135.indexOf("op.topology === 'network' ? 'nodal network'") >= 0 &&
+  appSrc135.indexOf("op.flowM3h != null ? ('Q'") >= 0 &&
+  appSrc135.indexOf("'pump flows '") >= 0 &&
+  appSrc135.indexOf("op.headM != null ? ' · H(eq)='") >= 0 &&
+  appSrc135.indexOf("op.topology === 'network' ? 'solved network operating point'") >= 0,
+  'app: network solves labelled as such; null Q/H render per-pump flows / omitted H — never Q=0.00 · H(eq)=0.0, never a series mislabel (QA47 HIGH-2) (P60-06)');
+/* §136 Depicted-curve domains at every network entry point, multi-start
+ * Newton, pure-ring datum face, headline scalar omission (QA48, Ultra QA
+ * round 4 on QA47): HIGH depicted ('points') branches failed nodally
+ * whenever dH=0 sat outside the evaluable head range (warm-start walks
+ * substituted dh=0 on invalid laws; Newton fell into shutoff-boundary
+ * basins where pump-branch flows vanish and steps explode); MEDIUM the
+ * pure-ring datum element stored its suction face at the pinned 0 Pa
+ * while every other element stores its downstream face; LOW the
+ * multi-loop headline led with the unused manual slider flow. */
+function q136(res, id) { var r = (res.pipe ? res.pipe.results : []).filter(function (x) { return x.id === id; })[0]; return r ? r.flowM3h : NaN; }
+function dp136(res, id) { var r = (res.pipe ? res.pipe.results : []).filter(function (x) { return x.id === id; })[0]; return r ? r.pressureDropPa : NaN; }
+var aEls136 = [
+  { uid: 'el1', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: pts135 } },
+  { uid: 'el2', symbolId: 'chiller' }, { uid: 'el3', symbolId: 'heat-exchanger' },
+  { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' } ];
+var aItems136 = [
+  tEdge12('t1', 'el11', 'out', 'el1', 'suction', 2.5, 'DN50'), tEdge12('t2', 'el1', 'discharge', 'el10', 'in', 2.5, 'DN50'),
+  tEdge12('b1a', 'el10', 'out', 'el2', 'in', 2.5, 'DN50'), tEdge12('b1b', 'el2', 'out', 'el11', 'in', 2.5, 'DN50'),
+  tEdge12('b2a', 'el10', 'out', 'el3', 'in', 2.5, 'DN50'), tEdge12('b2b', 'el3', 'out', 'el11', 'in', 2.5, 'DN50') ];
+var aLeg136 = SIM.computeSystem(aItems136, aEls136, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var aNet136 = SIM.computeNetwork(aItems136, aEls136, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var aSys136 = SIM.computeSystem(aItems136, aEls136,
+  Object.assign({}, topoBase12, { solveOperatingPoint: true, circuits: { 0: { temperatureC: 20 } } }));
+ok(aLeg136.ok && aLeg136.operatingPoint && aLeg136.operatingPoint.solved &&
+  Math.abs(aLeg136.operatingPoint.flowM3h - 48.1803) < 0.5 &&
+  aNet136.ok && aNet136.operatingPoint && aNet136.operatingPoint.solved &&
+  q136(aNet136, 't2') > 40 && q136(aNet136, 't2') < 55 &&
+  aSys136.ok && aSys136.operatingPoint && aSys136.operatingPoint.solved,
+  'theta branch depicted pump on short pipes (loss(maxQ) < H(maxQ): dH=0 outside the evaluable range) solves nodally NET + SYS-circuits near legacy 48.18 — no unevaluable-law abort (QA48 HIGH) (P61-01)');
+var bEls136 = [
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 15, hM: 22 }, { qM3h: 45, hM: 12 }] } },
+  { uid: 'P2', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 5, hM: 22 }, { qM3h: 35, hM: 12 }] } },
+  { uid: 'HX2', symbolId: 'heat-exchanger' },
+  { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' } ];
+var bItems136 = [
+  tEdge12('t1', 'el10', 'out', 'HX2', 'in', 12.5, 'DN50'), tEdge12('t2', 'HX2', 'out', 'el11', 'in', 12.5, 'DN50'),
+  tEdge12('p1a', 'el11', 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('p1b', 'P1', 'discharge', 'el10', 'in', 2.5, 'DN50'),
+  tEdge12('p2a', 'el11', 'out', 'P2', 'suction', 2.5, 'DN50'), tEdge12('p2b', 'P2', 'discharge', 'el10', 'in', 2.5, 'DN50') ];
+var bNet136 = SIM.computeNetwork(bItems136, bEls136, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(bNet136.ok && Math.abs(q136(bNet136, 'p1a') - 15.31) < 0.5 && Math.abs(q136(bNet136, 'p2a') - 7.05) < 0.5 &&
+  Math.abs(q136(bNet136, 't1') - (q136(bNet136, 'p1a') + q136(bNet136, 'p2a'))) < 0.01,
+  'two parallel depicted pumps + HX trunk solve nodally inside both depicted ranges, KCL-exact (QA48 HIGH) (P61-02)');
+var fItems136 = [
+  tEdge12('b1a', 'el10', 'out', 'P1', 'suction', 5, 'DN50'), tEdge12('b1b', 'P1', 'discharge', 'el11', 'in', 5, 'DN50'),
+  tEdge12('b2a', 'el10', 'out', 'P2', 'suction', 5, 'DN50'), tEdge12('b2b', 'P2', 'discharge', 'el11', 'in', 5, 'DN50'),
+  tEdge12('h1', 'el10', 'out', 'HX2', 'in', 5, 'DN50'), tEdge12('h2', 'HX2', 'out', 'el11', 'in', 5, 'DN50') ];
+var fNet136 = SIM.computeNetwork(fItems136, bEls136, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(fNet136.ok && Math.abs(q136(fNet136, 'b1a') - 15.5773) < 0.25 && Math.abs(q136(fNet136, 'b2a') - 8.3193) < 0.25 &&
+  Math.abs(q136(fNet136, 'h1') - (q136(fNet136, 'b1a') + q136(fNet136, 'b2a'))) < 0.01,
+  'three-branch depicted network (P1/P2/HX between two tees) solves nodally, KCL-exact (QA48 HIGH) (P61-03)');
+var gEls136 = [
+  { uid: 'el1', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 10, hM: 20 }, { qM3h: 50, hM: 10 }] } },
+  { uid: 'el1b', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 0, hM: 15 }, { qM3h: 30, hM: 8 }] } },
+  { uid: 'el2', symbolId: 'chiller' }, { uid: 'el3', symbolId: 'heat-exchanger' },
+  { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' } ];
+var gItems136 = [
+  tEdge12('t1', 'el11', 'out', 'el1', 'suction', 2.5, 'DN50'), tEdge12('t1b', 'el1', 'discharge', 'el1b', 'suction', 2.5, 'DN50'),
+  tEdge12('t2', 'el1b', 'discharge', 'el10', 'in', 2.5, 'DN50'),
+  tEdge12('b1a', 'el10', 'out', 'el2', 'in', 25, 'DN25'), tEdge12('b1b', 'el2', 'out', 'el11', 'in', 25, 'DN25'),
+  tEdge12('b2a', 'el10', 'out', 'el3', 'in', 25, 'DN25'), tEdge12('b2b', 'el3', 'out', 'el11', 'in', 25, 'DN25') ];
+var gLeg136 = SIM.computeSystem(gItems136, gEls136, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var gNet136 = SIM.computeNetwork(gItems136, gEls136, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(gLeg136.ok && gLeg136.operatingPoint && gLeg136.operatingPoint.solved &&
+  gNet136.ok && gNet136.operatingPoint && Math.abs(gNet136.operatingPoint.flowM3h - 12.1574) < 0.25 &&
+  Math.abs(gNet136.operatingPoint.flowM3h / gLeg136.operatingPoint.flowM3h - 1) < 0.01,
+  'two series depicted pumps in theta trunk (branch domain = intersection [10,30]) solve nodally within 1% of legacy (QA48 HIGH) (P61-04)');
+var eEls136 = [
+  { uid: 'el1', symbolId: 'centrifugal-pump', eng: { ratedFlowM3h: 25, ratedHeadM: 16 } },
+  { uid: 'el2', symbolId: 'centrifugal-pump', eng: { ratedFlowM3h: 25, ratedHeadM: 16 } },
+  { uid: 'el4', symbolId: 'heat-exchanger' },
+  { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' } ];
+var eItems136 = [
+  tEdge12('b1a', 'el10', 'out', 'el1', 'suction', 2.5, 'DN50'), tEdge12('b1b', 'el1', 'discharge', 'el11', 'in', 2.5, 'DN50'),
+  tEdge12('b2a', 'el10', 'out', 'el2', 'suction', 2.5, 'DN50'), tEdge12('b2b', 'el2', 'discharge', 'el11', 'in', 2.5, 'DN50'),
+  tEdge12('t1', 'el11', 'out', 'el4', 'in', 5, 'DN50'), tEdge12('t2', 'el4', 'out', 'el10', 'in', 5, 'DN50') ];
+var eNet136 = SIM.computeNetwork(eItems136, eEls136, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(eNet136.ok && Math.abs(q136(eNet136, 'b1a') - q136(eNet136, 'b2a')) < 1e-6 &&
+  Math.abs(q136(eNet136, 't1') - 2 * q136(eNet136, 'b1a')) < 0.01 &&
+  q136(eNet136, 'b1a') > 10 && q136(eNet136, 'b1a') < 13,
+  'classic parallel parametric pumps + HX trunk: Newton no longer diverges into the shutoff-boundary basin (identical pumps share flow symmetrically) (QA48 HIGH) (P61-05)');
+var infItems136 = [
+  tEdge12('t1', 'el10', 'out', 'HX2', 'in', 25, 'DN25'), tEdge12('t2', 'HX2', 'out', 'el11', 'in', 25, 'DN25'),
+  tEdge12('p1a', 'el11', 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('p1b', 'P1', 'discharge', 'el10', 'in', 2.5, 'DN50'),
+  tEdge12('p2a', 'el11', 'out', 'P2', 'suction', 2.5, 'DN50'), tEdge12('p2b', 'P2', 'discharge', 'el10', 'in', 2.5, 'DN50') ];
+var infNet136 = SIM.computeNetwork(infItems136, bEls136, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(infNet136.ok === false && !/no head at/.test(infNet136.error || ''),
+  'genuinely infeasible depicted network (no root inside the curve ranges) refuses honestly — did-not-converge, never the false no-head-at-zero diagnosis (QA48 HIGH) (P61-06)');
+var ringEls136 = [
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: { curveSource: 'parametric', ratedFlowM3h: 25, ratedHeadM: 16 } },
+  { uid: 'CH1', symbolId: 'chiller' } ];
+var ringItems136 = [
+  tEdge12('e1', 'P1', 'discharge', 'CH1', 'in', 5, 'DN50'), tEdge12('e2', 'CH1', 'out', 'P1', 'suction', 5, 'DN50') ];
+var ringNet136 = SIM.computeNetwork(ringItems136, ringEls136, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var ch1dp136 = 0;
+(ringNet136.components || []).forEach(function (c) { if ((c.uid || c.id) === 'CH1') ch1dp136 = c.dpPa != null ? c.dpPa : c.pressureDropPa; });
+ok(ringNet136.ok && ringNet136.heads && ringNet136.heads.P1 > 90000 &&
+  Math.abs((ringNet136.heads.P1 - dp136(ringNet136, 'e1') - ch1dp136) - ringNet136.heads.CH1) < 1.0 &&
+  Math.abs(ringNet136.heads.CH1 - dp136(ringNet136, 'e2')) < 1.0,
+  'pure-ring datum element stores its downstream (discharge) face like every other element: H(P1) - dp(e1) - dp(CH1) = H(CH1), H(CH1) - dp(e2) = datum 0 (QA48 MEDIUM) (P61-07)');
+var appSrc136 = fs70.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(appSrc136.indexOf('opNullScalar48') >= 0 &&
+  appSrc136.indexOf("(opNullScalar48 ? '' : dsp(result.flowM3h") >= 0,
+  'app: multi-circuit headline omits the scalar flow token when the solved operating point has null scalar Q (manual slider never presented as the solved flow) (QA48 LOW) (P61-08)');
+/* §137 Attempt-isolated Newton state + series-only scalar collapse
+ * (QA49, Ultra QA round 5 on QA48): HIGH-1 failed Newton attempts
+ * poisoned shared branch.lastQ (negative commits flipped
+ * netSolveBranchFlow root preference), making bisect48() lock onto
+ * the reverse-root discontinuity and fail solvable equal parallel
+ * depicted pumps (minQ 5/8/9/10 sweep); HIGH-2 opCommonFlow47
+ * collapsed equal PARALLEL pump flows into a scalar operating flow,
+ * reporting one branch flow as the system total (half the real
+ * flow). Fixes: snapshot/restore lastQ per attempt + pumpPref-
+ * consistent reset before bisect + residual-based bisection stop;
+ * scalar collapse only for same-branch (series) pumps, parallel
+ * totals are pump-flow sums with null scalar. */
+function parDepicted137(minQ) {
+  var els = [
+    { uid: 'P1', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: minQ, hM: 22 }, { qM3h: minQ + 30, hM: 12 }] } },
+    { uid: 'P2', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: minQ, hM: 22 }, { qM3h: minQ + 30, hM: 12 }] } },
+    { uid: 'HX2', symbolId: 'heat-exchanger' },
+    { uid: 'el10', symbolId: 'tee' }, { uid: 'el11', symbolId: 'tee' } ];
+  var items = [
+    tEdge12('t1', 'el10', 'out', 'HX2', 'in', 5, 'DN50'), tEdge12('t2', 'HX2', 'out', 'el11', 'in', 5, 'DN50'),
+    tEdge12('p1a', 'el11', 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('p1b', 'P1', 'discharge', 'el10', 'in', 2.5, 'DN50'),
+    tEdge12('p2a', 'el11', 'out', 'P2', 'suction', 2.5, 'DN50'), tEdge12('p2b', 'P2', 'discharge', 'el10', 'in', 2.5, 'DN50') ];
+  return { els: els, items: items };
+}
+var eq10_137 = parDepicted137(10);
+var eq10Net137 = SIM.computeNetwork(eq10_137.items, eq10_137.els, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var eq10Leg137 = SIM.computeSystem(eq10_137.items, eq10_137.els, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(eq10Net137.ok && eq10Leg137.ok && eq10Leg137.operatingPoint && eq10Leg137.operatingPoint.solved &&
+  Math.abs(q136(eq10Net137, 'p1a') - 12.0487) < 0.05 &&
+  Math.abs(q136(eq10Net137, 'p1a') - q136(eq10Net137, 'p2a')) < 1e-6 &&
+  Math.abs(q136(eq10Net137, 't1') - 2 * q136(eq10Net137, 'p1a')) < 0.01,
+  'identical parallel depicted pumps minQ=10 solve nodally symmetrically (failed-attempt lastQ poisoning + bisect discontinuity lock-on fixed) (QA49 HIGH-1) (P62-01)');
+var sweep137 = [5, 8, 9].map(function (mq) {
+  var fx = parDepicted137(mq);
+  return SIM.computeNetwork(fx.items, fx.els, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+});
+ok(sweep137.every(function (r) { return r.ok; }) &&
+  Math.abs(q136(sweep137[0], 'p1a') - 11.6091) < 0.05 &&
+  Math.abs(q136(sweep137[1], 'p1a') - 11.8747) < 0.05 &&
+  Math.abs(q136(sweep137[2], 'p1a') - 11.9620) < 0.05,
+  'equal parallel depicted minQ sweep {5,8,9} all solve nodally (audit failure band closed) (QA49 HIGH-1) (P62-02)');
+var eSys137 = SIM.computeSystem(eItems136, eEls136,
+  Object.assign({}, topoBase12, { solveOperatingPoint: true, circuits: { 0: { temperatureC: 20 } } }));
+ok(eNet136.ok && eNet136.operatingPoint.flowM3h === null &&
+  Math.abs(eNet136.operatingPoint.totalFlowM3h - 22.8430) < 0.01 &&
+  eNet136.circuitSummaries[0].flowM3h === null &&
+  Math.abs(eNet136.operatingPoint.pumpFlows.el1 - 11.4215) < 0.01 &&
+  Math.abs(eNet136.operatingPoint.pumpFlows.el2 - 11.4215) < 0.01 &&
+  eSys137.ok && eSys137.operatingPoint.flowM3h === null &&
+  Math.abs(eSys137.operatingPoint.totalFlowM3h - 22.8430) < 0.01,
+  'identical parallel parametric pumps: scalar flow null (never one branch flow as system total), totalFlowM3h = pump-flow sum — NET and SYS-circuits (QA49 HIGH-2) (P62-03)');
+ok(bNet136.ok && bNet136.operatingPoint.flowM3h === null &&
+  Math.abs(bNet136.operatingPoint.totalFlowM3h - (q136(bNet136, 'p1a') + q136(bNet136, 'p2a'))) < 0.01 &&
+  bNet136.circuitSummaries[0].flowM3h === null &&
+  sNet135.operatingPoint.flowM3h != null,
+  'unequal parallel depicted: null scalar + summed total; same-branch series pumps still collapse to the common scalar (QA49 HIGH-2 guard) (P62-04)');
+/* §138 Orientation-independent bisect seeding + clean-bank totals
+ * (QA50, Ultra QA round 6 on QA49): HIGH-1 the QA49 bisect reset
+ * (clampFlowToDomain48 of bq0) preserved bq0's sign, and leaf
+ * elimination can assign bq0 opposite pumpPref depending on
+ * spanning-tree/input ordering (t1->P->t2 orientation) — bisect
+ * still poisoned. Fix: lastQ=NaN before bisect48() so
+ * netSolveBranchFlow always honors pumpPref. HIGH-2 blind
+ * pump-flow summation for totalFlowM3h double-counted series
+ * stages (booster trunk, 2x2 series-parallel: exact 2x errors).
+ * Fix: total defined only for a clean parallel bank (>=2 distinct
+ * pump branches, same junction pair, exactly 2 circuit junctions)
+ * as one representative flow per pump branch; otherwise null. */
+function parDepicted138(minQ, rev) {
+  var els = [
+    { uid: 'P1', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: minQ, hM: 22 }, { qM3h: minQ + 30, hM: 12 }] } },
+    { uid: 'P2', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: minQ, hM: 22 }, { qM3h: minQ + 30, hM: 12 }] } },
+    { uid: 'HX2', symbolId: 'heat-exchanger' },
+    { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' } ];
+  var A = rev ? 'J2' : 'J1', B = rev ? 'J1' : 'J2';
+  var items = [
+    tEdge12('p1a', A, 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('p1b', 'P1', 'discharge', B, 'in', 2.5, 'DN50'),
+    tEdge12('p2a', A, 'out', 'P2', 'suction', 2.5, 'DN50'), tEdge12('p2b', 'P2', 'discharge', B, 'in', 2.5, 'DN50'),
+    tEdge12('x1', B, 'out', 'HX2', 'in', 5, 'DN50'), tEdge12('x2', 'HX2', 'out', A, 'in', 5, 'DN50') ];
+  return { els: els, items: items };
+}
+var fw138 = parDepicted138(10, false);
+var fwNet138 = SIM.computeNetwork(fw138.items, fw138.els, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var rv138 = parDepicted138(10, true);
+var rvNet138 = SIM.computeNetwork(rv138.items, rv138.els, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(fwNet138.ok && Math.abs(q136(fwNet138, 'p1a') - 12.0487) < 0.05 &&
+  Math.abs(q136(fwNet138, 'p1a') - q136(fwNet138, 'p2a')) < 1e-6 &&
+  rvNet138.ok && Math.abs(q136(rvNet138, 'p1a') - 12.0487) < 0.05 &&
+  Math.abs(q136(rvNet138, 'p1a') - q136(rvNet138, 'p2a')) < 1e-6,
+  'equal parallel depicted minQ=10 in t1->P->t2 orientation AND fully reversed orientation both solve symmetrically (bisect lastQ=NaN reset is orientation-independent) (QA50 HIGH-1) (P63-01)');
+var asymEls138 = [
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 5, hM: 22 }, { qM3h: 35, hM: 12 }] } },
+  { uid: 'P2', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 5, hM: 22 }, { qM3h: 35, hM: 12 }] } },
+  { uid: 'HX2', symbolId: 'heat-exchanger' },
+  { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' } ];
+var asymBr1_138 = [tEdge12('p1a', 'J1', 'out', 'P1', 'suction', 1, 'DN50'), tEdge12('p1b', 'P1', 'discharge', 'J2', 'in', 1, 'DN50')];
+var asymBr2_138 = [tEdge12('p2a', 'J1', 'out', 'P2', 'suction', 15, 'DN50'), tEdge12('p2b', 'P2', 'discharge', 'J2', 'in', 15, 'DN50')];
+var asymTr138 = [tEdge12('x1', 'J2', 'out', 'HX2', 'in', 5, 'DN50'), tEdge12('x2', 'HX2', 'out', 'J1', 'in', 5, 'DN50')];
+var asymO1_138 = SIM.computeNetwork(asymBr1_138.concat(asymBr2_138, asymTr138), asymEls138, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var asymO2_138 = SIM.computeNetwork(asymBr2_138.concat(asymBr1_138, asymTr138), asymEls138, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(asymO1_138.ok && asymO2_138.ok &&
+  Math.abs(q136(asymO1_138, 'p1a') - 13.1396) < 0.05 && Math.abs(q136(asymO1_138, 'p2a') - 9.8372) < 0.05 &&
+  Math.abs(q136(asymO1_138, 'p1a') - q136(asymO2_138, 'p1a')) < 1e-7 &&
+  Math.abs(q136(asymO1_138, 'p2a') - q136(asymO2_138, 'p2a')) < 1e-7,
+  'asymmetric parallel depicted pair (1 m vs 15 m legs) solves identically in both connection-array orders (QA50 HIGH-1) (P63-02)');
+var par138 = { ratedFlowM3h: 25, ratedHeadM: 16 };
+var bstEls138 = [
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: par138 }, { uid: 'P2', symbolId: 'centrifugal-pump', eng: par138 },
+  { uid: 'P3', symbolId: 'centrifugal-pump', eng: par138 }, { uid: 'HX2', symbolId: 'heat-exchanger' },
+  { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' }, { uid: 'J3', symbolId: 'tee' } ];
+var bstItems138 = [
+  tEdge12('p1a', 'J2', 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('p1b', 'P1', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('p2a', 'J2', 'out', 'P2', 'suction', 2.5, 'DN50'), tEdge12('p2b', 'P2', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('x1', 'J1', 'out', 'HX2', 'in', 5, 'DN50'), tEdge12('x2', 'HX2', 'out', 'J3', 'in', 5, 'DN50'),
+  tEdge12('b3a', 'J3', 'out', 'P3', 'suction', 2.5, 'DN50'), tEdge12('b3b', 'P3', 'discharge', 'J2', 'in', 2.5, 'DN50'),
+  tEdge12('s1', 'J3', 'out', 'J2', 'in', 5, 'DN50') ];
+var bstNet138 = SIM.computeNetwork(bstItems138, bstEls138, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(bstNet138.ok && bstNet138.operatingPoint.flowM3h === null && bstNet138.operatingPoint.totalFlowM3h === null &&
+  Math.abs(bstNet138.operatingPoint.pumpFlows.P1 - bstNet138.operatingPoint.pumpFlows.P2) < 1e-9 &&
+  bstNet138.operatingPoint.pumpFlows.P3 > bstNet138.operatingPoint.pumpFlows.P1,
+  'parallel pair + trunk booster: scalar AND total null (blind summation would double-count the booster) (QA50 HIGH-2) (P63-03)');
+var xxEls138 = [
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: par138 }, { uid: 'P2', symbolId: 'centrifugal-pump', eng: par138 },
+  { uid: 'P3', symbolId: 'centrifugal-pump', eng: par138 }, { uid: 'P4', symbolId: 'centrifugal-pump', eng: par138 },
+  { uid: 'HX2', symbolId: 'heat-exchanger' }, { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' } ];
+var xxItems138 = [
+  tEdge12('a1', 'J2', 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('a2', 'P1', 'discharge', 'P2', 'suction', 2.5, 'DN50'),
+  tEdge12('a3', 'P2', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('b1', 'J2', 'out', 'P3', 'suction', 2.5, 'DN50'), tEdge12('b2', 'P3', 'discharge', 'P4', 'suction', 2.5, 'DN50'),
+  tEdge12('b3', 'P4', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('x1', 'J1', 'out', 'HX2', 'in', 5, 'DN50'), tEdge12('x2', 'HX2', 'out', 'J2', 'in', 5, 'DN50') ];
+var xxNet138 = SIM.computeNetwork(xxItems138, xxEls138, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(xxNet138.ok && xxNet138.operatingPoint.flowM3h === null &&
+  Math.abs(xxNet138.operatingPoint.totalFlowM3h - q136(xxNet138, 'x1')) < 0.01 &&
+  Math.abs(xxNet138.operatingPoint.totalFlowM3h - 31.5831) < 0.05 &&
+  Math.abs(xxNet138.operatingPoint.pumpFlows.P1 - 15.7915) < 0.05,
+  '2 parallel branches x 2 series pumps: total = one representative per pump branch = trunk flow (no 2x double-count) (QA50 HIGH-2) (P63-04)');
+/* §139 Clean-bank direction/passivity conditions, unsigned pump-rise
+ * reporting, rated-dp density basis (QA51, Ultra QA round 7 on QA50):
+ * HIGH the QA50 clean-bank test sorted the junction pair and ignored
+ * flow direction and pump-branch passivity — a trunk booster in the
+ * third 2-junction path still double-counted (exact 2x), and opposing
+ * pumps summed fighting magnitudes (82.9x net HX flow). Fix: all pump
+ * branches must carry flow in the same directed sense along the pair
+ * AND at least one branch joining the pair must be a non-pump
+ * return/load path, else totalFlowM3h is null. MEDIUM/LOW
+ * totals.pumpRisePa was the raw traversal-signed sum (269 kPa vs
+ * 367.6 kPa losses on the booster fixture; ~0 on opposing pumps)
+ * while pipe/component losses are unsigned — reported pumpRisePa is
+ * now the unsigned sum (signed sum kept internally for single-loop
+ * netPa/headM). LOW: the rated-dp water-density (SG≈1) basis with no
+ * rho rescaling on fluid change is now documented (F7/A13b). */
+var par139 = { curveSource: 'parametric', ratedFlowM3h: 25, ratedHeadM: 16 };
+var bst2Els139 = [
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: par139 }, { uid: 'P2', symbolId: 'centrifugal-pump', eng: par139 },
+  { uid: 'P3', symbolId: 'centrifugal-pump', eng: par139 }, { uid: 'HX2', symbolId: 'heat-exchanger' },
+  { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' } ];
+var bst2Items139 = [
+  tEdge12('p1a', 'J2', 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('p1b', 'P1', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('p2a', 'J2', 'out', 'P2', 'suction', 2.5, 'DN50'), tEdge12('p2b', 'P2', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('x1', 'J1', 'out', 'HX2', 'in', 2.5, 'DN50'), tEdge12('x2', 'HX2', 'out', 'P3', 'suction', 2.5, 'DN50'),
+  tEdge12('x3', 'P3', 'discharge', 'J2', 'in', 2.5, 'DN50') ];
+var bst2Net139 = SIM.computeNetwork(bst2Items139, bst2Els139, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(bst2Net139.ok && bst2Net139.operatingPoint.flowM3h === null && bst2Net139.operatingPoint.totalFlowM3h === null &&
+  Math.abs(bst2Net139.totals.pumpRisePa - 501119) < 2 &&
+  Math.abs(bst2Net139.circuitSummaries[0].pumpRisePa - 501119) < 2 &&
+  bst2Net139.totals.netPa === null,
+  '2-junction trunk booster (P3 in series with HX2 in third path): totalFlowM3h null (no 2x double-count); pumpRisePa is the unsigned sum beside null net (QA51 HIGH + MED/LOW) (P64-01)');
+var oppEls139 = [
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: par139 }, { uid: 'P2', symbolId: 'centrifugal-pump', eng: par139 },
+  { uid: 'HX2', symbolId: 'heat-exchanger' }, { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' } ];
+var oppItems139 = [
+  tEdge12('p1a', 'J1', 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('p1b', 'P1', 'discharge', 'J2', 'in', 2.5, 'DN50'),
+  tEdge12('p2a', 'J2', 'out', 'P2', 'suction', 2.5, 'DN50'), tEdge12('p2b', 'P2', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('x1', 'J2', 'out', 'HX2', 'in', 2.5, 'DN50'), tEdge12('x2', 'HX2', 'out', 'J1', 'in', 2.5, 'DN50') ];
+var oppNet139 = SIM.computeNetwork(oppItems139, oppEls139, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(oppNet139.ok && oppNet139.operatingPoint.flowM3h === null && oppNet139.operatingPoint.totalFlowM3h === null &&
+  Math.abs(oppNet139.totals.pumpRisePa - 126774) < 2,
+  'opposing pumps between two junctions: totalFlowM3h null (fighting magnitudes never summed); pumpRisePa unsigned (was ~0 signed) (QA51 HIGH + MED/LOW) (P64-02)');
+var thetaAbsRise139 = 0;
+(thetaNet132.components || []).forEach(function (c139) { if (c139.kind === 'pump' || /^pump/.test(c139.typeId || '')) thetaAbsRise139 += Math.abs(c139.pressureRisePa || 0); });
+ok(thetaNet132.ok && thetaAbsRise139 > 0 && Math.abs(thetaNet132.totals.pumpRisePa - thetaAbsRise139) < 1.0 &&
+  Math.abs(eNet136.operatingPoint.totalFlowM3h - 22.8430) < 0.01,
+  'single-loop theta: reported pumpRisePa equals the unsigned component-rise sum (traversal-independent sign); clean parallel bank total unchanged (QA51 MED/LOW guard) (P64-03)');
+var f7Src139 = fs70.readFileSync(__dirname + '/../Formula.md', 'utf8');
+var a13bSrc139 = fs70.readFileSync(__dirname + '/../Assumptions.md', 'utf8');
+var eqSrc139 = fs70.readFileSync(__dirname + '/../js/equipment.js', 'utf8');
+ok(f7Src139.indexOf('Density assumption (QA51)') >= 0 && f7Src139.indexOf('SG ≈ 1.0') >= 0 &&
+  a13bSrc139.indexOf('A13b — Rated-Δp density basis') >= 0 &&
+  eqSrc139.indexOf('does NOT rescale by rho/SG') >= 0,
+  'rated-dp water-density (SG≈1.0) basis with no rho rescaling on fluid change documented in Formula F7, Assumptions A13b and at the equipment.js site (QA51 LOW) (P64-04)');
+var wrDp139 = SIM.computeSystem(
+  [tEdge12('w1', 'CH1', 'out', 'CH2', 'in', 5, 'DN50')],
+  [{ uid: 'CH1', symbolId: 'chiller', eng: { ratedFlowM3h: 50, ratedDpKpa: 50 } }, { uid: 'CH2', symbolId: 'valve' }],
+  Object.assign({}, topoBase12, { flowM3h: 50 }));
+var glyDp139 = SIM.computeSystem(
+  [tEdge12('w1', 'CH1', 'out', 'CH2', 'in', 5, 'DN50')],
+  [{ uid: 'CH1', symbolId: 'chiller', eng: { ratedFlowM3h: 50, ratedDpKpa: 50 } }, { uid: 'CH2', symbolId: 'valve' }],
+  Object.assign({}, topoBase12, { flowM3h: 50, fluidId: 'ethylene-glycol', glycolVolPct: 35 }));
+function compDp139(res) { var c = (res.components || []).filter(function (x) { return x.uid === 'CH1'; })[0]; return c ? c.pressureDropPa : NaN; }
+ok(wrDp139.ok && glyDp139.ok && Math.abs(compDp139(wrDp139) - 50000) < 1 && Math.abs(compDp139(glyDp139) - 50000) < 1,
+  'rated-dp applies the water-rated drop unchanged in glycol (documented SG≈1 basis — behaviour lock for A13b) (QA51 LOW) (P64-05)');
+/* §140 Single-loop net pump-rise reporting, deadhead identification,
+ * JSON branch keys (QA52, Ultra QA round 8 on QA51): HIGH the QA51
+ * unconditional unsigned pumpRisePa broke the single-loop balance
+ * identities on opposing-pump loops (reported 424.4 kPa beside
+ * netPa 0 / headM 18.6 m) — on single loops pumpRisePa is now the
+ * flow-direction net rise (loopSgn x signed internal sum), so
+ * pumpRisePa - losses = netPa and pumpRisePa/rhog = headM;
+ * off-loop it stays the unsigned gross sum. MEDIUM parallel
+ * deadhead (weak pump shutoff below sibling-imposed head) refused
+ * with a generic non-convergence — the failure now names the
+ * deadheaded/back-driven pump. LOW pump-branch keys built by string
+ * joins collided on edge ids containing separators ('e1','e2' vs
+ * 'e1,e2') — keys are JSON-serialized now. */
+function loop2n140(rev) {
+  var els = [
+    { uid: 'P1', symbolId: 'centrifugal-pump', eng: { curveSource: 'parametric', ratedFlowM3h: 25, ratedHeadM: 30 } },
+    { uid: 'P2', symbolId: 'centrifugal-pump', eng: { curveSource: 'parametric', ratedFlowM3h: 25, ratedHeadM: 12 } },
+    { uid: 'HX2', symbolId: 'heat-exchanger' } ];
+  var items = rev ? [
+    tEdge12('e1', 'HX2', 'in', 'P1', 'discharge', 2.5, 'DN50'),
+    tEdge12('e2', 'P2', 'discharge', 'HX2', 'out', 2.5, 'DN50'),
+    tEdge12('e3', 'P1', 'suction', 'P2', 'suction', 2.5, 'DN50') ] : [
+    tEdge12('e1', 'P1', 'discharge', 'HX2', 'in', 2.5, 'DN50'),
+    tEdge12('e2', 'HX2', 'out', 'P2', 'discharge', 2.5, 'DN50'),
+    tEdge12('e3', 'P2', 'suction', 'P1', 'suction', 2.5, 'DN50') ];
+  return { els: els, items: items };
+}
+var ln140 = loop2n140(false);
+var lnNet140 = SIM.computeNetwork(ln140.items, ln140.els, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var lnSum140 = lnNet140.circuitSummaries[0];
+ok(lnNet140.ok && Math.abs((lnNet140.totals.pumpRisePa - lnNet140.totals.pipeDpPa - lnNet140.totals.componentDpPa) - lnNet140.totals.netPa) < 1.0 &&
+  Math.abs(lnNet140.totals.pumpRisePa / (998.2 * 9.80665) - lnNet140.operatingPoint.headM) < 0.01 &&
+  Math.abs((lnSum140.pumpRisePa - lnSum140.pipeDpPa - lnSum140.componentDpPa) - lnSum140.netPa) < 1.0 &&
+  Math.abs(lnNet140.totals.pumpRisePa - 181596) < 5,
+  'single loop with opposing pumps: reported pumpRisePa is the flow-direction NET rise — pumpRisePa - losses = netPa (~0) and pumpRisePa/rhog = headM (QA52 HIGH) (P65-01)');
+var lnR140 = loop2n140(true);
+var lnRev140 = SIM.computeNetwork(lnR140.items, lnR140.els, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(lnRev140.ok && Math.abs(lnRev140.totals.pumpRisePa - lnNet140.totals.pumpRisePa) < 1.0 &&
+  Math.abs(lnRev140.operatingPoint.headM - lnNet140.operatingPoint.headM) < 0.001,
+  'opposing-pump loop drawn/traversed reversed: identical net pumpRisePa and headM (traversal-independent) (QA52 HIGH) (P65-02)');
+function deadhead140(h2) {
+  var els = [
+    { uid: 'P1', symbolId: 'centrifugal-pump', eng: { ratedFlowM3h: 25, ratedHeadM: 35 } },
+    { uid: 'P2', symbolId: 'centrifugal-pump', eng: { ratedFlowM3h: 10, ratedHeadM: h2 } },
+    { uid: 'HX2', symbolId: 'heat-exchanger' }, { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' } ];
+  var items = [
+    tEdge12('p1a', 'J2', 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('p1b', 'P1', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+    tEdge12('p2a', 'J2', 'out', 'P2', 'suction', 2.5, 'DN50'), tEdge12('p2b', 'P2', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+    tEdge12('x1', 'J1', 'out', 'HX2', 'in', 5, 'DN50'), tEdge12('x2', 'HX2', 'out', 'J2', 'in', 5, 'DN50') ];
+  return SIM.computeNetwork(items, els, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+}
+var dh22_140 = deadhead140(22);
+var dh24_140 = deadhead140(24);
+ok(dh24_140.ok && dh22_140.ok === false && /deadheaded\/back-driven/.test(dh22_140.error || '') && /pump P2 /.test(dh22_140.error || ''),
+  'parallel deadhead boundary: weak pump (shutoff below sibling-imposed head) refuses NAMING the deadheaded pump; just-feasible sibling (h2=24) still converges (QA52 MEDIUM) (P65-03)');
+var commaItems140 = [
+  tEdge12('e1', 'J2', 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('e2', 'P1', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('e3', 'J2', 'out', 'P2', 'suction', 2.5, 'DN50'), tEdge12('e4', 'P2', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('e1,e2', 'J1', 'out', 'J2', 'in', 5, 'DN50') ];
+var commaEls140 = [
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: par139 }, { uid: 'P2', symbolId: 'centrifugal-pump', eng: par139 },
+  { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' } ];
+var commaNet140 = SIM.computeNetwork(commaItems140, commaEls140, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(commaNet140.ok && commaNet140.operatingPoint.totalFlowM3h != null &&
+  Math.abs(commaNet140.operatingPoint.totalFlowM3h - (q136(commaNet140, 'e1') + q136(commaNet140, 'e3'))) < 0.01,
+  'edge-id separator collision hostile case: passive branch id "e1,e2" vs pump-branch edges e1+e2 — JSON keys keep identities distinct, clean-bank total computes (QA52 LOW) (P65-04)');
+ok(sNet135.ok && Math.abs((sNet135.totals.pumpRisePa - sNet135.totals.pipeDpPa - sNet135.totals.componentDpPa) - sNet135.totals.netPa) < 1.0 &&
+  sNet135.totals.pumpRisePa > 0,
+  'aiding series single loop: net-rise reporting preserves the balance identity (guard) (QA52 HIGH) (P65-05)');
+/* §141 Same-direction deadhead subgroups + multi-circuit totals
+ * reconciliation (QA53, Ultra QA round 9 on QA52): MEDIUM the
+ * deadhead diagnosis grouped by unordered pair without direction —
+ * an opposing sibling aiding a pump forward past its curve limit
+ * (runout) was mislabelled deadheaded. Diagnosis now compares only
+ * same-directed siblings and classifies a null root by imposed-drop
+ * position (beyond shutoff = deadhead; beyond max-flow drop =
+ * runout; reverse-sign root = back-driven). LOW multi-circuit
+ * totals.pumpRisePa switched convention to unsigned gross while
+ * summaries report per-loop nets — totals now equal the summary sum
+ * on multi-circuit drawings. */
+var oppDepEls141 = [
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 10, hM: 40 }, { qM3h: 40, hM: 20 }] } },
+  { uid: 'P2', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 5, hM: 12 }, { qM3h: 25, hM: 5 }] } },
+  { uid: 'HX2', symbolId: 'heat-exchanger' }, { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' } ];
+var oppDepItems141 = [
+  tEdge12('p1a', 'J1', 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('p1b', 'P1', 'discharge', 'J2', 'in', 2.5, 'DN50'),
+  tEdge12('p2a', 'J2', 'out', 'P2', 'suction', 2.5, 'DN50'), tEdge12('p2b', 'P2', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('x1', 'J2', 'out', 'HX2', 'in', 2.5, 'DN50'), tEdge12('x2', 'HX2', 'out', 'J1', 'in', 2.5, 'DN50') ];
+var oppDep141 = SIM.computeNetwork(oppDepItems141, oppDepEls141, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(oppDep141.ok === false && !/deadheaded/.test(oppDep141.error || '') && /did not converge/.test(oppDep141.error || ''),
+  'opposing depicted pumps (sibling aids P2 forward past maxQ): refusal is generic non-convergence, never a false deadhead blame (QA53 MEDIUM) (P66-01)');
+var dhDepEls141 = [
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: { ratedFlowM3h: 25, ratedHeadM: 35 } },
+  { uid: 'P2', symbolId: 'centrifugal-pump', eng: { curveSource: 'points', pumpCurvePoints: [{ qM3h: 5, hM: 20 }, { qM3h: 30, hM: 10 }] } },
+  { uid: 'HX2', symbolId: 'heat-exchanger' }, { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' } ];
+var dhDepItems141 = [
+  tEdge12('p1a', 'J2', 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('p1b', 'P1', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('p2a', 'J2', 'out', 'P2', 'suction', 2.5, 'DN50'), tEdge12('p2b', 'P2', 'discharge', 'J1', 'in', 2.5, 'DN50'),
+  tEdge12('x1', 'J1', 'out', 'HX2', 'in', 5, 'DN50'), tEdge12('x2', 'HX2', 'out', 'J2', 'in', 5, 'DN50') ];
+var dhDep141 = SIM.computeNetwork(dhDepItems141, dhDepEls141, Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(dhDep141.ok === false && /deadheaded\/back-driven/.test(dhDep141.error || '') && /pump P2 /.test(dhDep141.error || ''),
+  'same-direction depicted weak pump vs strong parametric sibling: deadhead diagnosis names the depicted pump (QA53 MEDIUM guard) (P66-02)');
+var lnA141 = loop2n140(false);
+var mc141 = SIM.computeNetwork(
+  lnA141.items.concat([
+    tEdge12('b1', 'B1', 'discharge', 'B2', 'suction', 2.5, 'DN50'),
+    tEdge12('b2', 'B2', 'discharge', 'BHX', 'in', 2.5, 'DN50'),
+    tEdge12('b3', 'BHX', 'out', 'B1', 'suction', 2.5, 'DN50') ]),
+  lnA141.els.concat([
+    { uid: 'B1', symbolId: 'centrifugal-pump', eng: { curveSource: 'parametric', ratedFlowM3h: 25, ratedHeadM: 16 } },
+    { uid: 'B2', symbolId: 'centrifugal-pump', eng: { curveSource: 'parametric', ratedFlowM3h: 25, ratedHeadM: 16 } },
+    { uid: 'BHX', symbolId: 'heat-exchanger' } ]),
+  Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+var mcSum141 = mc141.circuitSummaries.reduce(function (a141, c141) { return a141 + (c141.pumpRisePa || 0); }, 0);
+ok(mc141.ok && mc141.circuitSummaries.length === 2 && Math.abs(mc141.totals.pumpRisePa - mcSum141) < 1.0 &&
+  Math.abs(mc141.circuitSummaries[0].pumpRisePa - 181596) < 5 &&
+  Math.abs(mc141.circuitSummaries[1].pumpRisePa - 283959) < 5,
+  'multi-circuit totals.pumpRisePa equals the sum of per-circuit reported values (convention reconciles; loop nets 181.6k + 284.0k) (QA53 LOW) (P66-03)');
+ok(thetaNet132.ok && Math.abs(thetaNet132.totals.pumpRisePa - thetaNet132.circuitSummaries[0].pumpRisePa) < 1.0,
+  'single-circuit branched totals.pumpRisePa still equals its sole summary (multi-circuit reconciliation does not disturb single-circuit reporting) (QA53 LOW guard) (P66-04)');
+/* §142 Phantom reverse-root elimination + order-invariance fuzz
+ * (QA54, Ultra QA round 10 — CRITICAL fuzz catch): netBranchLaw
+ * evaluates H_pump(|Q|) for Q<0, creating a phantom reverse-flow
+ * root for pump branches; nearer-to-lastQ root selection locked
+ * onto it order-dependently (~30% of random parallel-pump fuzz
+ * cases accepted reverse-flow solutions beside the true root).
+ * Fix: pumpPref root selection is decisive on pump-circulation
+ * circuits (ctx.fwdOnlyQ54), and converged solutions containing
+ * pump-branch flow against pumpPref are rejected (next candidate
+ * / bisect / deadhead diagnosis). Injection-imposed reverse flow
+ * (boundaryKind 'injections') is untouched: modelled + warned. */
+function mulberry32_142(seed) {
+  return function () {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    var t142 = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t142 = t142 + Math.imul(t142 ^ t142 >>> 7, 61 | t142) ^ t142;
+    return ((t142 ^ t142 >>> 14) >>> 0) / 4294967296;
+  };
+}
+function parFuzz142(rQ, rH, rr) { return { ratedFlowM3h: rQ, ratedHeadM: rH, shutoffRatio: rr }; }
+function sflow142(res, id) { var r = (res.pipe ? res.pipe.results : []).filter(function (x) { return x.id === id; })[0]; return r ? (r.signedFlowM3h != null ? r.signedFlowM3h : r.flowM3h) : NaN; }
+var auditEls142 = [
+  { uid: 'P0', symbolId: 'centrifugal-pump', eng: parFuzz142(18.24, 25.19, 1.207) },
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: parFuzz142(20.69, 25.67, 1.275) },
+  { uid: 'P2', symbolId: 'centrifugal-pump', eng: parFuzz142(20.83, 26.52, 1.247) },
+  { uid: 'HX', symbolId: 'heat-exchanger' }, { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' } ];
+var auditItems142 = [
+  tEdge12('p0a', 'J1', 'out', 'P0', 'suction', 2.5, 'DN50'), tEdge12('p0b', 'P0', 'discharge', 'J2', 'in', 2.5, 'DN50'),
+  tEdge12('p1a', 'J1', 'out', 'P1', 'suction', 2.5, 'DN50'), tEdge12('p1b', 'P1', 'discharge', 'J2', 'in', 2.5, 'DN50'),
+  tEdge12('p2a', 'J1', 'out', 'P2', 'suction', 2.5, 'DN50'), tEdge12('p2b', 'P2', 'discharge', 'J2', 'in', 2.5, 'DN50'),
+  tEdge12('x1', 'J2', 'out', 'HX', 'in', 2.5, 'DN50'), tEdge12('x2', 'HX', 'out', 'J1', 'in', 2.5, 'DN50') ];
+var auditBase142 = Object.assign({}, topoBase12, { temperatureC: 10, solveOperatingPoint: true });
+var af142 = SIM.computeNetwork(auditItems142, auditEls142, auditBase142);
+var ar142 = SIM.computeNetwork(auditItems142.slice().reverse(), auditEls142.slice().reverse(), auditBase142);
+ok(af142.ok && ar142.ok &&
+  ['p0a', 'p1a', 'p2a'].every(function (id) { return sflow142(af142, id) > 0 && sflow142(ar142, id) > 0; }) &&
+  ['p0a', 'p1a', 'p2a', 'x1'].every(function (id) { return Math.abs(sflow142(af142, id) - sflow142(ar142, id)) < 1e-6 * Math.max(1, Math.abs(sflow142(af142, id))); }) &&
+  Math.abs((sflow142(af142, 'p0a') + sflow142(af142, 'p1a') + sflow142(af142, 'p2a')) - sflow142(af142, 'x1')) < 1e-6,
+  'audit fuzz repro #1: forward and reversed input order give the identical all-forward solution (no phantom reverse root) (QA54 CRITICAL) (P67-01)');
+var rnd142 = mulberry32_142(20270101);
+var fuzzFails142 = [];
+for (var fz142 = 0; fz142 < 12; fz142++) {
+  var baseQ142 = 17 + rnd142() * 10, baseH142 = 20 + rnd142() * 10;
+  var fEls142 = [], fItems142 = [];
+  for (var fp142 = 0; fp142 < 3; fp142++) {
+    var puid142 = 'P' + fp142;
+    fEls142.push({ uid: puid142, symbolId: 'centrifugal-pump', eng: parFuzz142(baseQ142 * (0.8 + rnd142() * 0.45), baseH142 * (0.82 + rnd142() * 0.4), 1.12 + rnd142() * 0.28) });
+    var leg142 = 1 + rnd142() * 5;
+    fItems142.push(tEdge12(puid142.toLowerCase() + 'a', 'J1', 'out', puid142, 'suction', leg142, 'DN50'));
+    fItems142.push(tEdge12(puid142.toLowerCase() + 'b', puid142, 'discharge', 'J2', 'in', leg142, 'DN50'));
+  }
+  fEls142.push({ uid: 'HX', symbolId: 'heat-exchanger' }, { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' });
+  var hxLeg142 = 2 + rnd142() * 6;
+  fItems142.push(tEdge12('x1', 'J2', 'out', 'HX', 'in', hxLeg142, 'DN50'));
+  fItems142.push(tEdge12('x2', 'HX', 'out', 'J1', 'in', hxLeg142, 'DN50'));
+  var fBase142 = Object.assign({}, topoBase12, { temperatureC: fz142 % 2 ? 20 : 10, solveOperatingPoint: true });
+  var fF142 = SIM.computeNetwork(fItems142, fEls142, fBase142);
+  var fR142 = SIM.computeNetwork(fItems142.slice().reverse(), fEls142.slice().reverse(), fBase142);
+  /* QA54: orders must AGREE on outcome class — both solve all-forward
+   * identically, or both refuse naming the same deadheaded pump.
+   * (Reversed input order must never flip between the true root and a
+   * phantom reverse-flow root, nor change the diagnosis.) */
+  var caseOk142 = fF142.ok === fR142.ok;
+  if (caseOk142 && fF142.ok) {
+    ['p0a', 'p1a', 'p2a'].forEach(function (id) {
+      if (!(sflow142(fF142, id) > 0 && sflow142(fR142, id) > 0)) caseOk142 = false;
+      if (Math.abs(sflow142(fF142, id) - sflow142(fR142, id)) > 1e-6 * Math.max(1, Math.abs(sflow142(fF142, id)))) caseOk142 = false;
+    });
+    var kcl142 = Math.abs((sflow142(fF142, 'p0a') + sflow142(fF142, 'p1a') + sflow142(fF142, 'p2a')) - sflow142(fF142, 'x1'));
+    if (!(kcl142 < 1e-6)) caseOk142 = false;
+  } else if (caseOk142) {
+    var namedF142 = /pump (\w+) appears/.exec(fF142.error || ''), namedR142 = /pump (\w+) appears/.exec(fR142.error || '');
+    if ((namedF142 && namedF142[1]) !== (namedR142 && namedR142[1])) caseOk142 = false;
+  }
+  if (!caseOk142) fuzzFails142.push(fz142);
+}
+ok(fuzzFails142.length === 0,
+  'seeded parallel-pump fuzz sweep (12 randomized near-identical triples x both input orders): outcome-class agreement — identical all-forward solutions or identical deadhead diagnosis, never order-dependent phantom roots (QA54 CRITICAL) (P67-02)');
+ok(rev98.ok && (rev98.warnings || []).join(' ').indexOf('opposite the pump discharge direction') >= 0,
+  'injection-imposed reverse flow through a pump remains modelled with its warning (forward-only enforcement is circulation-scoped) (QA54 guard) (P67-03)');
+/* §143 Bisect window-edge refinement + depicted deadhead caveat
+ * (QA55, Ultra QA round 11 HIGH): depicted (minQ>0) parallel pumps
+ * solved in FWD order but refused in REV order with a false
+ * deadhead accusation — the REV datum flip put the root in a
+ * 15 kPa sliver between the last finite bisect scan point and the
+ * evaluability boundary, which the fixed scan spacing jumped over
+ * (all sampled finite residuals same-sign). bisect48() now inserts
+ * midpoint refinements around finite-window edges until a sign
+ * change brackets or the window is exhausted. The deadhead
+ * diagnosis wording notes its domain-edge-head basis for depicted
+ * minQ>0 curves. */
+function dep143(pts) { return { curveSource: 'points', pumpCurvePoints: pts.map(function (p) { return { qM3h: p[0], hM: p[1] }; }) }; }
+var auditEls143 = [
+  { uid: 'P0', symbolId: 'centrifugal-pump', eng: dep143([[5.4, 36.7], [20.9, 31.7], [36.4, 21.7]]) },
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: dep143([[2.9, 38.6], [19.0, 33.6], [35.1, 23.6]]) },
+  { uid: 'P2', symbolId: 'centrifugal-pump', eng: dep143([[4.8, 37.2], [18.3, 32.2], [31.8, 22.2]]) },
+  { uid: 'HX', symbolId: 'heat-exchanger' }, { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' } ];
+var auditItems143 = [
+  tEdge12('pa0', 'J1', 'out', 'P0', 'suction', 3.6, 'DN50'), tEdge12('pb0', 'P0', 'discharge', 'J2', 'in', 3.2, 'DN80'),
+  tEdge12('pa1', 'J1', 'out', 'P1', 'suction', 3.7, 'DN65'), tEdge12('pb1', 'P1', 'discharge', 'J2', 'in', 3.0, 'DN80'),
+  tEdge12('pa2', 'J1', 'out', 'P2', 'suction', 3.9, 'DN65'), tEdge12('pb2', 'P2', 'discharge', 'J2', 'in', 4.5, 'DN40'),
+  tEdge12('hx1', 'J2', 'out', 'HX', 'in', 6.8, 'DN65'), tEdge12('hx2', 'HX', 'out', 'J1', 'in', 3.2, 'DN65') ];
+var auditBase143 = Object.assign({}, topoBase12, { temperatureC: 10, solveOperatingPoint: true });
+function flows143(res) { return ['pa0', 'pa1', 'pa2'].map(function (id) { return q136(res, id); }); }
+var aF143 = SIM.computeNetwork(auditItems143, auditEls143, auditBase143);
+var aR143 = SIM.computeNetwork(auditItems143.slice().reverse(), auditEls143.slice().reverse(), auditBase143);
+var aFl143 = flows143(aF143), aRl143 = flows143(aR143);
+ok(aF143.ok && aR143.ok &&
+  Math.abs(aFl143[0] - 10.0040) < 0.05 && Math.abs(aFl143[1] - 14.0515) < 0.05 && Math.abs(aFl143[2] - 8.9676) < 0.05 &&
+  aFl143.every(function (f, i) { return Math.abs(f - aRl143[i]) < 1e-6 * Math.max(1, Math.abs(f)); }) &&
+  aF143.operatingPoint.totalFlowM3h != null && Math.abs(aF143.operatingPoint.totalFlowM3h - aR143.operatingPoint.totalFlowM3h) < 1e-6,
+  'audit depicted repro i=0: REV (datum flipped) finds the same all-forward root as FWD via bisect window-edge refinement (QA55 HIGH) (P68-01)');
+var aRi143 = SIM.computeNetwork(auditItems143.slice().reverse(), auditEls143, auditBase143);
+var aRe143 = SIM.computeNetwork(auditItems143, auditEls143.slice().reverse(), auditBase143);
+var aRil143 = flows143(aRi143), aRel143 = flows143(aRe143);
+ok(aRi143.ok && aRe143.ok &&
+  aFl143.every(function (f, i) { return Math.abs(f - aRil143[i]) < 1e-6 * Math.max(1, Math.abs(f)) && Math.abs(f - aRel143[i]) < 1e-6 * Math.max(1, Math.abs(f)); }),
+  'depicted parallel fixture: items-only and els-only reversals also solve identically (QA55 HIGH) (P68-02)');
+ok(dhDep141.ok === false && /deadheaded\/back-driven/.test(dhDep141.error || '') && /domain-edge heads, not the operating head/.test(dhDep141.error || '') &&
+  dh22_140.ok === false && /deadheaded\/back-driven/.test(dh22_140.error || '') && !/domain-edge heads/.test(dh22_140.error || ''),
+  'deadhead wording: depicted minQ>0 weak pump carries the domain-edge comparison caveat; parametric weak pump wording unchanged (QA55) (P68-03)');
+/* §144 Canonical datum + edge-only bisect refinement
+ * (QA56, Ultra QA round 12 follow-up): the remaining depicted
+ * minQ>0 parallel tail (1.0–1.7% of extreme random trials) shared
+ * the QA54/QA55 mechanism — the island datum was the first junction
+ * by element insertion order, so REV input flipped the datum and
+ * the whole numeric path; in a few percent of cases the root sat in
+ * a sliver QA55's 4-round all-interval refinement still missed
+ * (false deadhead). The datum is now the lowest junction uid
+ * (order-invariant unknown set), and bisect48() refines only
+ * finite<->NaN evaluability edges by binary search — also capping
+ * the 4.3 s worst-case refusal scan that QA55's all-interval rounds
+ * caused. Fixture: seeded-fuzz case (mulberry32 seed 777, trial 66,
+ * rounded) that solved all-forward in FWD but false-deadheaded P3
+ * in REV on QA55 code. */
+function dep144(pts) { return { curveSource: 'points', pumpCurvePoints: pts.map(function (p) { return { qM3h: p[0], hM: p[1] }; }) }; }
+var auditEls144 = [
+  { uid: 'P0', symbolId: 'centrifugal-pump', eng: dep144([[2.6486, 37.2154], [16.0756, 31.6221], [29.9363, 24.8164]]) },
+  { uid: 'P1', symbolId: 'centrifugal-pump', eng: dep144([[3.0825, 39.5671], [13.6223, 33.4274], [28.6257, 23.5594]]) },
+  { uid: 'P2', symbolId: 'centrifugal-pump', eng: dep144([[5.4656, 43.1009], [19.1589, 35.1128], [33.5370, 22.6349]]) },
+  { uid: 'P3', symbolId: 'centrifugal-pump', eng: dep144([[2.2084, 39.5087], [19.1724, 35.9600], [40.5336, 25.7681]]) },
+  { uid: 'HX', symbolId: 'heat-exchanger' }, { uid: 'J1', symbolId: 'tee' }, { uid: 'J2', symbolId: 'tee' } ];
+var auditItems144 = [
+  tEdge12('pa0', 'J1', 'out', 'P0', 'suction', 3.2249, 'DN80'), tEdge12('pb0', 'P0', 'discharge', 'J2', 'in', 5.2768, 'DN80'),
+  tEdge12('pa1', 'J1', 'out', 'P1', 'suction', 4.6593, 'DN65'), tEdge12('pb1', 'P1', 'discharge', 'J2', 'in', 4.8328, 'DN40'),
+  tEdge12('pa2', 'J1', 'out', 'P2', 'suction', 4.6013, 'DN65'), tEdge12('pb2', 'P2', 'discharge', 'J2', 'in', 3.0868, 'DN65'),
+  tEdge12('pa3', 'J1', 'out', 'P3', 'suction', 4.5129, 'DN40'), tEdge12('pb3', 'P3', 'discharge', 'J2', 'in', 4.1658, 'DN50'),
+  tEdge12('hx1', 'J2', 'out', 'HX', 'in', 6.0640, 'DN65'), tEdge12('hx2', 'HX', 'out', 'J1', 'in', 4.9554, 'DN65') ];
+var auditBase144 = Object.assign({}, topoBase12, { temperatureC: 10, solveOperatingPoint: true });
+function flows144(res) { return ['pa0', 'pa1', 'pa2', 'pa3'].map(function (id) { return q136(res, id); }); }
+var aF144 = SIM.computeNetwork(auditItems144, auditEls144, auditBase144);
+var aR144 = SIM.computeNetwork(auditItems144.slice().reverse(), auditEls144.slice().reverse(), auditBase144);
+var aFl144 = flows144(aF144), aRl144 = flows144(aR144);
+ok(aF144.ok && aR144.ok &&
+  Math.abs(aFl144[0] - 2.8591) < 0.05 && Math.abs(aFl144[1] - 6.5788) < 0.05 && Math.abs(aFl144[2] - 15.2035) < 0.05 && Math.abs(aFl144[3] - 9.3243) < 0.05 &&
+  aFl144.every(function (f, i) { return Math.abs(f - aRl144[i]) < 1e-6 * Math.max(1, Math.abs(f)); }) &&
+  aF144.operatingPoint.totalFlowM3h != null && Math.abs(aF144.operatingPoint.totalFlowM3h - aR144.operatingPoint.totalFlowM3h) < 1e-6,
+  'seeded depicted 4-pump case false-deadheading P3 in REV on QA55: canonical datum makes FWD/REV identical all-forward solutions (QA56) (P69-01)');
+var aRi144 = SIM.computeNetwork(auditItems144.slice().reverse(), auditEls144, auditBase144);
+var aRe144 = SIM.computeNetwork(auditItems144, auditEls144.slice().reverse(), auditBase144);
+ok(aRi144.ok && aRe144.ok &&
+  aF144.heads.J1 === 0 && aR144.heads.J1 === 0 && aRi144.heads.J1 === 0 && aRe144.heads.J1 === 0 &&
+  Math.abs(aF144.heads.J2 - aR144.heads.J2) < 1e-6 * Math.max(1, Math.abs(aF144.heads.J2)) &&
+  aFl144.every(function (f, i) { return Math.abs(f - flows144(aRi144)[i]) < 1e-6 * Math.max(1, Math.abs(f)) && Math.abs(f - flows144(aRe144)[i]) < 1e-6 * Math.max(1, Math.abs(f)); }),
+  'canonical datum is the lowest junction uid in every input order (heads.J1 = 0 datum; items-only/els-only reversals identical) (QA56) (P69-02)');
+var dhDepRev144 = SIM.computeNetwork(dhDepItems141.slice().reverse(), dhDepEls141.slice().reverse(), Object.assign({}, topoBase12, { solveOperatingPoint: true }));
+ok(dhDep141.ok === false && dhDepRev144.ok === false &&
+  /deadheaded\/back-driven/.test(dhDep141.error || '') && /deadheaded\/back-driven/.test(dhDepRev144.error || '') &&
+  /pump P2 /.test(dhDep141.error || '') && /pump P2 /.test(dhDepRev144.error || ''),
+  'genuinely infeasible depicted bank still refuses with the same deadhead diagnosis in both input orders (edge-only refinement invents no root) (QA56) (P69-03)');
+
+
+
+
+
+
+
+
+
+
 
 console.log('\n' + (fails ? '❌ ' : '✅ ') + pass + ' passed, ' + fails + ' failed.');
 process.exit(fails ? 1 : 0);

@@ -110,6 +110,12 @@ equipment schedule.
   shutoff head = 1.25 × rated head (**VERIFY** ratio per pump), constant
   efficiency η (no efficiency curve). Flows beyond the curve's zero-head
   point are reported as "outside pump curve", never extrapolated silently.
+- **A13b — Rated-Δp density basis.** Catalogue rated pressure drops
+  (kind `rated-dp`, Formula F7) are water-rated values (SG ≈ 1.0) and
+  are applied unchanged in glycol circuits: Δp = Δp_rated·(Q/Q_rated)²
+  with no ρ/SG rescaling (a ~4–5 % effect at 30–40 % glycol is
+  deliberately neglected; re-rate the per-instance Δp_rated if a
+  density-corrected value is available).
 - **A14 — PD pump fixed-flow model.** A positive-displacement pump
   delivers (≈) constant *flow* (its displacement × speed =
   `ratedFlowM3h`); the system sets the pressure. Solve mode therefore
@@ -1231,7 +1237,25 @@ is disabled (it is a site property). Pump-less stated-flow
 circuits are through-flow injection pairs between the first and
 last elements: a closed ring splits between the two joining
 paths (uniform circulation requires a head element); the warning
-names both nodes. The nodal solver does not yet charge
-branch-end tee junction K (legacy F17 paths do) — a C1b-era gap
-affecting `computeNetwork` theta/tee topologies; unstated
-single-circuit legacy results are unaffected.
+names both nodes. *Addendum (QA43):* the nodal solver now charges
+branch-end tee junction K at every tee-terminated branch end
+(standard per-leg fitting loss; reporting sums the applied
+charges per tee). The legacy pattern solvers' trunk-end exemption
+is a pattern convention, so `computeNetwork` theta answers differ
+from legacy theta goldens by design (independent golden, §132);
+unstated single-circuit legacy results are unaffected.
+
+*Addendum (QA45, risks #3/#4/#5):* branch-end charging generalizes
+to non-pump junction-end equipment per incident branch (the QA43
+per-leg convention); a pump-less closed ring stated flow is the
+named first/last injection pair in BOTH routers (unstated rings
+route nodally — uniform circulation without a head element is
+never presented); a refused pump operating point and blocking
+completeness issues lead the app readout (structured
+`operatingPoint.reason` / `blockingIssues`), with manual figures
+labelled as solutions. *Correction
+(QA46, Ultra QA HIGH-1):* the branch-end generalization to
+non-pump equipment is reverted — tees only (QA43); junction-end
+equipment is excluded from nodal laws with named warnings (C1b
+deferral), and junction-end head drops apply per-leg in the
+head walk (§134).

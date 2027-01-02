@@ -873,6 +873,325 @@ filed here — they are the calculation layer Phase 5 builds on.)
   unchanged).
 - Test locks: §131 P56-01. Commit: this commit.
 
+### QA43 — Nodal branch-end tee K (F8a root cause, deferred from QA38)
+- `netBranchLaw` charges single-port tee K (F17: branch port 1.5,
+  run port 0.5) at every branch end terminated by a tee element,
+  at the incident edge velocity; mid-branch tees unchanged
+  (through-path pair K via evaluateComponent).
+- Reporting: junction-end charges accumulate per tee across
+  branches (`junctionEndDetail`) and tee component Δp sums the
+  law-applied charges — headline totals reconcile exactly
+  (Σ(pipe+comp) = pump rise + junction head on theta).
+- Independent Python golden (analytic pump parabola, component
+  quadratics, Haaland): Qtot 38.3897, split 27.6203/10.7694,
+  Hb 38530 Pa — engine matches ±0.5%. Mesh/segment/uneven/ring
+  goldens unaffected (no tee junctions); legacy theta keeps the
+  F17 trunk-end exemption (39.0703 bit-identical). The nodal vs
+  legacy theta divergence is now a documented convention, not a
+  gap (prior QA38 attempt reverted for charging without the
+  reporting reconciliation + golden).
+- Test locks: §132 P57-01..03. Commit: this commit.
+
+### QA44 — DOM integration runner (Stage-B click-through debt, jsdom)
+- New `tests/browser-dom.mjs` (`npm run test:dom`, CI step with
+  ephemeral jsdom@31.3.0 install): boots the real index.html +
+  app over local HTTP, seeds drawings through the app's own
+  localStorage autosave restore, and drives the sim bar with real
+  DOM events + programmatic registry writes. 7 cases / 18 checks:
+  boot+live readout+picker, programmatic circuit write sync
+  (QA39 F1 regression), glycol commit (QA38 F1), refusal snap-back
+  (QA39 F3), units repaint (QA38 F5), refusal-path picker
+  (QA41), clear reset + registry purge (QA38 F4) — plus zero
+  console/page-error assertion per case.
+- Honest limits: jsdom has no layout (canvas drawing itself is
+  seeded, not clicked), no CoolProp WASM (table fallback;
+  refrigerant refusals still surface explicitly). True-browser
+  click-through remains pending a real browser runner; pointer-
+  drawn deletion legs (QA42-class) stay covered by source locks.
+- Test locks: DOM-INTEGRATION ALL PASS (18 checks). Commit: this commit.
+
+### QA45 — Solver-refusal honesty, pump-less ring routing, blocking completeness (risks #3/#4/#5)
+- #4 (pump-less injection pair): two defects probed. (a) Nodal law
+  silently dropped non-tee junction-end equipment (chiller/HX at
+  injection nodes skipped with a misleading QA43 tee reason; ring
+  componentDp read 0 against 200 kPa of rated losses). Fixed by
+  generalizing QA43 per-leg branch-end charging to any non-pump
+  junction-end equipment (evaluateComponent at branch flow),
+  reporting the summed law-applied charges; cycle-branch start
+  elements (already interior-charged) are not double-charged.
+  Independent Python golden: ring split 12.2925/12.7075 at
+  25 m³/h, pipeDp 10143.4, compDp 100254.0 — engine exact.
+  (b) Unstated pump-less closed rings took the legacy pattern
+  path and presented uniform circulation with no head element
+  (silent, and different from NET for the same drawing). They now
+  route nodally in both modes (named injection-pair split);
+  pumped rings keep bit-identical legacy series behaviour.
+  Nodal open-chain endpoint losses now match legacy totals.
+- #3 (honest refusals, presentation): solve-mode refusals were
+  structured (`operatingPoint.solved===false` + reason) but the
+  readout headlined the manual stated flow as if it were the
+  answer, with the refusal buried at the tail. The app now leads
+  with `⚠ Operating point NOT solved: <reason>` + sim-error class
+  and labels subsequent figures as the manual stated-flow
+  evaluation; legacy-fallback warnings lead likewise.
+- #5 (water-cooled chiller without tower): completeness errors
+  (missing tower/coils-no-source) stayed advisory by A40 design —
+  presence logic cannot judge partial-scope drawings, so
+  hydraulics still compute — but `ok:true` hid them in the tail.
+  `computeSystem` now returns structured `blockingIssues`
+  (error-level subset) on BOTH ok paths, and the app leads the
+  readout with `⚠ System incomplete (blocking): … Hydraulics
+  below are provisional.` Status-bar blocking count unchanged.
+- Test locks: §133 P58-01..06 (golden + routing + parity +
+  blockingIssues both paths + app-lead source), DOM cases
+  solve-refused/pump-less-ring + blocking-lead execution locks
+  (21 checks). Commit: this commit.
+
+### QA46 — Ultra QA changes-requested fixes on QA45 (2 HIGH, 1 MEDIUM, 2 LOW)
+- HIGH-1 (physics): QA45's per-leg charging of non-tee junction-end
+  equipment mis-scaled whole-device drops (×3 on a degree-3 header,
+  ~½× on the injection ring, direction-blind). Reverted to tee-only
+  branch-end charging (QA43 stands); non-tee junction equipment is
+  excluded from branch laws/totals WITH named warnings (C1b
+  deferral) — explicit, never silent. Ring golden reverted to the
+  independent pipes+B1 values (10.1349/14.8651, 9346.08/153.91 Pa).
+- HIGH-2 (head walk): `elemDrop` keyed by uid overwrote a
+  self-cycle tee's departure leg with its arrival leg; `sumElem`
+  double-summed the survivor (PD jumps wrong); interior heads on
+  non-cycle branches omitted the upstream tee leg. Drops are now
+  per-leg (`endLeg` records), `sumElem` sums records, and the
+  departure leg drops the head before the first pipe on every
+  branch. Audit probes reproduced exactly pre-fix (centrifugal
+  H(P2) 26669.70 vs correct 1548.19) and pass post-fix.
+- MEDIUM (UI): blocking/fallback texts rendered twice (lead +
+  tail). Tail append now filters lead-carried texts.
+- LOW: summed junction-end reporting nulls scalar flow/velocity
+  (per-leg arrays added); null `netPa` renders `net — (no
+  single-loop balance)` instead of `net 0.0 kPa`.
+- CI note acknowledged: `test:dom` needs the ephemeral jsdom
+  install (documented in the harness header + CI step).
+- Test locks: §133 P58-01/02/04 corrected, §134 P59-01..05, DOM
+  duplication/net/junction-warning executions (23 checks).
+  Commit: this commit.
+
+### QA47 — Ultra QA round-3 fixes (2 HIGH, 1 MEDIUM, 1 LOW)
+- HIGH-1: `netSolveBranchFlow` anchored at Q=0 unconditionally —
+  depicted ('points') curves with minQ>0 aborted every nodal
+  solve (legacy solved). Inversion now anchors each side at the
+  branch pump-domain [domLo, domHi] (range intersection).
+- HIGH-2: multi-pump/multi-loop nodal operating points render
+  `Q=0.00 · H(eq)=0.0` via dsp(null) and mislabel as series. App
+  labels network solves as such, renders per-pump flows, omits
+  null H(eq); engine now reports the common scalar flow for
+  single-circuit equal-flow (series) pumps in operatingPoint,
+  circuit summary and headline (multi-circuit stays null).
+- MEDIUM: interior `heads[uid]` flipped suction/discharge with
+  traversal sign. Canonicalized to the downstream (flow-exit)
+  face — traversal-independent; documented in Formula F22.
+- LOW: pump-less ring at stated flow 0 skipped the redundant
+  nodal attempt (direct zero-flow refusal).
+- Test locks: §135 P60-01..06, DOM solve-network-label execution
+  (25 checks). Commit: this commit.
+
+### QA48 — Ultra QA round-4 fixes (1 HIGH, 1 MEDIUM, 1 LOW)
+- HIGH: depicted ('points') pump curves still failed
+  `computeNetwork` whenever dH=0 lay outside the branch's
+  evaluable head range (short pipes with loss(maxQ) < H(maxQ),
+  parallel depicted, series depicted, classic parallel
+  parametric + HX trunk): tree-branch `walkHeads` substituted
+  dh=0 on unevaluable laws, the flat retry anchored at Hz20=0,
+  and Newton fell into a shutoff-boundary basin (pump flows ->0,
+  steps exploding to ~1.5e6 Pa). Fix: branch pump-domain
+  clamping at every nodal entry point (inversion AND all
+  warm-start walks/seeds) + multi-start Newton (tree-walk
+  clamped / all-branch clamped / mid-domain pump-seeded / flat,
+  band-filtered) + bracketed bisection-secant fallback for
+  single-unknown circuits. Infeasible ranges (no root inside
+  the curves) refuse honestly as non-convergence — the false
+  "pump has no head at |Q|=0" diagnosis is gone.
+- MEDIUM: pure-ring datum element stored its suction face
+  (pinned 0 Pa) while every other element stores its downstream
+  face. The datum now stores its downstream (flow-exit) face —
+  discharge face for Q>0 — making the Formula F22 guarantee
+  unconditional. Junction datums in branched circuits unchanged.
+- LOW: multi-loop solve headline led with the unused manual
+  slider flow (`pipe.flowM3h` is only overwritten for
+  single-circuit solves). The scalar token is omitted when the
+  solved operating point has null scalar Q; per-pump flows in
+  the operating-point segment carry the information.
+- Test locks: §136 P61-01..08, DOM headline check (28 checks).
+
+### QA49 — Ultra QA round-5 fixes (2 HIGH, 1 LOW note)
+- HIGH-1: failed attemptNewton48 candidates committed negative
+  branch.lastQ values onto shared branches; netSolveBranchFlow's
+  root preference flipped on the sign, so bisect48()'s residual
+  jumped across the reverse-root discontinuity and bisected onto
+  it — equal parallel depicted pumps failed for minQ 5/8/9/10
+  while legacy solved. Fix: snapshot/restore lastQ per Newton
+  attempt (failures fully isolated), pumpPref-consistent lastQ
+  reset before bisect48(), and a residual-based bisection stop
+  (width-only stopping stalled above the acceptance gate).
+- HIGH-2: opCommonFlow47 collapsed equal pump flows to a scalar
+  operating flow without distinguishing series from parallel —
+  identical parallel pumps reported one branch flow (half the
+  real total) as operatingPoint.flowM3h/totalFlowM3h, circuit
+  summary flow and headline. Fix: scalar collapse only for
+  same-branch (series) pumps via interiorDetail branch identity;
+  parallel totals are pump-flow sums with null scalar (per-pump
+  flows ride pumpFlows).
+- LOW (note, no code change): totals.pumpRisePa sums all pumps
+  (2 x 188 = 376 kPa on the parallel fixture) beside net — ;
+  consistent with totals.pipeDpPa summing all pipes — verified
+  honest pairing, left as-is.
+- Test locks: §137 P62-01..04. Commit: this commit.
+
+### QA50 — Ultra QA round-6 fixes (2 HIGH)
+- HIGH-1: the QA49 bisect reset (clampFlowToDomain48 of bq0)
+  preserved bq0's sign; leaf elimination assigns bq0 opposite
+  pumpPref under t1->P->t2 orientation / branch-order swaps, so
+  bisect48() was still poisoned into the reverse-root jump.
+  Fix: lastQ = NaN before bisect48() — netSolveBranchFlow then
+  always honors pumpPref regardless of ordering (audit
+  counterfactual-verified). Forward, reversed and both-order
+  asymmetric fixtures now solve identically.
+- HIGH-2: opTotalFlow49 blindly summed all pump flows whenever
+  the circuit was not single-branch — double-counting series
+  stages (trunk booster, 2x2 series-parallel: exact 2x totals).
+  Fix: totalFlowM3h is defined only for a clean parallel bank
+  (>=2 distinct pump branches, same junction pair, exactly two
+  circuit junctions) as one representative flow per pump branch;
+  booster / primary-secondary / mixed topologies report null.
+- Test locks: §138 P63-01..04. Commit: this commit.
+
+### QA51 — Ultra QA round-7 fixes (1 HIGH, 1 MEDIUM/LOW, 1 LOW-doc)
+- HIGH: clean-bank total still misreported on 2-junction
+  trunk-booster (third path all-pump: exact 2x sum) and opposing
+  pumps (fighting magnitudes summed, 82.9x net HX flow) — the
+  QA50 test sorted the junction pair and ignored direction and
+  branch passivity. Fix: clean49 additionally requires all pump
+  branches to carry flow in the same directed sense along the
+  pair (branch-record signed flows) AND at least one non-pump
+  return/load branch joining the pair; otherwise total is null.
+- MEDIUM/LOW: reported totals.pumpRisePa / summary pumpRisePa
+  was the raw traversal-signed sum (269 kPa vs 367.6 kPa losses
+  on the booster fixture; ~0 on opposing pumps) beside unsigned
+  loss sums. Reported pumpRisePa is now the unsigned sum; the
+  signed sum is kept internally for single-loop netPa/headM.
+- LOW (doc): rated-dp Δp scaling does not rescale by rho/SG on
+  fluid change — the water-rated (SG≈1.0) basis is now documented
+  in Formula.md F7, Assumptions.md A13b, and at the
+  equipment.js site (behaviour unchanged, locked).
+- Test locks: §139 P64-01..05. Commit: this commit.
+
+### QA52 — Ultra QA round-8 fixes (1 HIGH, 1 MEDIUM, 2 LOW)
+- HIGH: QA51's unconditional unsigned pumpRisePa broke the
+  single-loop balance identities on opposing-pump loops
+  (424.4 kPa reported beside netPa 0 / headM 18.6 m). On single
+  loops the reported pumpRisePa is now the flow-direction net
+  rise (loopSgn x traversal-signed internal sum): pumpRisePa -
+  losses = netPa and pumpRisePa/rhog = headM hold by
+  construction, traversal-independent. Off-loop it remains the
+  unsigned gross sum where netPa/headM are null.
+- MEDIUM: parallel-pump deadhead (weak pump shutoff below the
+  head imposed by a stronger sibling) refused with a generic
+  non-convergence. The failure path now identifies it: pump
+  branches grouped by junction pair, deliverable rise measured
+  in each pump's own direction at a representative forward
+  flow; a branch whose forward root vanishes at the strongest
+  sibling's imposed head difference is named deadheaded/
+  back-driven in the refusal message.
+- LOW: pump-branch identity keys built by string joins collided
+  on separator-containing edge ids ('e1','e2' vs 'e1,e2') —
+  keys are JSON-serialized now. Stale QA20-08 comment and the
+  Formula F22 traversal-signed wording updated to QA52
+  semantics.
+- Test locks: §140 P65-01..05. Commit: this commit.
+
+### QA53 — Ultra QA round-9 fixes (1 MEDIUM, 1 LOW)
+- MEDIUM: the QA52 deadhead diagnosis grouped pump branches by
+  unordered junction pair without direction, and treated any
+  null root as deadhead — an opposing sibling aiding a pump
+  forward past its curve limit (runout) was falsely blamed as
+  deadheaded. The diagnosis now compares only same-directed
+  siblings and classifies by imposed-drop position: beyond the
+  weak branch's edge drop (rise beyond shutoff) or a reverse-sign
+  root = deadheaded/back-driven; beyond its max-flow drop =
+  runout past the curve range (distinct message).
+- LOW: multi-circuit totals.pumpRisePa switched to the unsigned
+  gross sum while per-circuit summaries report loop nets, so
+  totals no longer reconciled with the summaries beside it.
+  On multi-circuit drawings totals.pumpRisePa is now the sum of
+  the reported per-circuit values.
+- Test locks: §141 P66-01..04. Commit: this commit.
+
+### QA54 — Ultra QA round-10 CRITICAL fuzz catch (phantom reverse roots)
+- Randomized parallel-pump fuzzing found order-dependent spurious
+  reverse-flow roots in ~30% of cases (18/60): reversing input
+  order flipped between the true all-forward solution and a
+  phantom solution with a pump flowing ~218% of rated BACKWARD,
+  both ok:true with KCL~0. Root cause: netBranchLaw evaluates
+  H_pump(|Q|) at Q<0 (curve undefined there — a fictitious root
+  exists wherever Q² pipe loss overtakes H(|Q|)), and
+  nearer-to-lastQ root selection locked onto it once an accepted
+  Newton step committed a negative lastQ.
+- Fix (circulation circuits only, ctx.fwdOnlyQ54): pumpPref root
+  selection is DECISIVE whenever the forward root exists, and
+  converged solutions containing pump-branch flow against
+  pumpPref are REJECTED (next candidate / bisect / deadhead
+  diagnosis). Injection-imposed reverse flow (boundaryKind
+  'injections') is untouched: still modelled with its warning
+  (P67-03 guard; P23-12 intact).
+- Test locks: §142 P67-01..03 — audit repro #1 order identity +
+  seeded 12-case near-identical-triple fuzz sweep asserting
+  outcome-class agreement across input reversal (identical
+  all-forward flows, or identical deadhead diagnosis).
+- PR held at DO-NOT-MERGE pending round-11 re-audit per audit.
+
+### QA55 — Ultra QA round-11 fix (HIGH, depicted-curve REV refusal)
+- Depicted (minQ>0) parallel pumps solved in FWD order but
+  refused in REV order with a false deadhead accusation
+  (13.3% of depicted fuzz trials): the datum flip put the root
+  in a ~15 kPa sliver between the last finite bisect scan point
+  and the evaluability boundary; the fixed scan spacing sampled
+  only same-sign finite residuals and never bracketed it.
+  bisect48() now inserts midpoint refinements around
+  finite-window edges (incl. NaN neighbours) for a few rounds
+  until a sign change brackets or the window is exhausted.
+  Audit repro i=0 and all order permutations now solve
+  identically (10.0040/14.0515/8.9676, total 33.0231).
+- The deadhead diagnosis wording now notes its domain-edge-head
+  comparison basis for depicted minQ>0 curves (parametric
+  wording unchanged).
+- Test locks: §143 P68-01..03. PR remains DO-NOT-MERGE pending
+  round-12 re-audit.
+
+### QA56 — Ultra QA round-12 follow-up (canonical datum + edge-only bisect)
+- Round-12 verdict on QA55: conditionally mergeable, zero math
+  errors; remaining non-blocking tail was 1.0–1.7% depicted
+  minQ>0 order sensitivity (4/320 extreme random trials) plus a
+  4.3 s worst-case refusal scan from QA55's all-interval
+  refinement. Same mechanism as QA54/QA55: the island datum was
+  the first junction by element insertion order, so REV input
+  flipped the datum and the numeric path. The datum is now the
+  lowest junction uid (lexicographic) per island — the unknown
+  set is input-order invariant — and bisect48() refines only
+  finite<->NaN evaluability edges by binary search (≤50 halvings
+  per edge, sign-checked against the previous finite sample),
+  replacing QA55's 4 rounds over every finite interval. Seeded
+  fuzz (mulberry32 seeds 777/20270102/424242, 520 depicted
+  2–4-pump trials): 0 FWD/REV mismatches post-fix (2 pre-fix in
+  the same harness), worst-case pair time ~0.37 s.
+- Test locks: §144 P69-01..03 (seeded trial-66 case locked both
+  orders + canonical-datum heads; genuinely infeasible depicted
+  bank still refuses identically in both orders). P24-02 zero-flow
+  lock relaxed to tolerance (canonical datum changes the Newton
+  path; bridge residual ~1e-16 m3/h instead of exact 0.0).
+- Round-12 also verified clean: Haaland/Cv/pump/moist-air goldens,
+  510-trial network fuzz conservation, parametric parallel
+  150-trial order invariance, 40/40 meshed trials. Nominal-bore
+  sizing note (parseDN uses nominal DN mm, not schedule ID) left
+  as-is — documented behaviour, not changed in QA56.
+
 ## Tertiary audit batch 2 (2026-12-31) — verified, no code change
 
 - **SEMI-04/SMALL-05 bendWeight.** Probe: aligned facing ports

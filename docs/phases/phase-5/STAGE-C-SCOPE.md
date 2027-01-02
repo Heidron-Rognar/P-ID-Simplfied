@@ -189,7 +189,67 @@ registry gains per-circuit parameter groups (see §5 C3).
   seed-echo suppression + fluid-handler repaint. QA41 (§130 P55):
   picker refreshes from components on the refusal path too. QA42
   (§131 P56): scoped widgets repaint on same-index occupant
-  shifts after deletions.
+  shifts after deletions. QA43 (§132 P57): nodal branch-end tee
+  K charged per-leg with reconciled reporting (independent
+  golden); legacy trunk exemption retained as pattern convention.
+  QA44: jsdom DOM integration runner (`tests/browser-dom.mjs`)
+  covers sim-bar interactions end-to-end; true-browser
+  click-through (layout/canvas/WASM) still pending. QA45 (§133
+  P58): pump-less closed rings route nodally with junction-end
+  equipment charged per-leg (golden-backed); solve refusals and
+  blocking completeness lead the readout via structured
+  `operatingPoint.reason` / `blockingIssues`. QA46 (§134 P59,
+  Ultra QA): tee-only branch-end charging restored (non-tee
+  junction equipment excluded with named warnings); per-leg
+  head-walk drops; no duplicated readout notices; null net
+  rendered honestly. QA47 (§135 P60, Ultra QA round 3):
+  pump-domain-anchored branch inversion (points curves with
+  minQ>0 solve nodally); common-flow scalar operating point for
+  series pumps; canonical downstream-face interior heads.
+  QA48 (§136 P61, Ultra QA round 4): depicted-curve domains
+  enforced at every nodal entry point (warm-start walks and
+  seeds clamped into the branch pump domain) with multi-start
+  Newton and a bracketed single-unknown fallback — short-pipe,
+  parallel and series depicted networks and parallel-parametric
+  trunks solve nodally; pure-ring datum stores its downstream
+  face; multi-loop headline omits the null-scalar token.
+  QA49 (§137 P62, Ultra QA round 5): Newton attempts isolated
+  (branch.lastQ snapshot/restore + pumpPref-consistent bisect
+  reset + residual-based bisection stop) — equal parallel
+  depicted pumps solve across the minQ sweep; scalar operating
+  flow collapses only for same-branch series pumps (parallel
+  totals are pump-flow sums, scalar null). QA50 (§138 P63,
+  Ultra QA round 6): bisect seeding is NaN-reset (pumpPref always
+  decisive, orientation-independent); totalFlowM3h defined only
+  for clean parallel banks (per-branch representatives) — booster
+  and mixed series-parallel topologies report null instead of a
+  double-counted sum. QA51 (§139 P64, Ultra QA round 7): the
+  clean-bank total additionally requires same-directed-sense pump
+  branches and a non-pump return path between the pair (trunk
+  booster / opposing-pump banks report null); reported pumpRisePa
+  is the unsigned sum (signed kept for loop balances); rated-dp
+  water-density basis documented (F7/A13b). QA52 (§140 P65,
+  Ultra QA round 8): on single loops reported pumpRisePa is the
+  flow-direction net rise (balance identities hold by
+  construction); parallel deadhead refusals name the
+  deadheaded/back-driven pump; branch-identity keys are
+  JSON-serialized (separator-hostile ids safe). QA53 (§141 P66,
+  Ultra QA round 9): deadhead diagnosis restricted to
+  same-directed siblings with runout distinguished from deadhead
+  by imposed-drop position; multi-circuit totals.pumpRisePa
+  equals the sum of per-circuit reported values. QA54 (§142
+  P67, Ultra QA round 10 CRITICAL fuzz catch): pumpPref root
+  selection is decisive and phantom reverse-flow roots are
+  rejected on pump-circulation circuits — parallel-pump solves
+  are input-order invariant (seeded fuzz locked); injection-
+  imposed reverse flow remains modelled + warned. QA55 (§143
+  P68, Ultra QA round 11): bisect48 refines finite-window edges
+  so depicted-curve roots hiding in evaluability-boundary
+  slivers are bracketed under either datum orientation. QA56
+  (§144 P69, round-12 follow-up): the island datum is canonical
+  (lowest junction uid) so solves are input-order invariant by
+  construction, and bisect48 refinement is edge-only (finite<->
+  unevaluable binary search), capping refusal scan cost.
 
 ## 5. Non-goals (explicit)
 
